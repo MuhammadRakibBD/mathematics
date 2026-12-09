@@ -25,13 +25,13 @@ Text uses **Papyrus** at 12 pt and formulas use **Cambria Math**, as in the Word
 
 ## Editing (editor login)
 
-The live site has an **Editor login** button in the header. Editing is limited to GitHub accounts with write access to this repository.
+The live site has a small lock icon at the bottom right of every page (in the footer) for editor login. Editing is limited to GitHub accounts with write access to this repository.
 
 **To give someone edit permission (owner):** open *Settings → Collaborators* in this repository and invite their GitHub account. To remove permission, remove them there.
 
 **To sign in (editor):**
 1. Create a fine-grained token at <https://github.com/settings/personal-access-tokens/new>. Under *Repository access* choose *Only select repositories* → `mathematics`, and under *Permissions* set *Contents* to *Read and write*.
-2. On the website, press **Editor login**, paste the token and press **Sign in**. Tick *Keep me signed in* only on your own device.
+2. On the website, press the lock icon in the footer, paste the token and press **Sign in**. Tick *Keep me signed in* only on your own device.
 3. Open any page and press **✎ Edit this page** to change titles and text, insert pictures, or click a picture to replace, resize or remove it. Press **Save**.
 
 Each save is a commit to this repository, signed with the editor's name, so every change is in the history and can be undone:
