@@ -36,14 +36,13 @@ a{color:inherit}
 .brand span{font-size:14px;opacity:.85}
 .srch{flex:1 1 220px;max-width:380px;position:relative}
 .srch input{width:100%;min-height:44px;border-radius:22px;border:0;padding:0 16px;font-size:16px;color:#111;background:#fff}
-.login{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}.login:hover{background:rgba(255,255,255,.12)}
+.lgi{width:32px;height:32px;display:inline-grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#dfe9f5;opacity:.55;cursor:pointer;padding:0}.lgi:hover,.lgi:focus-visible{opacity:1;background:rgba(255,255,255,.12)}.lgi.on{opacity:.95;color:#f0b429}.lgi svg{width:16px;height:16px}.fr{display:inline-flex;align-items:center;gap:12px}
 .lg{font-size:14px;line-height:1.45}.lg ol{padding-left:1.3em;margin:6px 0 10px}.lg label{display:flex;gap:8px;align-items:center;margin:0 0 12px}.lg input[type=checkbox]{width:20px;height:20px;margin:0}.lg a{color:#2E6DB4}
 .edstate{font-size:14px;background:#f0b429;color:#1c1c1c;border-radius:16px;padding:4px 12px}
 </style>
 <header class="top"><div class="in">
   <a class="brand" href="#home"><b id="siteTitle">MATHEMATICS</b><span id="siteTag">Know Mathematics, know yourself</span></a>
   <span id="edBadge" class="edstate hide">Editor mode</span>
-  <button id="loginBtn" class="btn hide login" type="button">Editor login</button>
   <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>
 </div></header>
 
@@ -146,7 +145,7 @@ a{color:inherit}
 .live .ro{margin:10px 0 0;font-size:14px;color:#1c2633;background:#fff;border-left:3px solid var(--blue);padding:6px 10px;border-radius:4px}
 .side a .lv{color:#e67e22;font-size:11px;margin-left:4px}
 </style>
-<footer class="foot"><div class="in"><span id="ftAuthor">Muhammad Rakib</span><span id="ftTag">Know Mathematics, know yourself</span></div></footer>
+<footer class="foot"><div class="in"><span id="ftAuthor">Muhammad Rakib</span><span class="fr"><span id="ftTag">Know Mathematics, know yourself</span><button id="loginBtn" class="lgi hide" type="button" aria-label="Editor login" title="Editor login"></button></span></div></footer>
 
 <input id="file" type="file" accept="image/*" class="hide">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
@@ -415,7 +414,8 @@ async function ghLogin(token, keep, quiet) {
 function ghLogout() { gh = null; backend = null; canEdit = false; editing = null; srcMode = false; tok.clear(); setLoginUi(); route(); toast('Signed out.'); }
 function setLoginUi() {
   const b = document.getElementById('loginBtn'); b.classList.remove('hide');
-  b.textContent = gh ? 'Sign out (' + gh.login + ')' : 'Editor login';
+  const lock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 ' + (gh ? '7.5-2' : '8 0v4') + '"/></svg>';
+  b.innerHTML = lock; const t = gh ? 'Sign out (' + gh.login + ')' : 'Editor login'; b.title = t; b.setAttribute('aria-label', t); b.classList.toggle('on', !!gh);
   document.getElementById('edBadge').classList.toggle('hide', !canEdit);
 }
 document.getElementById('loginBtn').addEventListener('click', () => { if (gh) ghLogout(); else loginDialog(); });
