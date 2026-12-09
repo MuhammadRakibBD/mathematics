@@ -36,11 +36,14 @@ a{color:inherit}
 .brand span{font-size:14px;opacity:.85}
 .srch{flex:1 1 220px;max-width:380px;position:relative}
 .srch input{width:100%;min-height:44px;border-radius:22px;border:0;padding:0 16px;font-size:16px;color:#111;background:#fff}
+.login{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}.login:hover{background:rgba(255,255,255,.12)}
+.lg{font-size:14px;line-height:1.45}.lg ol{padding-left:1.3em;margin:6px 0 10px}.lg label{display:flex;gap:8px;align-items:center;margin:0 0 12px}.lg input[type=checkbox]{width:20px;height:20px;margin:0}.lg a{color:#2E6DB4}
 .edstate{font-size:14px;background:#f0b429;color:#1c1c1c;border-radius:16px;padding:4px 12px}
 </style>
 <header class="top"><div class="in">
   <a class="brand" href="#home"><b id="siteTitle">MATHEMATICS</b><span id="siteTag">Know Mathematics, know yourself</span></a>
   <span id="edBadge" class="edstate hide">Editor mode</span>
+  <button id="loginBtn" class="btn hide login" type="button">Editor login</button>
   <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>
 </div></header>
 
@@ -153,6 +156,7 @@ a{color:inherit}
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
+let backend = null, fileEdits = {}, localPics = {};
 let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
 const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
@@ -218,7 +222,7 @@ function toolbar(hasEdit) {
     <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button">Save</button></div>`;
 }
 
-function sizeImgs() { app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; }); }
+function sizeImgs() { app.querySelectorAll('.doc img').forEach(i => { const k = i.getAttribute('src'), u = localPics[k]; if (u) { i.dataset.gh = k; i.src = u; } }); app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; }); }
 function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); } }); }
 
 function searchView(q) {
@@ -274,9 +278,9 @@ app.addEventListener('click', async e => {
   if (a === 'ul') return ex('insertUnorderedList');
   if (a === 'ol') return ex('insertOrderedList');
   if (a === 'link') { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); ex('createLink', u); } else if (u) toast('Use an address that starts with https://'); return; }
-  if (a === 'img') { pickImage(url => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}" data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
+  if (a === 'img') { pickImage((url, path) => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
   if (a === 'src') { const h = currentHtml(), t = document.getElementById('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
-  if (a === 'reset') { if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') === 'YES') { try { await db.doc('edits/' + editing).delete(); delete overrides[editing]; plain = null; toast('Original restored.'); stopEdit(); } catch (err) { toast('Could not restore: ' + (err.message || err)); } } return; }
+  if (a === 'reset') { if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') === 'YES') { try { const id = editing; if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; } else await db.doc('edits/' + id).delete(); delete overrides[id]; plain = null; toast('Original restored.'); stopEdit(); } catch (err) { toast('Could not restore: ' + (err.message || err)); } } return; }
   if (a === 'save') return save();
 });
 
@@ -287,22 +291,29 @@ function overridesDraft(html, title) { draft = {html, title}; const id = editing
 function restore(r) { const d = document.getElementById('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
 
 async function save() {
-  if (!db) { toast('Saving is not available in this view. Open the website from its own page while signed in.'); return; }
-  const html = sanitize(currentHtml()), title = sanitize(document.getElementById('ttl').innerHTML);
+  if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+  const html = sanitize(fixGh(currentHtml())), title = sanitize(document.getElementById('ttl').innerHTML);
   if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
   const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
-  try { await db.doc('edits/' + id).set({id, html, title, at: Date.now()}); overrides[id] = {id, html, title}; plain = null; toast('Saved. Everyone now sees the new version.'); stopEdit(); }
+  try {
+    const val = {id, html, title, at: Date.now()};
+    if (backend === 'github') { val.by = gh.login; await ghEdits(cur => { cur[id] = val; }, `Edit ${id} (by ${gh.login})`); fileEdits[id] = val; }
+    else await db.doc('edits/' + id).set(val);
+    overrides[id] = val; plain = null; toast(backend === 'github' ? 'Saved to GitHub. Visitors see it after the site refreshes (about 1–2 minutes).' : 'Saved. Everyone now sees the new version.', 5000); stopEdit(); }
   catch (err) { btn.disabled = false; btn.textContent = 'Save'; toast('Could not save: ' + (err.message || err), 5000); }
 }
 
 // pictures
 const fileIn = document.getElementById('file');
 let onPicked = null;
-function pickImage(cb) { if (!assets) { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
+function pickImage(cb) { if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
 fileIn.addEventListener('change', async () => {
   const f = fileIn.files[0]; if (!f || !onPicked) return;
   toast('Uploading picture…');
-  try { const r = await assets.upload(f); const url = r.url || '/_blob/' + r.id; onPicked(url); toast('Picture added. Remember to Save.'); }
+  try {
+    if (backend === 'github') { const path = await ghUpload(f); const url = URL.createObjectURL(f); localPics[path] = url; onPicked(url, path); }
+    else { const r = await assets.upload(f); onPicked(r.url || '/_blob/' + r.id); }
+    toast('Picture added. Remember to Save.'); }
   catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
   onPicked = null;
 });
@@ -318,7 +329,7 @@ function imgPop(img) {
   pop.style.top = (r.top + scrollY + Math.min(r.height, 60)) + 'px';
   pop.addEventListener('click', async e => {
     const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
-    if (p === 'rep') { const target = img; pickImage(url => { target.src = url; }); }
+    if (p === 'rep') { const target = img; pickImage((url, path) => { target.src = url; if (path) target.dataset.gh = path; else delete target.dataset.gh; }); }
     if (p === 's') { img.dataset.w = '3'; sizeImgs(); }
     if (p === 'm') { img.dataset.w = '4.5'; sizeImgs(); }
     if (p === 'l') { img.dataset.w = '6.5'; sizeImgs(); }
@@ -342,27 +353,112 @@ function ask(q, v) {
 }
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
 
+// ---------- GitHub login (the GitHub Pages copy of the site) ----------
+const GHR = {owner: 'MuhammadRakibBD', repo: 'mathematics', branch: 'main'};
+const API = `https://api.github.com/repos/${GHR.owner}/${GHR.repo}`;
+let gh = null;
+const tok = {
+  get() { try { return sessionStorage.getItem('ghTok') || localStorage.getItem('ghTok'); } catch (e) { return null; } },
+  kept() { try { return !!localStorage.getItem('ghTok'); } catch (e) { return false; } },
+  set(t, keep) { try { this.clear(); (keep ? localStorage : sessionStorage).setItem('ghTok', t); } catch (e) {} },
+  clear() { try { sessionStorage.removeItem('ghTok'); localStorage.removeItem('ghTok'); } catch (e) {} }
+};
+const hdr = (t, extra) => ({Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + t, 'X-GitHub-Api-Version': '2022-11-28', ...(extra || {})});
+const ghFetch = (path, opt = {}) => fetch(API + path, {...opt, headers: hdr(gh.token, opt.headers), cache: 'no-store'});
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const fixGh = h => { const d = document.createElement('div'); d.innerHTML = h; d.querySelectorAll('img[data-gh]').forEach(i => { i.setAttribute('src', i.dataset.gh); i.removeAttribute('data-gh'); }); return d.innerHTML; };
+
+async function ghReadEdits() {
+  const m = await ghFetch('/contents/edits.json?ref=' + GHR.branch);
+  if (m.status === 404) return {sha: null, data: {}};
+  if (!m.ok) throw new Error('Could not read saved edits from GitHub (' + m.status + ').');
+  const meta = await m.json();
+  const raw = await ghFetch('/contents/edits.json?ref=' + GHR.branch, {headers: {Accept: 'application/vnd.github.raw+json'}});
+  let data = {}; try { data = JSON.parse(await raw.text()) || {}; } catch (e) { data = {}; }
+  return {sha: meta.sha, data};
+}
+async function ghEdits(mutate, message) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const {sha, data} = await ghReadEdits(); mutate(data);
+    const body = {message, branch: GHR.branch, content: b64(new TextEncoder().encode(JSON.stringify(data)))}; if (sha) body.sha = sha;
+    const r = await ghFetch('/contents/edits.json', {method: 'PUT', body: JSON.stringify(body)});
+    if (r.ok) { fileEdits = data; return data; }
+    if (r.status === 409 || r.status === 422) continue;
+    if (r.status === 403 || r.status === 404) throw new Error('Your token can’t write to this repository. Give it “Contents: Read and write” access to ' + GHR.repo + '.');
+    throw new Error('GitHub refused the save (' + r.status + ').');
+  }
+  throw new Error('Someone else saved at the same moment. Please try again.');
+}
+async function ghUpload(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Please use a picture smaller than 20 MB.');
+  const clean = file.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+/, '').slice(-60) || 'picture';
+  const path = `media/uploads/${Date.now()}-${clean}`;
+  const r = await ghFetch('/contents/' + path, {method: 'PUT', body: JSON.stringify({message: `Upload picture ${clean} (by ${gh.login})`, branch: GHR.branch, content: b64(new Uint8Array(await file.arrayBuffer()))})});
+  if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? 'Your token can’t write to this repository.' : 'GitHub refused the upload (' + r.status + ').');
+  return path;
+}
+async function ghLogin(token, keep, quiet) {
+  try {
+    const u = await fetch('https://api.github.com/user', {headers: hdr(token), cache: 'no-store'});
+    if (!u.ok) throw new Error('GitHub did not accept this token. Check that you copied all of it and that it has not expired.');
+    const me = await u.json();
+    const r = await fetch(API, {headers: hdr(token), cache: 'no-store'});
+    const repo = r.ok ? await r.json() : {};
+    if (!repo.permissions || !repo.permissions.push) throw new Error(`${me.login} does not have permission to edit this website. Ask the owner to add you as a collaborator on GitHub.`);
+    gh = {token, login: me.login}; backend = 'github'; canEdit = true; tok.set(token, keep);
+    try { const {data} = await ghReadEdits(); fileEdits = data; overrides = {...data}; plain = null; } catch (e) {}
+    setLoginUi(); if (!editing) route();
+    if (!quiet) toast('Signed in as ' + me.login + '. Open any page and press “Edit this page”.', 4500);
+    return true;
+  } catch (err) { if (!quiet) toast(err.message || String(err), 7000); else tok.clear(); return false; }
+}
+function ghLogout() { gh = null; backend = null; canEdit = false; editing = null; srcMode = false; tok.clear(); setLoginUi(); route(); toast('Signed out.'); }
+function setLoginUi() {
+  const b = document.getElementById('loginBtn'); b.classList.remove('hide');
+  b.textContent = gh ? 'Sign out (' + gh.login + ')' : 'Editor login';
+  document.getElementById('edBadge').classList.toggle('hide', !canEdit);
+}
+document.getElementById('loginBtn').addEventListener('click', () => { if (gh) ghLogout(); else loginDialog(); });
+function loginDialog() {
+  const d = document.createElement('div'); d.className = 'dlg';
+  d.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
+    <p style="margin:0 0 6px">Editors sign in with a GitHub access token. Only GitHub accounts with write access to <b>${GHR.owner}/${GHR.repo}</b> can edit.</p>
+    <ol><li>The owner adds the editor under <a href="https://github.com/${GHR.owner}/${GHR.repo}/settings/access" target="_blank" rel="noopener">Settings → Collaborators</a>.</li>
+    <li>The editor <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">creates a fine-grained token</a>: Repository access → Only select repositories → <b>${GHR.repo}</b>; Permissions → Contents → <b>Read and write</b>.</li>
+    <li>Paste the token below.</li></ol>
+    <input type="password" id="lgTok" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub access token">
+    <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
+    <p style="margin:0 0 12px;color:#666">The token stays in this browser and is sent only to GitHub.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`;
+  document.body.appendChild(d); const i = d.querySelector('#lgTok'); i.focus();
+  const go = async () => { const t = i.value.trim(); if (!t) return; const b = d.querySelector('[data-a=y]'); b.disabled = true; b.textContent = 'Checking…'; if (await ghLogin(t, d.querySelector('#lgKeep').checked, false)) d.remove(); else { b.disabled = false; b.textContent = 'Sign in'; } };
+  d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') go(); if (a === 'n' || e.target === d) d.remove(); });
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') d.remove(); });
+}
+
 // ---------- load ----------
 (async () => {
   try {
     const r = await fetch('content.json');
     DATA = await r.json();
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
+  try { const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'}); if (e.ok) { const j = await e.json(); if (j && typeof j === 'object' && !Array.isArray(j)) { fileEdits = j; overrides = {...j}; } } } catch (e) {}
   route();
-  if (!window.claude?.use) return;
+  if (!window.claude?.use) { setLoginUi(); const t = tok.get(); if (t) ghLogin(t, tok.kept(), true); return; }
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
-    if (canEdit) { document.getElementById('edBadge').classList.remove('hide'); assets = await claude.use('assets'); }
+    if (canEdit) { document.getElementById('edBadge').classList.remove('hide'); assets = await claude.use('assets'); backend = 'claude'; }
   } catch (e) { canEdit = false; }
   db = await claude.use('db');
+  if (!db) backend = null;
   if (db) {
     const timer = setTimeout(() => { if (canEdit) toast('Saved edits are slow to load; showing the original text for now.'); }, 10000);
     db.collection('edits').onSnapshot(snap => {
       clearTimeout(timer);
       const next = {};
       snap.docs.forEach(d => { const v = d.data(); const id = v.id || d.id; if (id) next[id] = v; });
-      overrides = next; plain = null;
+      overrides = {...fileEdits, ...next}; plain = null;
       if (!editing) route();
     }, () => clearTimeout(timer));
   }

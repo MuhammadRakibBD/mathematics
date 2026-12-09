@@ -11,6 +11,7 @@ Live site (GitHub Pages): https://muhammadrakibbd.github.io/mathematics/
 | Path | What it is |
 |---|---|
 | `index.html` | The whole website: home page, course pages, section pages, search and editor |
+| `edits.json` | Changes saved by editors through the website (overrides `content.json`) |
 | `content.json` | All the text, formulas (MathML) and tables, organised as courses → sections |
 | `media/` | The 112 figures from the document (WebP, rendered exactly as in Word) |
 | `live.js` | Interactive figures: sliders and Play animations for 17 key concepts (marked ▶ live in the sidebar) |
@@ -22,14 +23,26 @@ Pages are addressed by hash: `#home`, `#c1` (course 1 overview), `#c1-s3` (secti
 
 Text uses **Papyrus** at 12 pt and formulas use **Cambria Math**, as in the Word document. Papyrus is a licensed font and is not bundled here; it displays on computers that have it installed (most Windows and macOS machines), otherwise a serif fallback is used. Figures keep their Papyrus lettering everywhere because they are images.
 
-## Editing
+## Editing (editor login)
 
-**On GitHub Pages**, edit the content directly in this repository:
+The live site has an **Editor login** button in the header. Editing is limited to GitHub accounts with write access to this repository.
 
-- **Text and formulas:** edit `content.json` (each section has a `title` and an `html` field) and commit.
-- **Pictures:** upload a replacement into `media/` with the same file name, or add a new file and reference it as `<img src="media/your-file.webp">` in the section's `html`.
+**To give someone edit permission (owner):** open *Settings → Collaborators* in this repository and invite their GitHub account. To remove permission, remove them there.
 
-**In the Claude-hosted version of the site**, the owner and editors also get an in-page **Edit this page** button to change text and replace pictures without touching files. That in-page editor relies on Claude's hosting and is inactive on GitHub Pages, where the site is read-only.
+**To sign in (editor):**
+1. Create a fine-grained token at <https://github.com/settings/personal-access-tokens/new>. Under *Repository access* choose *Only select repositories* → `mathematics`, and under *Permissions* set *Contents* to *Read and write*.
+2. On the website, press **Editor login**, paste the token and press **Sign in**. Tick *Keep me signed in* only on your own device.
+3. Open any page and press **✎ Edit this page** to change titles and text, insert pictures, or click a picture to replace, resize or remove it. Press **Save**.
+
+Each save is a commit to this repository, signed with the editor's name, so every change is in the history and can be undone:
+- text edits are stored in `edits.json` (on top of the original `content.json`);
+- uploaded pictures go to `media/uploads/`.
+
+Visitors see a change after GitHub Pages refreshes, usually within 1–2 minutes. **Restore original** on a page removes its edits.
+
+You can also edit files directly on GitHub: `content.json` holds the original text, and `media/` the figures.
+
+The copy of the site hosted on Claude uses its own sign-in and stores its edits separately, so edits there do not show here.
 
 ## Rebuilding from the Word file
 
