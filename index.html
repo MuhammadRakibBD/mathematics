@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mathematics</title>
+<meta name="claude:search" content="A course website of mathematics notes: a home page of course cards, each course opening to its chapter sections with formulas, figures and tables. Readers move between sections with a sidebar, search and previous/next links. Editors can switch any page into edit mode to change its text and replace or add pictures. Like an online textbook or lecture-notes site.">
+<style>
+/* VOICE: a scholar's notebook, calm and exact.
+   IDEA: the printed study notes themselves, bound as a website: paper pages on a navy desk.
+   PICTURE: course cards that show each course's own first figure.
+   COLOUR and TYPE: the document's navy #1F4E79 and blue #2E6DB4 on white paper; Papyrus text, Cambria Math formulas, as in the Word file.
+   LAYOUT: navy masthead, card grid of courses; inside a course a section sidebar beside one paper column. */
+:root{color-scheme:light dark;--desk:light-dark(#eef2f7,#0d1826);--paper:#fff;--ink:#111;--navy:#1F4E79;--blue:#2E6DB4;--grey:#404040;--line:light-dark(#d5dde8,#24364d);--deskink:light-dark(#1c2633,#e6edf5);--muted:light-dark(#566275,#9fb0c4);--card:light-dark(#fff,#13243a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--desk);color:var(--deskink);font:16px/1.5 Papyrus,"Papyrus Std",Cambria,"Segoe UI Symbol","Times New Roman",serif;overflow-x:clip}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math;font-size:1em}
+button,input,textarea,select{font:inherit}
+a{color:inherit}
+:focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--deskink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:20;background:var(--navy);color:#fff;box-shadow:0 2px 0 #163a5c}
+.top .in{max-width:1300px;margin:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px max(4vw,14px)}
+.brand{display:flex;flex-direction:column;text-decoration:none;line-height:1.1;margin-right:auto}
+.brand b{font-size:24px;letter-spacing:.04em}
+.brand span{font-size:14px;opacity:.85}
+.srch{flex:1 1 220px;max-width:380px;position:relative}
+.srch input{width:100%;min-height:44px;border-radius:22px;border:0;padding:0 16px;font-size:16px;color:#111;background:#fff}
+.edstate{font-size:14px;background:#f0b429;color:#1c1c1c;border-radius:16px;padding:4px 12px}
+</style>
+<header class="top"><div class="in">
+  <a class="brand" href="#home"><b id="siteTitle">MATHEMATICS</b><span id="siteTag">Know Mathematics, know yourself</span></a>
+  <span id="edBadge" class="edstate hide">Editor mode</span>
+  <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>
+</div></header>
+
+<style>
+.hero{background:linear-gradient(180deg,var(--navy),#2a5f92);color:#fff;padding:clamp(36px,6vw,72px) max(5vw,16px) clamp(28px,4vw,48px)}
+.hero .in{max-width:1240px;margin:auto}
+.hero h1{font-size:clamp(36px,6vw,58px);line-height:1.05;margin:0 0 8px;letter-spacing:.05em;text-wrap:balance}
+.hero p{margin:0;font-size:18px;opacity:.9}
+.grid{max-width:1240px;margin:auto;padding:28px max(5vw,16px) 56px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:20px}
+.cc{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-decoration:none;display:flex;flex-direction:column;transition:transform .15s, box-shadow .15s}
+.cc:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(10,30,60,.18)}
+.cc .th{aspect-ratio:16/8;background:#fff center/contain no-repeat;border-bottom:1px solid var(--line)}
+.cc .th.none{display:grid;place-items:center;background:#f4f7fb;color:var(--navy);font-size:46px}
+.cc .tx{padding:14px 16px 16px}
+.cc h2{margin:0 0 4px;font-size:20px;line-height:1.2;color:light-dark(var(--navy),#cfe0f3)}
+.cc p{margin:0;color:var(--muted);font-size:14px}
+</style>
+
+<main id="app" aria-live="polite"><p style="padding:40px;text-align:center">Loading the notes…</p></main>
+
+<style>
+.wrap{max-width:1300px;margin:auto;padding:20px max(3vw,12px) 56px;display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;align-items:start}
+.side{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.side h3{margin:4px 6px 8px;font-size:16px;color:light-dark(var(--navy),#cfe0f3)}
+.side a{display:block;padding:7px 8px;border-radius:6px;text-decoration:none;font-size:14px;line-height:1.3}
+.side a:hover{background:light-dark(#eef3f9,#1b3150)}
+.side a.on{background:var(--navy);color:#fff}
+.side details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;padding:0 6px}
+.crumb{font-size:14px;color:var(--muted);margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px}
+.crumb a{text-decoration:none;color:inherit}.crumb a:hover{text-decoration:underline}
+.paper{background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.12),0 12px 30px rgba(10,30,60,.10);padding:clamp(20px,5vw,64px) clamp(16px,6vw,80px)}
+.doc{font-size:16px;line-height:1.38;text-align:justify;hyphens:auto}
+.doc p{margin:0 0 6.7px}
+.doc h3,.ttl.h3{font-weight:bold;font-style:italic;color:var(--grey);font-size:15.3px;margin:21px 0 10px}
+.ttl{outline:0}
+.ttl.h1{font-weight:bold;color:var(--navy);font-size:22.7px;line-height:1.25;border-bottom:1.5px solid var(--navy);padding-bottom:6px;margin:0 0 18px}
+.ttl.h2{font-weight:bold;color:var(--blue);font-size:17.3px;line-height:1.3;margin:0 0 10px}
+.doc img{max-width:100%;height:auto;display:block;margin:10px auto}
+.doc p:has(>img:only-child){text-align:center}
+.doc p:has(>img:only-child)+p{font-size:13.3px}
+.doc ul,.doc ol{margin:0 0 8px;padding-left:2em}
+.doc li p{margin:0 0 3px}
+.doc blockquote{margin:8px 0 10px 2em}
+.doc table{border-collapse:collapse;width:100%;margin:10px 0 14px;font-size:13.3px;text-align:left}
+.doc .tw{overflow-x:auto}
+.doc th,.doc td{border:1px solid #9aa7b6;padding:5px 7px;vertical-align:top}
+.doc th{background:#e9eff6}
+.doc math[display=block]{margin:8px 0;overflow-x:auto;overflow-y:hidden;max-width:100%}
+.pn{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.pn a{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-decoration:none;font-size:14px;min-height:44px}
+.pn a.r{text-align:right;grid-column:2}
+.pn small{display:block;color:var(--muted)}
+.list{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:8px}
+.list a{display:flex;gap:12px;align-items:baseline;padding:10px 12px;border:1px solid #dde4ee;border-radius:8px;text-decoration:none;color:#123}
+.list a:hover{border-color:var(--blue);background:#f4f8fd}
+.list b{color:var(--blue);flex:none;min-width:3.2em}
+.hit p{margin:4px 0 0;font-size:14px;color:#445}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.note{font-size:14px;color:var(--muted)}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}}
+@media(max-width:600px){.doc{text-align:left}.pn{grid-template-columns:1fr}.pn a.r{grid-column:1}}
+</style>
+
+<style>
+.tools{position:sticky;top:76px;z-index:15;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff8e1;border:1px solid #f0b429;border-radius:10px;padding:8px;margin:0 0 12px;color:#222}
+.tools .btn{min-height:40px;padding:0 11px;background:#fff;color:#222;border-color:#d9c28a;font-size:14px}
+.tools .btn.pri{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tools .sep{width:1px;height:28px;background:#d9c28a;margin:0 2px}
+.editing .doc,.editing .ttl{outline:2px dashed #f0b429;outline-offset:6px;border-radius:2px}
+.editing .doc img{cursor:pointer}
+.editing .doc img.sel{outline:4px solid #f0b429}
+.src{width:100%;min-height:60vh;font:13px/1.45 ui-monospace,Consolas,monospace;padding:12px;border:1px solid #ccc;border-radius:6px;color:#111;background:#fff}
+.pop{position:absolute;z-index:30;background:#fff;color:#222;border:1px solid #d9c28a;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:8px;display:flex;flex-wrap:wrap;gap:6px;max-width:330px}
+.pop .btn{min-height:38px;font-size:14px;background:#fff;color:#222}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1c2633;color:#fff;padding:10px 18px;border-radius:22px;z-index:50;font-size:15px;max-width:90vw}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:60;padding:16px}
+.dlg>div{background:#fff;color:#222;border-radius:12px;padding:20px;max-width:440px;width:100%}
+.dlg h4{margin:0 0 8px;font-size:18px}
+.dlg input{width:100%;min-height:44px;font-size:16px;border:1px solid #bbb;border-radius:8px;padding:0 10px;margin:6px 0 12px}
+</style>
+
+<style>
+.foot{background:var(--navy);color:#dfe9f5;padding:22px max(5vw,16px);font-size:14px}
+.foot .in{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+</style>
+<footer class="foot"><div class="in"><span id="ftAuthor">Muhammad Rakib</span><span id="ftTag">Know Mathematics, know yourself</span></div></footer>
+
+<input id="file" type="file" accept="image/*" class="hide">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script>
+{
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean = s => String(s).replace(/\s+/g, ' ').trim();
+let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
+const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
+const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
+
+const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
+
+// ---------- content with editor overrides ----------
+const ov = id => overrides[id] || null;
+const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
+const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanitize(o.title); if (s !== null) return s; } return base; };
+const chTitle = c => ovTitle(c.id, c.title);
+const chShort = c => ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short;
+const secTitle = s => ovTitle(s.id, s.title);
+const secShort = s => ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short;
+const firstImg = c => { for (const h of [ovHtml(c.id, c.intro), ...c.sections.map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
+const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); };
+
+// ---------- views ----------
+function home() {
+  const s = DATA.site;
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${DATA.chapters.length - 1} courses · ${DATA.chapters.reduce((n, c) => n + c.sections.length, 0)} sections</p></div></section>
+  <div class="grid">${DATA.chapters.map(c => { const im = firstImg(c); const t = clean(chShort(c));
+    return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${c.sections.length ? c.sections.length + ' sections' : 'About the author'}</p></div></a>`; }).join('')}</div>`;
+}
+
+function side(c, activeId) {
+  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + c.sections.map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}">${clean(secShort(s))}</a>`).join('');
+  const others = DATA.chapters.filter(x => x !== c).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
+  return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
+}
+
+function page(c, s) {
+  const id = s ? s.id : c.id;
+  const isEd = editing === id;
+  const title = s ? secTitle(s) : chTitle(c);
+  const body = s ? ovHtml(s.id, s.html) : ovHtml(c.id, c.intro);
+  const idx = s ? c.sections.indexOf(s) : -1;
+  const prev = s ? (idx > 0 ? c.sections[idx - 1] : null) : null;
+  const next = s ? c.sections[idx + 1] : c.sections[0];
+  const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span><span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
+  const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
+  const tools = isEd ? toolbar(!!ov(id)) : '';
+  const list = !s && c.sections.length ? `<ol class="list">${c.sections.map(x => `<li><a href="#${x.id}"><b>${esc((clean(x.short).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
+  const content = isEd && srcMode
+    ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
+    : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
+  app.innerHTML = `<div class="wrap">${side(c, id)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
+    <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
+    <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
+  sizeImgs(); wrapTables();
+}
+
+function toolbar(hasEdit) {
+  const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${t || label}" type="button">${label}</button>`;
+  return `<div class="tools" role="toolbar" aria-label="Editing tools">
+    ${srcMode ? '' : b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + '<span class="sep"></span>' +
+    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') + '<span class="sep"></span>' +
+    b('img', '🖼 Insert picture', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + '<span class="sep"></span>'}
+    ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
+    ${hasEdit ? b('reset', 'Restore original') : ''}
+    <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button">Save</button></div>`;
+}
+
+function sizeImgs() { app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; }); }
+function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); } }); }
+
+function searchView(q) {
+  if (!plain) plain = DATA.chapters.flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...c.sections.map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
+  const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
+  app.innerHTML = `<div class="wrap" style="grid-template-columns:minmax(0,1fr);max-width:960px"><article class="paper"><div class="ttl h1">Search: ${esc(q)}</div>
+    <p class="note">${hits.length} result${hits.length === 1 ? '' : 's'}</p>
+    <ul class="list">${hits.map(p => `<li class="hit"><a href="#${p.id}" style="display:block"><b style="display:block">${p.t}${p.s ? ' — <span style="color:#667">' + clean(chShort(p.c)) + '</span>' : ''}</b><p>${esc(snip(p))}</p></a></li>`).join('')}</ul></article></div>`;
+}
+
+function route() {
+  if (!DATA) return;
+  const h = location.hash.slice(1);
+  const qv = document.getElementById('q').value.trim();
+  if (h === 'search' && qv) { searchView(qv); return; }
+  let m = h.match(/^c(\d+)-s(\d+)$/), c, s;
+  if (m) { c = DATA.chapters[+m[1]]; s = c && c.sections[+m[2] - 1]; if (c && s) { page(c, s); return; } }
+  m = h.match(/^c(\d+)$/);
+  if (m && (c = DATA.chapters[+m[1]])) { page(c, null); return; }
+  home();
+}
+window.addEventListener('hashchange', () => { if (editing && !confirmLeave()) return; editing = null; srcMode = false; route(); scrollTo(0, 0); });
+function confirmLeave() { toast('Your unsaved edits were discarded.'); return true; }
+
+let qT; document.getElementById('q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
+
+// ---------- editing ----------
+let savedRange = null, selImg = null;
+const curId = () => location.hash.slice(1);
+const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
+document.addEventListener('selectionchange', () => { if (editing && !srcMode) keepSel(); });
+
+function currentHtml() { return srcMode ? document.getElementById('srcBox').value : document.getElementById('docBody').innerHTML; }
+function startEdit() { editing = curId(); srcMode = false; route(); }
+function stopEdit() { closePop(); editing = null; srcMode = false; route(); }
+
+app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
+app.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-act]');
+  const img = e.target.closest('.editing .doc img');
+  if (img && !srcMode) { e.preventDefault(); imgPop(img); return; }
+  if (!btn) return;
+  const a = btn.dataset.act;
+  const ex = (c, v) => document.execCommand(c, false, v);
+  if (a === 'edit') return startEdit();
+  if (a === 'cancel') { stopEdit(); return; }
+  if (a === 'bold' || a === 'italic' || a === 'underline' || a === 'undo' || a === 'redo') return ex(a);
+  if (a === 'h3') return ex('formatBlock', 'h3');
+  if (a === 'p') return ex('formatBlock', 'p');
+  if (a === 'ul') return ex('insertUnorderedList');
+  if (a === 'ol') return ex('insertOrderedList');
+  if (a === 'link') { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); ex('createLink', u); } else if (u) toast('Use an address that starts with https://'); return; }
+  if (a === 'img') { pickImage(url => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}" data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
+  if (a === 'src') { const h = currentHtml(), t = document.getElementById('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
+  if (a === 'reset') { if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') === 'YES') { try { await db.doc('edits/' + editing).delete(); delete overrides[editing]; plain = null; toast('Original restored.'); stopEdit(); } catch (err) { toast('Could not restore: ' + (err.message || err)); } } return; }
+  if (a === 'save') return save();
+});
+
+// keep a draft while switching between visual and HTML modes
+let draft = null;
+function overridesDraft(html, title) { draft = {html, title}; const id = editing; const keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; draft = null; }
+
+function restore(r) { const d = document.getElementById('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
+
+async function save() {
+  if (!db) { toast('Saving is not available in this view. Open the website from its own page while signed in.'); return; }
+  const html = sanitize(currentHtml()), title = sanitize(document.getElementById('ttl').innerHTML);
+  if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
+  try { await db.doc('edits/' + id).set({id, html, title, at: Date.now()}); overrides[id] = {id, html, title}; plain = null; toast('Saved. Everyone now sees the new version.'); stopEdit(); }
+  catch (err) { btn.disabled = false; btn.textContent = 'Save'; toast('Could not save: ' + (err.message || err), 5000); }
+}
+
+// pictures
+const fileIn = document.getElementById('file');
+let onPicked = null;
+function pickImage(cb) { if (!assets) { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
+fileIn.addEventListener('change', async () => {
+  const f = fileIn.files[0]; if (!f || !onPicked) return;
+  toast('Uploading picture…');
+  try { const r = await assets.upload(f); const url = r.url || '/_blob/' + r.id; onPicked(url); toast('Picture added. Remember to Save.'); }
+  catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
+  onPicked = null;
+});
+let pop = null;
+function closePop() { pop?.remove(); pop = null; selImg?.classList.remove('sel'); selImg = null; }
+function imgPop(img) {
+  closePop(); selImg = img; img.classList.add('sel');
+  pop = document.createElement('div'); pop.className = 'pop';
+  pop.innerHTML = `<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>`;
+  document.body.appendChild(pop);
+  const r = img.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
+  pop.style.top = (r.top + scrollY + Math.min(r.height, 60)) + 'px';
+  pop.addEventListener('click', async e => {
+    const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
+    if (p === 'rep') { const target = img; pickImage(url => { target.src = url; }); }
+    if (p === 's') { img.dataset.w = '3'; sizeImgs(); }
+    if (p === 'm') { img.dataset.w = '4.5'; sizeImgs(); }
+    if (p === 'l') { img.dataset.w = '6.5'; sizeImgs(); }
+    if (p === 'alt') { const v = await ask('Picture description (for screen readers)', img.alt || ''); if (v !== null) img.alt = v; }
+    if (p === 'del') { const par = img.parentElement; img.remove(); if (par && par.tagName === 'P' && !par.textContent.trim() && !par.children.length) par.remove(); }
+    closePop();
+  });
+}
+document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && !e.target.closest('.editing .doc img')) closePop(); });
+
+function ask(q, v) {
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = `<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`;
+    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v;
+    document.body.appendChild(d); i.focus();
+    const done = r => { d.remove(); res(r); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(i.value.trim()); if (a === 'n' || e.target === d) done(null); });
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') done(i.value.trim()); if (e.key === 'Escape') done(null); });
+  });
+}
+window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- load ----------
+(async () => {
+  try {
+    const r = await fetch('content.json');
+    DATA = await r.json();
+  } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
+  route();
+  if (!window.claude?.use) return;
+  try {
+    const user = await claude.use('user');
+    canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
+    if (canEdit) { document.getElementById('edBadge').classList.remove('hide'); assets = await claude.use('assets'); }
+  } catch (e) { canEdit = false; }
+  db = await claude.use('db');
+  if (db) {
+    const timer = setTimeout(() => { if (canEdit) toast('Saved edits are slow to load; showing the original text for now.'); }, 10000);
+    db.collection('edits').onSnapshot(snap => {
+      clearTimeout(timer);
+      const next = {};
+      snap.docs.forEach(d => { const v = d.data(); const id = v.id || d.id; if (id) next[id] = v; });
+      overrides = next; plain = null;
+      if (!editing) route();
+    }, () => clearTimeout(timer));
+  }
+  if (canEdit && !editing) route();
+})();
+}
+</script>
+</body>
+</html>
