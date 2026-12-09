@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mathematics</title>
-<meta name="claude:search" content="A course website of mathematics notes: a home page of course cards, each course opening to its chapter sections with formulas, figures and tables. Readers move between sections with a sidebar, search and previous/next links. Editors can switch any page into edit mode to change its text and replace or add pictures. Like an online textbook or lecture-notes site.">
+<meta name="claude:search" content="A course website of mathematics notes: a home page of course cards, each course opening to its chapter sections with formulas, figures and tables. Readers move between sections with a sidebar, search and previous/next links. Key concepts have interactive figures with sliders and animations. Editors can switch any page into edit mode to change its text and replace or add pictures. Like an online textbook or lecture-notes site.">
 <style>
 /* VOICE: a scholar's notebook, calm and exact.
    IDEA: the printed study notes themselves, bound as a website: paper pages on a navy desk.
@@ -126,10 +126,28 @@ a{color:inherit}
 .foot{background:var(--navy);color:#dfe9f5;padding:22px max(5vw,16px);font-size:14px}
 .foot .in{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 </style>
+
+<style>
+.live{margin:18px 0 20px;border:1px solid #cfd9e6;border-radius:12px;background:#f7f9fc;padding:14px;text-align:left}
+.live figcaption{margin:0 0 10px;line-height:1.35}
+.live figcaption b{display:block;color:var(--navy);font-size:16px;margin-bottom:3px}
+.live figcaption span{font-size:14px;color:#3c4655}
+.live .cvw{position:relative;height:clamp(260px,46vw,380px);border-radius:8px;overflow:hidden;border:1px solid #dde4ee;background:#fff}
+.live canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.live .ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:10px;color:#222}
+.live .play{min-width:104px;justify-content:center}
+.live .pr{display:flex;align-items:center;gap:8px;font-size:14px;flex:1 1 220px}
+.live .pr input[type=range]{flex:1;min-width:110px;accent-color:var(--blue);height:32px}
+.live .pr select{min-height:40px;font-size:15px;border:1px solid #c5cfdc;border-radius:8px;padding:0 8px;background:#fff;color:#222;max-width:100%}
+.live .pr output{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--navy);font-weight:bold}
+.live .ro{margin:10px 0 0;font-size:14px;color:#1c2633;background:#fff;border-left:3px solid var(--blue);padding:6px 10px;border-radius:4px}
+.side a .lv{color:#e67e22;font-size:11px;margin-left:4px}
+</style>
 <footer class="foot"><div class="in"><span id="ftAuthor">Muhammad Rakib</span><span id="ftTag">Know Mathematics, know yourself</span></div></footer>
 
 <input id="file" type="file" accept="image/*" class="hide">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="live.js"></script>
 <script>
 {
 const app = document.getElementById('app');
@@ -154,14 +172,15 @@ const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; 
 
 // ---------- views ----------
 function home() {
+  window.LiveFigures?.unmount();
   const s = DATA.site;
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${DATA.chapters.length - 1} courses · ${DATA.chapters.reduce((n, c) => n + c.sections.length, 0)} sections</p></div></section>
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${DATA.chapters.length - 1} courses · ${DATA.chapters.reduce((n, c) => n + c.sections.length, 0)} sections · interactive figures marked ▶ live</p></div></section>
   <div class="grid">${DATA.chapters.map(c => { const im = firstImg(c); const t = clean(chShort(c));
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${c.sections.length ? c.sections.length + ' sections' : 'About the author'}</p></div></a>`; }).join('')}</div>`;
 }
 
 function side(c, activeId) {
-  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + c.sections.map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}">${clean(secShort(s))}</a>`).join('');
+  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + c.sections.map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}">${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
   const others = DATA.chapters.filter(x => x !== c).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
@@ -185,6 +204,7 @@ function page(c, s) {
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
+  if (window.LiveFigures) { if (!isEd) LiveFigures.mount(document.getElementById('docBody'), id); else LiveFigures.unmount(); }
 }
 
 function toolbar(hasEdit) {
@@ -202,6 +222,7 @@ function sizeImgs() { app.querySelectorAll('.doc img[data-w]').forEach(i => { i.
 function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); } }); }
 
 function searchView(q) {
+  window.LiveFigures?.unmount();
   if (!plain) plain = DATA.chapters.flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...c.sections.map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
