@@ -14,7 +14,7 @@ Live site (GitHub Pages): https://muhammadrakibbd.github.io/mathematics/
 | `edits.json` | Changes saved by editors through the website (overrides `content.json`) |
 | `content.json` | All the text, formulas (MathML) and tables, organised as courses → sections |
 | `media/` | The 112 figures from the document (WebP, rendered exactly as in Word) |
-| `live.js` | Interactive figures: sliders and Play animations for 17 key concepts (marked ▶ live in the sidebar) |
+| `live.js`, `live-c*.js` | Interactive figures: every one of the 112 pictures has a live version with sliders, draggable points and a Play animation (sections marked ▶ live in the sidebar) |
 | `tools/build.py` | Script that regenerates `content.json` and `media/` from the Word file |
 
 Pages are addressed by hash: `#home`, `#c1` (course 1 overview), `#c1-s3` (section 1.3).

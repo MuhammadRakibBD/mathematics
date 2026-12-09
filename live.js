@@ -12,6 +12,17 @@ function G(cv) {
   g.size = () => { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; g.W = r.width; g.H = r.height; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); g.ctx.setTransform(d, 0, 0, d, 0, 0); g.narrow = g.W < 520; };
   g.view = (x0, x1, y0, y1, pad = 26) => { Object.assign(g, {x0, x1, y0, y1, pad}); g.sx = (g.W - 2 * pad) / (x1 - x0); g.sy = (g.H - 2 * pad) / (y1 - y0); g.ox = pad; g.oy = pad; };
   g.eq = (cx, cy, half, pad = 20) => { const s = Math.min(g.W, g.H) - 2 * pad, k = s / (2 * half); g.sx = g.sy = k; g.x0 = cx - (g.W / 2) / k; g.x1 = cx + (g.W / 2) / k; g.y0 = cy - (g.H / 2) / k; g.y1 = cy + (g.H / 2) / k; g.ox = 0; g.oy = 0; };
+  g.box = null;
+  g.panel = (x0, x1, y0, y1, bx, by, bw, bh, pad = 22) => { Object.assign(g, {x0, x1, y0, y1}); g.sx = (bw - 2 * pad) / (x1 - x0); g.sy = (bh - 2 * pad) / (y1 - y0); g.ox = bx + pad; g.oy = g.H - (by + bh) + pad; };
+  g.ix = px => g.x0 + (px - g.ox) / g.sx;
+  g.iy = py => g.y0 + (g.H - g.oy - py) / g.sy;
+  g.cam = (az, el, scale, cx = 0, cy = 0) => { g.c3 = {ca: Math.cos(az), sa: Math.sin(az), ce: Math.cos(el), se: Math.sin(el), k: scale * Math.min(g.W, g.H) / 2, cx: g.W / 2 + cx, cy: g.H / 2 + cy}; };
+  g.P = (x, y, z) => { const c = g.c3, X = c.ca * x - c.sa * y, Y = c.sa * x + c.ca * y, Z = z * c.ce - Y * c.se; return [c.cx + X * c.k, c.cy - Z * c.k]; };
+  g.l3 = (a, b, color = C.ink, w = 1.5, dash = []) => { const c = g.ctx, A = g.P(...a), B = g.P(...b); g.st(color, w, dash); c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke(); };
+  g.path3 = (pts, color, w = 1.5, dash = [], fill = null, close = false) => { const c = g.ctx; if (!pts.length) return; c.beginPath(); pts.forEach((q, i) => { const [x, y] = g.P(...q); i ? c.lineTo(x, y) : c.moveTo(x, y); }); if (close) c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (color) { g.st(color, w, dash); c.stroke(); } };
+  g.dot3 = (q, color = C.ink, r = 4) => { const [x, y] = g.P(...q), c = g.ctx; c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = color; c.fill(); };
+  g.text3 = (sx, q, color = C.ink, align = 'center') => { const [x, y] = g.P(...q), c = g.ctx; c.font = FONT; c.fillStyle = color; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(sx, x, y); };
+  g.axes3 = (L = 1.3, lab = ['x', 'y', 'z']) => { [[L, 0, 0], [0, L, 0], [0, 0, L]].forEach((e, i) => { g.l3([0, 0, 0], e, '#9aa7b6', 1.2); g.text3(lab[i], e.map(v => v * 1.08), '#6b7685'); }); };
   g.X = x => g.ox + (x - g.x0) * g.sx;
   g.Y = y => g.H - g.oy - (y - g.y0) * g.sy;
   g.clear = () => { const c = g.ctx; c.clearRect(0, 0, g.W, g.H); c.fillStyle = '#fff'; c.fillRect(0, 0, g.W, g.H); };
@@ -342,13 +353,13 @@ W.logistic = {
   }
 };
 
-const LIVE = {
-  'c1-s7': [W.epsdelta], 'c1-s13': [W.mvt], 'c1-s16': [W.xn],
-  'c2-s2': [riemann('M')], 'c2-s10': [riemann('T')], 'c2-s11': [riemann('S')], 'c2-s12': [W.taylor], 'c2-s14': [W.polar],
-  'c4-s2': [W.rotation], 'c4-s15': [W.eigen],
-  'c8-s18': [W.roots], 'c8-s19': [W.conformal],
-  'c9-s18': [W.phase], 'c10-s1': [W.fourier], 'c11-s9': [W.gd], 'c12-s6': [W.sir, W.logistic]
+const LF = window.LF = window.LF || {fig: {}, sec: {}, W: null, C: null, f2: null, f3: null};
+LF.W = W; LF.C = C; LF.f2 = f2; LF.f3 = f3; LF.fact = fact; LF.sub = (k) => String(k).split('').map(d => '₀₁₂₃₄₅₆₇₈₉'[d]).join(''); LF.sup = (k) => String(k).split('').map(d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join('');
+const LIVE_OLD = {
 };
+Object.assign(LF.fig, {'image9.webp': W.epsdelta, 'image24.webp': W.mvt, 'image32.webp': W.xn, 'image48.webp': riemann('T'), 'image50.webp': riemann('S'),
+  'image52.webp': W.taylor, 'image56.webp': W.polar, 'image84.webp': W.rotation, 'image114.webp': W.eigen, 'image156.webp': W.conformal, 'image159.webp': W.phase, 'image162.webp': W.fourier});
+Object.assign(LF.sec, {'c2-s2': [riemann('M')], 'c8-s18': [W.roots], 'c11-s9': [W.gd], 'c12-s6': [W.sir, W.logistic]});
 
 /* ---------- mounting ---------- */
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -364,20 +375,34 @@ function mount(def, host) {
     const lab = document.createElement('label'); lab.className = 'pr';
     const name = document.createElement('span'); name.textContent = q.label; lab.appendChild(name);
     let inp;
-    if (q.type === 'select') { inp = document.createElement('select'); for (const [v, t] of q.options) { const o = document.createElement('option'); o.value = v; o.textContent = t; inp.appendChild(o); } inp.value = q.val; p[q.id] = q.val; }
+    if (q.type === 'check') { inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!q.val; p[q.id] = !!q.val; lab.classList.add('ck'); }
+    else if (q.type === 'select') { inp = document.createElement('select'); for (const [v, t] of q.options) { const o = document.createElement('option'); o.value = v; o.textContent = t; inp.appendChild(o); } inp.value = q.val; p[q.id] = q.val; }
     else { inp = document.createElement('input'); inp.type = 'range'; inp.min = q.min; inp.max = q.max; inp.step = q.step; inp.value = q.val; p[q.id] = +q.val; const out = document.createElement('output'); lab.appendChild(out); q.out = out; }
     lab.insertBefore(inp, lab.lastChild === name ? null : lab.lastChild); inputs[q.id] = inp;
-    inp.addEventListener('input', () => { stop(); p[q.id] = q.type === 'select' ? inp.value : +inp.value; draw(); });
+    inp.addEventListener('input', () => { stop(); p[q.id] = q.type === 'select' ? inp.value : q.type === 'check' ? inp.checked : +inp.value; draw(); });
     ctl.appendChild(lab);
   }
-  const draw = () => { if (!g.W) return; g.clear(); let txt = ''; try { txt = def.draw(g, p) || ''; } catch (e) { txt = 'Could not draw: ' + e.message; } ro.textContent = txt; for (const q of def.params) if (q.out) q.out.textContent = (q.fmt || (v => +v))(p[q.id]); };
+  if (def.init) def.init(p);
+  const draw = () => { if (!g.W) return; g.clear(); let txt = ''; try { txt = def.draw(g, p) || ''; if (def.drag) for (const h of def.drag) { if (h.when && !h.when(p)) continue; const [x, y] = h.at(p); g.ctx.beginPath(); g.ctx.arc(g.X(x), g.Y(y), 9, 0, 7); g.st(h.color || C.orange, 2, [3, 2]); g.ctx.stroke(); } } catch (e) { txt = 'Could not draw: ' + e.message; } ro.textContent = txt; for (const q of def.params) if (q.out) q.out.textContent = (q.fmt || (v => +v))(p[q.id]); };
   let raf = 0, t0 = 0;
-  const a = def.anim, A = def.params.find(q => q.id === a.id);
-  const tick = now => {
+  if (def.drag || def.orbit) {
+    let hold = null, last = null; cv.style.touchAction = 'none'; cv.style.cursor = def.orbit ? 'grab' : 'default';
+    const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', e => { const [px, py] = pos(e); hold = null;
+      if (def.drag) { let best = 22; for (const h of def.drag) { if (h.when && !h.when(p)) continue; const [x, y] = h.at(p), d = Math.hypot(g.X(x) - px, g.Y(y) - py); if (d < best) { best = d; hold = h; } } }
+      if (!hold && def.orbit) hold = 'orbit'; if (hold) { stop(); cv.setPointerCapture(e.pointerId); last = [px, py]; e.preventDefault(); } });
+    cv.addEventListener('pointermove', e => { if (!hold) return; const [px, py] = pos(e);
+      if (hold === 'orbit') { p._az = (p._az ?? def.orbit.az ?? .6) - (px - last[0]) * .01; p._el = Math.max(-1.4, Math.min(1.4, (p._el ?? def.orbit.el ?? .35) + (py - last[1]) * .01)); }
+      else hold.set(p, g.ix(px), g.iy(py)); last = [px, py]; draw(); });
+    const up = () => { hold = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  }
+  const a = def.anim, A = a && def.params.find(q => q.id === a.id);
+  if (!a) playBtn.remove();
+  const tick = now => { if (!a) return;
     if (!t0) t0 = now; let u = ((now - t0) / a.dur);
     u = a.mode === 'bounce' ? 1 - Math.abs(1 - (u % 2)) : u % 1;
-    let v = a.from + (a.to - a.from) * u; if (A.step) v = Math.round(v / A.step) * A.step;
-    p[a.id] = +v.toFixed(6); inputs[a.id].value = p[a.id]; draw(); raf = requestAnimationFrame(tick);
+    let v = a.from + (a.to - a.from) * u; if (A.step) v = (+A.min) + Math.round((v - A.min) / A.step) * A.step;
+    p[a.id] = +v.toFixed(6); if (inputs[a.id]) inputs[a.id].value = p[a.id]; draw(); raf = requestAnimationFrame(tick);
   };
   function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; playBtn.textContent = '▶ Play'; } }
   playBtn.addEventListener('click', () => { if (raf) { stop(); return; } t0 = 0; playBtn.textContent = '❚❚ Pause'; raf = requestAnimationFrame(tick); });
@@ -385,17 +410,21 @@ function mount(def, host) {
   alive.push(() => { stop(); rob.disconnect(); });
 }
 
+const after = img => { let a = img.closest('p') || img; const cap = a.nextElementSibling; if (cap && cap.tagName === 'P' && /^(Figure|Fig\.)/.test(cap.textContent.trim())) a = cap; return a; };
 function place(root, id) {
-  const defs = LIVE[id]; if (!defs) return;
+  root.querySelectorAll('img').forEach(img => {
+    const key = (img.getAttribute('src') || '').split('/').pop(), defs = [].concat(LF.fig[key] || []); if (!defs.length) return;
+    const host = document.createElement('div'); host.className = 'live-host'; after(img).after(host); defs.forEach(d => mount(d, host));
+  });
+  const defs = LF.sec[id]; if (!defs) return;
   const host = document.createElement('div'); host.className = 'live-host';
-  const fig = root.querySelector('p > img'); let anchor = null;
-  if (fig) { anchor = fig.parentElement; const cap = anchor.nextElementSibling; if (cap && cap.tagName === 'P' && /^(Figure|Fig\.)/.test(cap.textContent.trim())) anchor = cap; }
-  if (anchor) anchor.after(host); else root.appendChild(host);
+  const fig = root.querySelector('p > img'); if (fig) after(fig).after(host); else root.appendChild(host);
   defs.forEach(d => mount(d, host));
 }
+const secHas = id => { if (LF.sec[id]) return true; const c = (window.__secImgs || {})[id]; return !!(c && c.some(k => LF.fig[k])); };
 
 window.LiveFigures = {
-  has: id => !!LIVE[id],
+  has: id => secHas(id),
   mount(root, id) { this.unmount(); if (root) place(root, id); },
   unmount() { alive.forEach(f => f()); alive = []; }
 };
