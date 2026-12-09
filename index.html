@@ -422,13 +422,8 @@ document.getElementById('loginBtn').addEventListener('click', () => { if (gh) gh
 function loginDialog() {
   const d = document.createElement('div'); d.className = 'dlg';
   d.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
-    <p style="margin:0 0 6px">Editors sign in with a GitHub access token. Only GitHub accounts with write access to <b>${GHR.owner}/${GHR.repo}</b> can edit.</p>
-    <ol><li>The owner adds the editor under <a href="https://github.com/${GHR.owner}/${GHR.repo}/settings/access" target="_blank" rel="noopener">Settings → Collaborators</a>.</li>
-    <li>The editor <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">creates a fine-grained token</a>: Repository access → Only select repositories → <b>${GHR.repo}</b>; Permissions → Contents → <b>Read and write</b>.</li>
-    <li>Paste the token below.</li></ol>
-    <input type="password" id="lgTok" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub access token">
+    <input type="password" id="lgTok" placeholder="Paste your GitHub token" autocomplete="off" aria-label="GitHub access token">
     <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
-    <p style="margin:0 0 12px;color:#666">The token stays in this browser and is sent only to GitHub.</p>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`;
   document.body.appendChild(d); const i = d.querySelector('#lgTok'); i.focus();
   const go = async () => { const t = i.value.trim(); if (!t) return; const b = d.querySelector('[data-a=y]'); b.disabled = true; b.textContent = 'Checking…'; if (await ghLogin(t, d.querySelector('#lgKeep').checked, false)) d.remove(); else { b.disabled = false; b.textContent = 'Sign in'; } };
