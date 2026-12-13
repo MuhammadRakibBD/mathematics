@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://suggestqueries.google.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://suggestqueries.google.com; object-src 'none'; base-uri 'none'; form-action 'self' https://www.google.com; frame-src 'none'; worker-src 'none'; manifest-src 'self'; upgrade-insecure-requests">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Mathematics</title>
@@ -55,7 +55,7 @@ a{color:inherit}
   <a class="brand" href="#home"><b id="siteTitle">MATHEMATICS</b><span id="siteTag">Know Mathematics, know yourself</span></a>
   <span id="edBadge" class="edstate hide">Editor mode</span>
   <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>
-  <div class="gsrch" id="googleSearchBox"><label><span class="hide">Google Search</span><input id="googleQ" type="search" placeholder="Google Search…" autocomplete="off" aria-label="Google Search"></label><div class="gresults" id="googleResults" role="listbox" aria-label="Google search suggestions"></div></div>
+  <form class="gsrch" id="googleSearchBox" action="https://www.google.com/search" method="get" target="_blank"><label><span class="hide">Google Search</span><input id="googleQ" name="q" type="search" placeholder="Google Search…" autocomplete="off" aria-label="Google Search"></label><button class="hide" type="submit" aria-label="Submit Google search">Search</button><div class="gresults" id="googleResults" role="listbox" aria-label="Google search suggestions"></div></form>
 </div></header>
 
 <style>
