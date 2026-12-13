@@ -99,7 +99,56 @@ function confirmLeave() { toast('Your unsaved edits were discarded.'); return tr
 
 let qT; document.getElementById('q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
 
-// ---------- editing ----------
+
+// ---------- Google search suggestions ----------
+{
+  const box = document.getElementById('googleSearchBox');
+  const input = document.getElementById('googleQ');
+  const panel = document.getElementById('googleResults');
+  let timer = null, controller = null, suggestions = [];
+  const searchUrl = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
+  const render = (items, query) => {
+    suggestions = items;
+    const rows = items.map((item, i) => `<a role="option" href="${searchUrl(item)}" target="_blank" rel="noopener noreferrer" data-index="${i}"><span aria-hidden="true">⌕</span><span>${esc(item)}</span></a>`).join('');
+    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows || ''}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+    box.classList.add('open');
+  };
+  const load = async query => {
+    if (controller) controller.abort();
+    controller = new AbortController();
+    try {
+      const url = 'https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent(query);
+      const response = await fetch(url, {signal: controller.signal, headers: {Accept: 'application/json'}});
+      if (!response.ok) throw new Error('Google suggestions unavailable');
+      const data = await response.json();
+      if (input.value.trim() !== query) return;
+      render(Array.isArray(data[1]) ? data[1].slice(0, 8) : [], query);
+    } catch (error) {
+      if (error.name !== 'AbortError' && input.value.trim() === query) {
+        panel.innerHTML = `<a href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span>↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+        box.classList.add('open');
+      }
+    }
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const query = input.value.trim();
+    if (!query) { panel.innerHTML = ''; box.classList.remove('open'); return; }
+    timer = setTimeout(() => load(query), 180);
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && input.value.trim()) {
+      event.preventDefault();
+      window.open(searchUrl(input.value.trim()), '_blank', 'noopener,noreferrer');
+    }
+    if (event.key === 'Escape') { box.classList.remove('open'); input.blur(); }
+  });
+  document.addEventListener('click', event => {
+    if (!box.contains(event.target)) box.classList.remove('open');
+  });
+  box.addEventListener('mouseenter', () => { if (input.value.trim() && panel.innerHTML) box.classList.add('open'); });
+}
+\n// ---------- editing ----------
 let savedRange = null, selImg = null;
 const curId = () => location.hash.slice(1);
 const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
