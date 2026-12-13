@@ -4,6 +4,7 @@ const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 let backend = null, fileEdits = {}, localPics = {};
+let baseCounts = [];
 let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
 const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
@@ -45,7 +46,10 @@ function page(c, s) {
   const prev = s ? (idx > 0 ? c.sections[idx - 1] : null) : null;
   const next = s ? c.sections[idx + 1] : c.sections[0];
   const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span><span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
-  const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
+  const ci = DATA.chapters.indexOf(c);
+  const mine = addedList().filter(a => a.chapter === ci);
+  const canDel = !!s && mine.length > 0 && mine[mine.length - 1].id === s.id;
+  const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${baseCounts[ci] > 0 ? '<button class="btn" data-act="addsec" type="button">＋ Add section</button>' : ''}${canDel ? '<button class="btn" data-act="delsec" type="button">Delete this section</button>' : ''}${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const list = !s && c.sections.length ? `<ol class="list">${c.sections.map(x => `<li><a href="#${x.id}"><b>${esc((clean(x.short).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
   const content = isEd && srcMode
@@ -167,6 +171,8 @@ app.addEventListener('click', async e => {
   const a = btn.dataset.act;
   const ex = (c, v) => document.execCommand(c, false, v);
   if (a === 'edit') return startEdit();
+  if (a === 'addsec') return addSection();
+  if (a === 'delsec') return deleteSection();
   if (a === 'cancel') { stopEdit(); return; }
   if (a === 'bold' || a === 'italic' || a === 'underline' || a === 'undo' || a === 'redo') return ex(a);
   if (a === 'h3') return ex('formatBlock', 'h3');
@@ -249,6 +255,64 @@ function ask(q, v) {
 }
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
 
+// ---------- add / delete sections from the website ----------
+const addedList = () => Array.isArray(fileEdits._added) ? fileEdits._added : [];
+
+// Rebuilds the list of added sections inside DATA from edits.json
+function applyAdded() {
+  if (!DATA) return;
+  DATA.chapters.forEach((c, i) => { if (baseCounts[i] !== undefined) c.sections.length = baseCounts[i]; });
+  for (const a of addedList()) {
+    const c = a && DATA.chapters[a.chapter];
+    if (!c || a.id !== 'c' + a.chapter + '-s' + (c.sections.length + 1)) continue;
+    const t = esc(String(a.title || '').slice(0, 160));
+    c.sections.push({id: a.id, title: t, short: t, html: ''});
+  }
+}
+
+async function addSection() {
+  const ci = +(curId().match(/^c(\d+)/) || [0, -1])[1];
+  const c = DATA.chapters[ci];
+  if (!c || backend !== 'github') { toast('Open a course page and sign in as an editor first.'); return; }
+  const text = clean((await ask('Title of the new section (for example: Cauchy Sequences)', '')) || '').slice(0, 120);
+  if (!text) return;
+  let newId = '';
+  try {
+    await ghEdits(cur => {
+      const added = Array.isArray(cur._added) ? cur._added : (cur._added = []);
+      const n = (baseCounts[ci] || 0) + added.filter(a => a.chapter === ci).length + 1;
+      const num = ((textOf(chTitle(c)).match(/^\d+/) || [String(ci)])[0]) + '.' + n;
+      const label = num + ' ' + text;
+      newId = 'c' + ci + '-s' + n;
+      added.push({chapter: ci, id: newId, title: label});
+      cur[newId] = {id: newId, html: '<p>Write the notes for this section here.</p>', title: esc(label), at: Date.now(), by: gh.login};
+    }, 'Add section ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
+    overrides = {...fileEdits}; applyAdded(); plain = null;
+    toast('Section added. Edit it now and press Save.', 5000);
+    location.hash = newId;
+    setTimeout(() => { if (curId() === newId) startEdit(); }, 80);
+  } catch (err) { toast('Could not add the section: ' + (err.message || err), 6000); }
+}
+
+async function deleteSection() {
+  const m = curId().match(/^c(\d+)-s\d+$/);
+  if (!m || backend !== 'github') return;
+  const id = curId(), ci = +m[1];
+  if (await ask('Delete this section for good? Type YES to confirm.', '') !== 'YES') return;
+  try {
+    await ghEdits(cur => {
+      const added = Array.isArray(cur._added) ? cur._added : [];
+      const mine = added.filter(a => a.chapter === ci);
+      if (!mine.length || mine[mine.length - 1].id !== id) throw new Error('Only the newest section you added to a course can be deleted.');
+      cur._added = added.filter(a => a.id !== id);
+      delete cur[id];
+    }, 'Delete section ' + id + ' (by ' + gh.login + ')');
+    overrides = {...fileEdits}; applyAdded(); plain = null;
+    toast('Section deleted.');
+    location.hash = 'c' + ci;
+  } catch (err) { toast('Could not delete: ' + (err.message || err), 6000); }
+}
+
 // ---------- Secure Cloudflare editor backend ----------
 const GHR = {owner:'MuhammadRakibBD',repo:'mathematics',branch:'main'};
 const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
@@ -290,7 +354,7 @@ async function ghLogin(password,keep,quiet){
     const result=await workerRequest('/api/login',{method:'POST',body:JSON.stringify({password})});
     if(!result.token)throw new Error('The editor service did not return a session.');
     gh={token:result.token,login:result.login||'Editor'};backend='github';canEdit=true;tok.set(result.token,keep);
-    const {data}=await ghReadEdits();fileEdits=data||{};overrides={...fileEdits};plain=null;
+    const {data}=await ghReadEdits();fileEdits=data||{};overrides={...fileEdits};plain=null;applyAdded();
     setLoginUi();if(!editing)route();
     if(!quiet)toast('Signed in. You can now edit and save website content.',4500);
     return true;
@@ -321,11 +385,13 @@ function loginDialog(){
   try {
     const r = await fetch('content.json');
     DATA = await r.json();
+    baseCounts = DATA.chapters.map(c => c.sections.length);
     window.__secImgs = {}; for (const c of DATA.chapters) for (const x of [{id: c.id, html: c.intro}, ...c.sections]) window.__secImgs[x.id] = [...(x.html || '').matchAll(/src="media\/([^"]+)"/g)].map(m => m[1]);
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
   try { const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'}); if (e.ok) { const j = await e.json(); if (j && typeof j === 'object' && !Array.isArray(j)) { fileEdits = j; overrides = {...j}; } } } catch (e) {}
+  applyAdded();
   route();
-  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{fileEdits=data||{};overrides={...fileEdits};canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
+  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{fileEdits=data||{};overrides={...fileEdits};applyAdded();canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
