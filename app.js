@@ -134,6 +134,8 @@ let qT; document.getElementById('q').addEventListener('input', e => { clearTimeo
     clearTimeout(timer);
     const query = input.value.trim();
     if (!query) { panel.innerHTML = ''; box.classList.remove('open'); return; }
+    // Show a working Google search link immediately; autocomplete is optional.
+    render([], query);
     timer = setTimeout(() => load(query), 180);
   });
   input.addEventListener('keydown', event => {
