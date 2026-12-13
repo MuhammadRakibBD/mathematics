@@ -258,7 +258,7 @@ const tok = {
   get(){try{return localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY);}catch(e){return null;}},
   kept(){try{return !!localStorage.getItem(SESSION_KEY);}catch(e){return false;}},
   set(t,keep){try{this.clear();(keep?localStorage:sessionStorage).setItem(SESSION_KEY,t);}catch(e){}},
-  clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);}catch(e){}}
+  clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem('ghTok');sessionStorage.removeItem('ghTok');}catch(e){}}
 };
 const b64 = bytes => {let s='';for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s);};
 const fixGh = h => {const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('img[data-gh]').forEach(i=>{i.setAttribute('src',i.dataset.gh);i.removeAttribute('data-gh');});return d.innerHTML;};
