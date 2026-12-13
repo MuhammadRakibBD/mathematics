@@ -1,9 +1,20 @@
 
-// Cloudflare Worker for the Mathematics website editor.
+// ======================================================
+// MATHEMATICS WEBSITE EDITOR - CLOUDFLARE WORKER
+// ======================================================
+//
 // Required Worker Secrets:
 // EDITOR_PASSWORD
 // GITHUB_TOKEN
 // SESSION_SECRET
+//
+// GitHub repository:
+// MuhammadRakibBD/mathematics
+//
+// Website:
+// https://muhammadrakibbd.github.io/mathematics
+//
+// ======================================================
 
 const OWNER = 'MuhammadRakibBD';
 const REPO = 'mathematics';
@@ -14,23 +25,40 @@ const TTL = 8 * 60 * 60;
 
 const GH = `https://api.github.com/repos/${OWNER}/${REPO}`;
 
-const cors = {
-  'Access-Control-Allow-Origin': ORIGIN,
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Vary': 'Origin'
-};
+// ======================================================
+// CORS
+// ======================================================
 
-function out(data, status = 200) {
+function corsHeaders(origin) {
+  if (origin !== ORIGIN) return {};
+
+  return {
+    'Access-Control-Allow-Origin': ORIGIN,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin'
+  };
+}
+
+// ======================================================
+// RESPONSE
+// ======================================================
+
+function out(data, status = 200, origin = ORIGIN) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      ...cors,
+      ...corsHeaders(origin),
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store'
     }
   });
 }
+
+// ======================================================
+// CONSTANT-TIME STRING COMPARISON
+// ======================================================
 
 function eq(a, b) {
   const x = new TextEncoder().encode(String(a));
@@ -44,6 +72,10 @@ function eq(a, b) {
 
   return d === 0;
 }
+
+// ======================================================
+// BASE64 URL ENCODING
+// ======================================================
 
 function b64u(bytes) {
   let s = '';
@@ -67,11 +99,18 @@ function unb64u(s) {
   return Uint8Array.from(v, c => c.charCodeAt(0));
 }
 
+// ======================================================
+// SESSION SIGNING
+// ======================================================
+
 async function sign(v, secret) {
   const k = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
+    {
+      name: 'HMAC',
+      hash: 'SHA-256'
+    },
     false,
     ['sign']
   );
@@ -100,6 +139,10 @@ async function session(secret) {
   return p + '.' + await sign(p, secret);
 }
 
+// ======================================================
+// SESSION AUTHENTICATION
+// ======================================================
+
 async function auth(req, env) {
   const m = (req.headers.get('Authorization') || '')
     .match(/^Bearer (.+)$/);
@@ -110,7 +153,10 @@ async function auth(req, env) {
 
   if (a.length !== 2) return false;
 
-  if (!eq(a[1], await sign(a[0], env.SESSION_SECRET))) {
+  if (!eq(
+    a[1],
+    await sign(a[0], env.SESSION_SECRET)
+  )) {
     return false;
   }
 
@@ -119,12 +165,18 @@ async function auth(req, env) {
       new TextDecoder().decode(unb64u(a[0]))
     );
 
-    return p.sub === 'editor' &&
-      p.exp > Math.floor(Date.now() / 1000);
+    return (
+      p.sub === 'editor' &&
+      p.exp > Math.floor(Date.now() / 1000)
+    );
   } catch {
     return false;
   }
 }
+
+// ======================================================
+// GITHUB AUTHENTICATION HEADERS
+// ======================================================
 
 function headers(env) {
   if (!env.GITHUB_TOKEN) {
@@ -139,25 +191,30 @@ function headers(env) {
   };
 }
 
-// GitHub API request with diagnostic information.
+// ======================================================
+// GITHUB API REQUEST
+// ======================================================
+
 async function gh(path, env, init = {}) {
-  const r = await fetch(GH + path, {
+  return fetch(GH + path, {
     ...init,
     headers: {
       ...headers(env),
       ...(init.headers || {})
     }
   });
-
-  return r;
 }
 
-// Extract GitHub errors safely.
+// ======================================================
+// GITHUB ERROR DIAGNOSTICS
+// ======================================================
+
 async function githubError(r) {
   let detail = '';
 
   try {
     const e = await r.clone().json();
+
     detail = String(e.message || '');
 
     if (e.errors) {
@@ -185,6 +242,10 @@ async function githubError(r) {
   );
 }
 
+// ======================================================
+// BASE64 CONTENT DECODING
+// ======================================================
+
 function decode(s) {
   const b = atob(s.replace(/\n/g, ''));
 
@@ -206,7 +267,10 @@ function encode(s) {
   return btoa(b);
 }
 
-// Read website edits from GitHub.
+// ======================================================
+// READ EDITS FROM GITHUB
+// ======================================================
+
 async function readEdits(env) {
   const r = await gh(
     '/contents/edits.json?ref=' + BRANCH,
@@ -226,7 +290,11 @@ async function readEdits(env) {
 
   const m = await r.json();
 
-  let data = {};
+  if (!m.content) {
+    throw new Error('GitHub returned empty edits.json content.');
+  }
+
+  let data;
 
   try {
     data = JSON.parse(decode(m.content)) || {};
@@ -240,34 +308,57 @@ async function readEdits(env) {
   };
 }
 
+// ======================================================
+// MAIN WORKER
+// ======================================================
+
 export default {
+
   async fetch(req, env) {
-    // Validate website origin.
-    if (req.headers.get('Origin') !== ORIGIN) {
-      return new Response('Origin not allowed', {
-        status: 403
+
+    const requestOrigin = req.headers.get('Origin');
+
+    // --------------------------------------------------
+    // PREFLIGHT REQUEST
+    // --------------------------------------------------
+
+    if (req.method === 'OPTIONS') {
+
+      if (requestOrigin !== ORIGIN) {
+        return new Response('Origin not allowed', {
+          status: 403
+        });
+      }
+
+      return new Response(null, {
+        status: 204,
+        headers: corsHeaders(requestOrigin)
       });
     }
 
-    // Handle browser preflight requests.
-    if (req.method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          ...cors,
-          'Access-Control-Max-Age': '86400'
-        }
+    // --------------------------------------------------
+    // ORIGIN VALIDATION
+    // --------------------------------------------------
+
+    if (requestOrigin !== ORIGIN) {
+      return new Response('Origin not allowed', {
+        status: 403
       });
     }
 
     const u = new URL(req.url);
 
     try {
+
+      // ================================================
       // LOGIN
+      // ================================================
+
       if (
         u.pathname === '/api/login' &&
         req.method === 'POST'
       ) {
+
         if (
           !env.EDITOR_PASSWORD ||
           !env.GITHUB_TOKEN ||
@@ -275,7 +366,7 @@ export default {
         ) {
           return out({
             error: 'Backend secrets are not configured.'
-          }, 503);
+          }, 503, requestOrigin);
         }
 
         const body = await req.json();
@@ -286,35 +377,50 @@ export default {
         ) {
           return out({
             error: 'Incorrect editor password.'
-          }, 401);
+          }, 401, requestOrigin);
         }
 
         return out({
           token: await session(env.SESSION_SECRET),
           login: 'Editor'
-        });
+        }, 200, requestOrigin);
       }
 
+      // ================================================
       // AUTHENTICATION
+      // ================================================
+
       if (!await auth(req, env)) {
         return out({
           error: 'Your editor session has expired. Please sign in again.'
-        }, 401);
+        }, 401, requestOrigin);
       }
 
+      // ================================================
       // READ EDITS
+      // ================================================
+
       if (
         u.pathname === '/api/edits' &&
         req.method === 'GET'
       ) {
-        return out(await readEdits(env));
+
+        return out(
+          await readEdits(env),
+          200,
+          requestOrigin
+        );
       }
 
+      // ================================================
       // SAVE EDITS
+      // ================================================
+
       if (
         u.pathname === '/api/edits' &&
         req.method === 'PUT'
       ) {
+
         const body = await req.json();
 
         if (
@@ -324,7 +430,7 @@ export default {
         ) {
           return out({
             error: 'Invalid edits data.'
-          }, 400);
+          }, 400, requestOrigin);
         }
 
         const latest = await readEdits(env);
@@ -334,15 +440,19 @@ export default {
         ) {
           return out({
             error: 'Saved edits changed; retrying is safe.'
-          }, 409);
+          }, 409, requestOrigin);
         }
 
         const payload = {
           message: String(
             body.message || 'Update website edits'
           ).slice(0, 120),
+
           branch: BRANCH,
-          content: encode(JSON.stringify(body.data))
+
+          content: encode(
+            JSON.stringify(body.data)
+          )
         };
 
         if (latest.sha) {
@@ -360,20 +470,25 @@ export default {
 
         if (!r.ok) {
           throw new Error(
-            'GitHub save failed: ' + await githubError(r)
+            'GitHub save failed: ' +
+            await githubError(r)
           );
         }
 
         return out({
           ok: true
-        });
+        }, 200, requestOrigin);
       }
 
+      // ================================================
       // IMAGE UPLOAD
+      // ================================================
+
       if (
         u.pathname === '/api/upload' &&
         req.method === 'POST'
       ) {
+
         const body = await req.json();
 
         if (
@@ -382,13 +497,13 @@ export default {
         ) {
           return out({
             error: 'Invalid upload.'
-          }, 400);
+          }, 400, requestOrigin);
         }
 
         if (body.content.length > 28 * 1024 * 1024) {
           return out({
             error: 'Image must be smaller than 20 MB.'
-          }, 413);
+          }, 413, requestOrigin);
         }
 
         const name = body.filename
@@ -400,11 +515,17 @@ export default {
         const path =
           'media/uploads/' + Date.now() + '-' + name;
 
+        const encodedPath = path
+          .split('/')
+          .map(encodeURIComponent)
+          .join('/');
+
         const r = await gh(
-          '/contents/' + path.split('/').map(encodeURIComponent).join('/'),
+          '/contents/' + encodedPath,
           env,
           {
             method: 'PUT',
+
             body: JSON.stringify({
               message: 'Upload picture ' + name + ' (by Editor)',
               branch: BRANCH,
@@ -422,27 +543,37 @@ export default {
 
         return out({
           path
-        });
+        }, 200, requestOrigin);
       }
 
+      // ================================================
       // LOGOUT
+      // ================================================
+
       if (
         u.pathname === '/api/logout' &&
         req.method === 'POST'
       ) {
+
         return out({
           ok: true
-        });
+        }, 200, requestOrigin);
       }
+
+      // ================================================
+      // UNKNOWN ROUTE
+      // ================================================
 
       return out({
         error: 'Not found.'
-      }, 404);
+      }, 404, requestOrigin);
 
     } catch (e) {
+
       return out({
         error: e.message || 'Unexpected backend error.'
-      }, 500);
+      }, 500, requestOrigin);
+
     }
   }
 };
