@@ -139,10 +139,7 @@ let qT; document.getElementById('q').addEventListener('input', e => { clearTimeo
     timer = setTimeout(() => load(query), 180);
   });
   input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && input.value.trim()) {
-      event.preventDefault();
-      window.open(searchUrl(input.value.trim()), '_blank', 'noopener,noreferrer');
-    }
+    // Let the browser submit the surrounding GET form on Enter.
     if (event.key === 'Escape') { box.classList.remove('open'); input.blur(); }
   });
   document.addEventListener('click', event => {
