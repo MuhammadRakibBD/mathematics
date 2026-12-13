@@ -148,7 +148,8 @@ let qT; document.getElementById('q').addEventListener('input', e => { clearTimeo
   });
   box.addEventListener('mouseenter', () => { if (input.value.trim() && panel.innerHTML) box.classList.add('open'); });
 }
-\n// ---------- editing ----------
+
+// ---------- editing ----------
 let savedRange = null, selImg = null;
 const curId = () => location.hash.slice(1);
 const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
