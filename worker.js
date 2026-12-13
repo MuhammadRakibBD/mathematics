@@ -15,7 +15,7 @@ function headers(env){return {'Authorization':'Bearer '+env.GITHUB_TOKEN,'Accept
 async function gh(path,env,init={}){return fetch(GH+path,{...init,headers:{...headers(env),...(init.headers||{})}});}
 function decode(s){const b=atob(s.replace(/\n/g,''));return new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)));}
 function encode(s){const a=new TextEncoder().encode(s);let b='';for(let i=0;i<a.length;i+=0x8000)b+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(b);}
-async function readEdits(env){const r=await gh('/contents/edits.json?ref='+BRANCH,env);if(r.status===404)return{sha:null,data:{}};if(!r.ok)throw new Error('GitHub read failed ('+r.status+').');const m=await r.json();let data={};try{data=JSON.parse(decode(m.content))||{};}catch{}return{sha:m.sha,data};}
+async function readEdits(env){const r=await gh('/contents/edits.json?ref='+BRANCH,env);if(r.status===404)return{sha:null,data:{}};if(!r.ok){let detail='';try{const e=await r.json();detail=String(e.message||'');}catch{}throw new Error('GitHub read failed ('+r.status+')'+(detail?': '+detail.slice(0,300):'.'));}const m=await r.json();let data={};try{data=JSON.parse(decode(m.content))||{};}catch{}return{sha:m.sha,data};}
 export default {async fetch(req,env){
   if(req.headers.get('Origin')!==ORIGIN)return new Response('Origin not allowed',{status:403});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors,'Access-Control-Max-Age':'86400'}});
