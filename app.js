@@ -4,7 +4,7 @@ const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 let backend = null, fileEdits = {}, localPics = {};
-let baseCounts = [], baseChapterCount = 0;
+let baseCounts = [], baseChapterCount = 0, baseSecs = [];
 let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
 const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
@@ -15,10 +15,26 @@ const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.cla
 const ov = id => overrides[id] || null;
 const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
 const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanitize(o.title); if (s !== null) return s; } return base; };
-const chTitle = c => ovTitle(c.id, c.title);
-const chShort = c => ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short;
-const secTitle = s => ovTitle(s.id, s.title);
-const secShort = s => ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short;
+
+// Numbers (1.2, 1.3 ...) are calculated from position, so inserting a page renumbers the ones after it.
+// Courses that start with a number are sorted alphabetically; others (e.g. "About the author") stay first.
+const numbered = c => /^\s*\d/.test(c.title);
+const sortKey = c => String((ov(c.id)?.title) || c.title).replace(/<[^>]*>/g, '').replace(/^[\s\d.]+/, '').toLowerCase();
+const courseList = () => { const all = DATA.chapters.filter(c => !isDel(c.id)); return [...all.filter(c => !numbered(c)), ...all.filter(numbered).sort((a, b) => sortKey(a).localeCompare(sortKey(b)))]; };
+const courseNo = c => courseList().filter(numbered).indexOf(c) + 1;
+const secNo = s => {
+  if (!s || !s.cid) return '';
+  const c = DATA.chapters[+s.cid.slice(1)];
+  if (s.isSub) { const par = c.sections.find(x => x.id === s.parentId); return secNo(par) + '.' + (kidsOf(c, par).indexOf(s) + 1); }
+  return courseNo(c) + '.' + (visSections(c).indexOf(s) + 1);
+};
+const renumC = (h, c) => numbered(c) && /^\s*\d/.test(h) ? h.replace(/^\s*\d+/, courseNo(c)) : h;
+const renumS = (h, s) => /^\s*\d/.test(h) ? h.replace(/^\s*\d+(?:\.\d+)*/, secNo(s)) : h;
+const chTitle = c => renumC(ovTitle(c.id, c.title), c);
+const chShort = c => renumC(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, c);
+const secTitle = s => renumS(ovTitle(s.id, s.title), s);
+const secShort = s => renumS(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, s);
+
 const firstImg = c => { for (const h of [ovHtml(c.id, c.intro), ...visSections(c).map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
 const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); };
 
@@ -26,7 +42,7 @@ const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; 
 function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
-  const shown = DATA.chapters.filter(c => !isDel(c.id));
+  const shown = courseList();
   const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
   app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${shown.length - 1} courses · ${shown.reduce((n, c) => n + visSections(c).length, 0)} sections · interactive figures marked ▶ live</p></div></section>${hbar}
   <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
@@ -35,7 +51,7 @@ function home() {
 
 function side(c, activeId) {
   const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
-  const others = DATA.chapters.filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
+  const others = courseList().filter(x => x !== c).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
@@ -61,7 +77,7 @@ function page(c, s) {
   const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${extra}${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => `<li><a href="#${x.id}"><b>${esc((clean(x.short).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
+  const list = kids.length ? `<ol class="list">${kids.map(x => `<li><a href="#${x.id}"><b>${esc((clean(secShort(x)).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
@@ -88,7 +104,7 @@ function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t
 
 function searchView(q) {
   window.LiveFigures?.unmount();
-  if (!plain) plain = DATA.chapters.filter(c => !isDel(c.id)).flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
+  if (!plain) plain = courseList().flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
@@ -105,7 +121,7 @@ function route() {
   let m = h.match(/^c(\d+)-s(\d+)-u(\d+)$/), c, s;
   if (m) { c = DATA.chapters[+m[1]]; s = c && c.subs.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
   m = h.match(/^c(\d+)-s(\d+)$/);
-  if (m) { c = DATA.chapters[+m[1]]; s = c && c.sections[+m[2] - 1]; if (c && s && !hidden(c, s)) { page(c, s); return; } }
+  if (m) { c = DATA.chapters[+m[1]]; s = c && c.sections.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
   m = h.match(/^c(\d+)$/);
   if (m && (c = DATA.chapters[+m[1]]) && !isDel(c.id)) { page(c, null); return; }
   home();
@@ -274,6 +290,7 @@ window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault()
 // Everything is saved in edits.json under these keys:
 //   _courses  new courses            _added  new sections
 //   _subs     new subsections        _deleted  ids of hidden pages (can be restored)
+//   _order    display order of sections (per course) and subsections (per section)
 const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
 const addedList = () => listOf('_added');
 const deletedIds = () => listOf('_deleted');
@@ -284,11 +301,32 @@ const kidsAll = (c, s) => (c.subs || []).filter(u => u.parentId === s.id);
 const flat = c => visSections(c).flatMap(s => [s, ...kidsOf(c, s)]);
 const hidden = (c, x) => isDel(c.id) || isDel(x.id) || !!(x.isSub && isDel(x.parentId));
 
+// ---------- ordering helpers ----------
+const orderOf = k => { const o = fileEdits._order; return o && !Array.isArray(o) && Array.isArray(o[k]) ? o[k] : []; };
+const byOrder = (arr, key) => { const o = orderOf(key); const rank = x => { const i = o.indexOf(x.id); return i < 0 ? 1e6 + arr.indexOf(x) : i; }; return arr.slice().sort((a, b) => rank(a) - rank(b)); };
+const insertAt = (full, vis, pos, id) => { const l = full.filter(x => x !== id); if (pos < vis.length) { const i = l.indexOf(vis[pos]); l.splice(i < 0 ? l.length : i, 0, id); } else l.push(id); return l; };
+const orderObj = cur => (cur._order && typeof cur._order === 'object' && !Array.isArray(cur._order)) ? cur._order : (cur._order = {});
+
+function askNew(q, labels) {
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = `<div role="dialog" aria-modal="true"><h4></h4><input type="text"><label style="display:block;margin:10px 0 4px">Where should it go?</label><select style="width:100%;padding:8px;margin-bottom:12px"></select><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">OK</button></div></div>`;
+    d.querySelector('h4').textContent = q;
+    const i = d.querySelector('input'), sel = d.querySelector('select');
+    labels.forEach((l, k) => { const o = document.createElement('option'); o.value = k; o.textContent = 'Before ' + l; sel.appendChild(o); });
+    const end = document.createElement('option'); end.value = labels.length; end.textContent = 'At the end'; sel.appendChild(end); sel.value = labels.length;
+    document.body.appendChild(d); i.focus();
+    const done = r => { d.remove(); res(r); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done({text: i.value.trim(), pos: +sel.value}); if (a === 'n' || e.target === d) done(null); });
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') done({text: i.value.trim(), pos: +sel.value}); if (e.key === 'Escape') done(null); });
+  });
+}
+
 // Rebuilds new courses, sections and subsections inside DATA from edits.json
 function applyAdded() {
   if (!DATA) return;
   DATA.chapters.length = Math.min(DATA.chapters.length, baseChapterCount);
-  DATA.chapters.forEach((c, i) => { if (baseCounts[i] !== undefined) c.sections.length = baseCounts[i]; c.subs = []; });
+  DATA.chapters.forEach((c, i) => { c.sections = (baseSecs[i] || []).slice(); c.subs = []; });
   for (const k of listOf('_courses')) {
     if (!k || k.id !== 'c' + DATA.chapters.length) continue;
     const t = esc(String(k.title || '').slice(0, 160));
@@ -307,63 +345,75 @@ function applyAdded() {
     const t = esc(String(u.title || '').slice(0, 160));
     c.subs.push({id: u.id, title: t, short: t, html: '', parentId: par.id, isSub: true});
   }
+  DATA.chapters.forEach(c => {
+    c.sections.forEach(s => { s.cid = c.id; });
+    c.subs.forEach(u => { u.cid = c.id; });
+    c.sections = byOrder(c.sections, c.id);
+    c.subs = c.sections.flatMap(p => byOrder(c.subs.filter(u => u.parentId === p.id), p.id));
+  });
 }
 
 function findItem(id) {
   let m = String(id).match(/^c(\d+)-s\d+-u\d+$/);
   if (m) { const c = DATA.chapters[+m[1]]; return (c && c.subs.find(x => x.id === id)) || null; }
   m = String(id).match(/^c(\d+)-s(\d+)$/);
-  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections[+m[2] - 1]) || null; }
+  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections.find(x => x.id === id)) || null; }
   m = String(id).match(/^c(\d+)$/);
   return m ? (DATA.chapters[+m[1]] || null) : null;
 }
 const labelOf = id => { const it = findItem(id); return it ? textOf(ovTitle(it.id, it.title)) : ''; };
 
-// ＋ Add section (at the end of the current course)
+// ＋ Add section (you choose where it goes; later sections are renumbered)
 async function addSection() {
   const ci = +(curId().match(/^c(\d+)/) || [0, -1])[1];
   const c = DATA.chapters[ci];
   if (!c || backend !== 'github') { toast('Open a course page and sign in as an editor first.'); return; }
-  const text = clean((await ask('Title of the new section (for example: Cauchy Sequences)', '')) || '').slice(0, 120);
+  const r = await askNew('Title of the new section (for example: Cauchy Sequences)', visSections(c).map(s => clean(secShort(s))));
+  if (!r) return;
+  const text = clean(r.text).slice(0, 120);
   if (!text) return;
+  const vis = visSections(c).map(s => s.id), full = c.sections.map(s => s.id);
   let newId = '';
   try {
     await ghEdits(cur => {
       const added = Array.isArray(cur._added) ? cur._added : (cur._added = []);
       const n = (baseCounts[ci] || 0) + added.filter(a => a.chapter === ci).length + 1;
-      const num = ((textOf(chTitle(c)).match(/^\d+/) || [String(ci)])[0]) + '.' + n;
-      const label = num + ' ' + text;
+      const label = ci + '.' + n + ' ' + text;   // number is recalculated on display
       newId = 'c' + ci + '-s' + n;
       added.push({chapter: ci, id: newId, title: label});
+      orderObj(cur)[c.id] = insertAt(full, vis, r.pos, newId);
       cur[newId] = {id: newId, html: '<p>Write the notes for this section here.</p>', title: esc(label), at: Date.now(), by: gh.login};
     }, 'Add section ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Section added. Edit it now and press Save.');
+    afterAdd(newId, 'Section added. Later sections were renumbered. Edit it now and press Save.');
   } catch (err) { toast('Could not add the section: ' + (err.message || err), 6000); }
 }
 
-// ＋ Add subsection (under the section you are viewing)
+// ＋ Add subsection (under the section you are viewing; you choose where)
 async function addSubsection() {
   const m = curId().match(/^c(\d+)-s(\d+)$/);
-  const ci = m ? +m[1] : -1, c = DATA.chapters[ci], par = c && c.sections[+m[2] - 1];
+  const ci = m ? +m[1] : -1, c = DATA.chapters[ci], par = c && c.sections.find(x => x.id === curId());
   if (!par || backend !== 'github') { toast('Open a section page and sign in as an editor first.'); return; }
-  const text = clean((await ask('Title of the new subsection', '')) || '').slice(0, 120);
+  const r = await askNew('Title of the new subsection', kidsOf(c, par).map(u => clean(secShort(u))));
+  if (!r) return;
+  const text = clean(r.text).slice(0, 120);
   if (!text) return;
+  const vis = kidsOf(c, par).map(u => u.id), full = kidsAll(c, par).map(u => u.id);
   let newId = '';
   try {
     await ghEdits(cur => {
       const subs = Array.isArray(cur._subs) ? cur._subs : (cur._subs = []);
       const n = subs.filter(u => u.section === par.id).length + 1;
-      const pm = textOf(secTitle(par)).match(/^\d+(?:\.\d+)*/);
-      const label = (pm ? pm[0] : ci + '.' + m[2]) + '.' + n + ' ' + text;
+      const label = '0.0.' + n + ' ' + text;   // number is recalculated on display
       newId = par.id + '-u' + n;
       subs.push({chapter: ci, section: par.id, id: newId, title: label});
+      orderObj(cur)[par.id] = insertAt(full, vis, r.pos, newId);
       cur[newId] = {id: newId, html: '<p>Write the notes for this subsection here.</p>', title: esc(label), at: Date.now(), by: gh.login};
     }, 'Add subsection ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Subsection added. Edit it now and press Save.');
+    afterAdd(newId, 'Subsection added. Later ones were renumbered. Edit it now and press Save.');
   } catch (err) { toast('Could not add the subsection: ' + (err.message || err), 6000); }
 }
 
-// ＋ Add course (a new subject on the home page)
+// ＋ Add course (a new subject on the home page, placed alphabetically)
 async function addCourse() {
   if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
   const text = clean((await ask('Name of the new course (for example: Topology)', '')) || '').slice(0, 120);
@@ -373,13 +423,12 @@ async function addCourse() {
     await ghEdits(cur => {
       const courses = Array.isArray(cur._courses) ? cur._courses : (cur._courses = []);
       const i = baseChapterCount + courses.length;
-      const top = Math.max(0, ...DATA.chapters.map(x => parseInt((textOf(chTitle(x)).match(/^\d+/) || ['0'])[0], 10)));
-      const label = (top + 1) + '. ' + text;
+      const label = '1. ' + text;   // number is recalculated (alphabetical order)
       newId = 'c' + i;
       courses.push({id: newId, title: label});
       cur[newId] = {id: newId, html: '<p>Write the introduction to this course here.</p>', title: esc(label), at: Date.now(), by: gh.login};
     }, 'Add course ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Course added. Edit its introduction now and press Save, then use “＋ Add section”.');
+    afterAdd(newId, 'Course added in alphabetical order. Edit its introduction now and press Save, then use “＋ Add section”.');
   } catch (err) { toast('Could not add the course: ' + (err.message || err), 6000); }
 }
 
@@ -509,6 +558,7 @@ function loginDialog(){
     DATA = await r.json();
     baseChapterCount = DATA.chapters.length;
     baseCounts = DATA.chapters.map(c => c.sections.length);
+    baseSecs = DATA.chapters.map(c => c.sections.slice());
     DATA.chapters.forEach(c => { c.subs = []; });
     window.__secImgs = {}; for (const c of DATA.chapters) for (const x of [{id: c.id, html: c.intro}, ...c.sections]) window.__secImgs[x.id] = [...(x.html || '').matchAll(/src="media\/([^"]+)"/g)].map(m => m[1]);
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
