@@ -249,83 +249,71 @@ function ask(q, v) {
 }
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
 
-// ---------- GitHub login (the GitHub Pages copy of the site) ----------
-const GHR = {owner: 'MuhammadRakibBD', repo: 'mathematics', branch: 'main'};
-const API = `https://api.github.com/repos/${GHR.owner}/${GHR.repo}`;
+// ---------- Secure Cloudflare editor backend ----------
+const GHR = {owner:'MuhammadRakibBD',repo:'mathematics',branch:'main'};
+const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
+const SESSION_KEY = 'mathEditorSession';
 let gh = null;
 const tok = {
-  get() { try { return sessionStorage.getItem('ghTok') || localStorage.getItem('ghTok'); } catch (e) { return null; } },
-  kept() { try { return !!localStorage.getItem('ghTok'); } catch (e) { return false; } },
-  set(t, keep) { try { this.clear(); (keep ? localStorage : sessionStorage).setItem('ghTok', t); } catch (e) {} },
-  clear() { try { sessionStorage.removeItem('ghTok'); localStorage.removeItem('ghTok'); } catch (e) {} }
+  get(){try{return localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY);}catch(e){return null;}},
+  kept(){try{return !!localStorage.getItem(SESSION_KEY);}catch(e){return false;}},
+  set(t,keep){try{this.clear();(keep?localStorage:sessionStorage).setItem(SESSION_KEY,t);}catch(e){}},
+  clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);}catch(e){}}
 };
-const hdr = (t, extra) => ({Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + t, 'X-GitHub-Api-Version': '2022-11-28', ...(extra || {})});
-const ghFetch = (path, opt = {}) => fetch(API + path, {...opt, headers: hdr(gh.token, opt.headers), cache: 'no-store'});
-const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
-const fixGh = h => { const d = document.createElement('div'); d.innerHTML = h; d.querySelectorAll('img[data-gh]').forEach(i => { i.setAttribute('src', i.dataset.gh); i.removeAttribute('data-gh'); }); return d.innerHTML; };
-
-async function ghReadEdits() {
-  const m = await ghFetch('/contents/edits.json?ref=' + GHR.branch);
-  if (m.status === 404) return {sha: null, data: {}};
-  if (!m.ok) throw new Error('Could not read saved edits from GitHub (' + m.status + ').');
-  const meta = await m.json();
-  const raw = await ghFetch('/contents/edits.json?ref=' + GHR.branch, {headers: {Accept: 'application/vnd.github.raw+json'}});
-  let data = {}; try { data = JSON.parse(await raw.text()) || {}; } catch (e) { data = {}; }
-  return {sha: meta.sha, data};
+const b64 = bytes => {let s='';for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s);};
+const fixGh = h => {const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('img[data-gh]').forEach(i=>{i.setAttribute('src',i.dataset.gh);i.removeAttribute('data-gh');});return d.innerHTML;};
+async function workerRequest(path,options={}){
+  const headers={'Content-Type':'application/json',...(options.headers||{})};
+  if(gh?.token && path!=='/api/login') headers.Authorization='Bearer '+gh.token;
+  const r=await fetch(WORKER+path,{...options,headers,cache:'no-store'});
+  let data={};try{data=await r.json();}catch(e){}
+  if(!r.ok)throw new Error(data.error||'Editor service error ('+r.status+').');
+  return data;
 }
-async function ghEdits(mutate, message) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const {sha, data} = await ghReadEdits(); mutate(data);
-    const body = {message, branch: GHR.branch, content: b64(new TextEncoder().encode(JSON.stringify(data)))}; if (sha) body.sha = sha;
-    const r = await ghFetch('/contents/edits.json', {method: 'PUT', body: JSON.stringify(body)});
-    if (r.ok) { fileEdits = data; return data; }
-    if (r.status === 409 || r.status === 422) continue;
-    if (r.status === 403 || r.status === 404) throw new Error('Your token can’t write to this repository. Give it “Contents: Read and write” access to ' + GHR.repo + '.');
-    throw new Error('GitHub refused the save (' + r.status + ').');
+async function ghReadEdits(){return workerRequest('/api/edits');}
+async function ghEdits(mutate,message){
+  for(let n=0;n<3;n++){
+    const latest=await ghReadEdits(),data=latest.data&&typeof latest.data==='object'?latest.data:{};
+    mutate(data);
+    try{await workerRequest('/api/edits',{method:'PUT',body:JSON.stringify({data,sha:latest.sha||null,message})});fileEdits=data;return data;}
+    catch(e){if(!/retry|changed|conflict/i.test(e.message)||n===2)throw e;}
   }
   throw new Error('Someone else saved at the same moment. Please try again.');
 }
-async function ghUpload(file) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('Please use a picture smaller than 20 MB.');
-  const clean = file.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+/, '').slice(-60) || 'picture';
-  const path = `media/uploads/${Date.now()}-${clean}`;
-  const r = await ghFetch('/contents/' + path, {method: 'PUT', body: JSON.stringify({message: `Upload picture ${clean} (by ${gh.login})`, branch: GHR.branch, content: b64(new Uint8Array(await file.arrayBuffer()))})});
-  if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? 'Your token can’t write to this repository.' : 'GitHub refused the upload (' + r.status + ').');
-  return path;
+async function ghUpload(file){
+  if(file.size>20*1024*1024)throw new Error('Please use a picture smaller than 20 MB.');
+  const filename=file.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-').replace(/^-+/,'').slice(-60)||'picture';
+  return (await workerRequest('/api/upload',{method:'POST',body:JSON.stringify({filename,content:b64(new Uint8Array(await file.arrayBuffer()))})})).path;
 }
-async function ghLogin(token, keep, quiet) {
-  try {
-    const u = await fetch('https://api.github.com/user', {headers: hdr(token), cache: 'no-store'});
-    if (!u.ok) throw new Error('GitHub did not accept this token. Check that you copied all of it and that it has not expired.');
-    const me = await u.json();
-    const r = await fetch(API, {headers: hdr(token), cache: 'no-store'});
-    const repo = r.ok ? await r.json() : {};
-    if (!repo.permissions || !repo.permissions.push) throw new Error(`${me.login} does not have permission to edit this website. Ask the owner to add you as a collaborator on GitHub.`);
-    gh = {token, login: me.login}; backend = 'github'; canEdit = true; tok.set(token, keep);
-    try { const {data} = await ghReadEdits(); fileEdits = data; overrides = {...data}; plain = null; } catch (e) {}
-    setLoginUi(); if (!editing) route();
-    if (!quiet) toast('Signed in as ' + me.login + '. Open any page and press “Edit this page”.', 4500);
+async function ghLogin(password,keep,quiet){
+  try{
+    const result=await workerRequest('/api/login',{method:'POST',body:JSON.stringify({password})});
+    if(!result.token)throw new Error('The editor service did not return a session.');
+    gh={token:result.token,login:result.login||'Editor'};backend='github';canEdit=true;tok.set(result.token,keep);
+    const {data}=await ghReadEdits();fileEdits=data||{};overrides={...fileEdits};plain=null;
+    setLoginUi();if(!editing)route();
+    if(!quiet)toast('Signed in. You can now edit and save website content.',4500);
     return true;
-  } catch (err) { if (!quiet) toast(err.message || String(err), 7000); else tok.clear(); return false; }
+  }catch(err){if(!quiet)toast(err.message||String(err),7000);else tok.clear();return false;}
 }
-function ghLogout() { gh = null; backend = null; canEdit = false; editing = null; srcMode = false; tok.clear(); setLoginUi(); route(); toast('Signed out.'); }
-function setLoginUi() {
-  const b = document.getElementById('loginBtn'); b.classList.remove('hide');
-  const lock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 ' + (gh ? '7.5-2' : '8 0v4') + '"/></svg>';
-  b.innerHTML = lock; const t = gh ? 'Sign out (' + gh.login + ')' : 'Editor login'; b.title = t; b.setAttribute('aria-label', t); b.classList.toggle('on', !!gh);
-  document.getElementById('edBadge').classList.toggle('hide', !canEdit);
+function ghLogout(){gh=null;backend=null;canEdit=false;editing=null;srcMode=false;tok.clear();setLoginUi();route();toast('Signed out.');}
+function setLoginUi(){
+  const b=document.getElementById('loginBtn');b.classList.remove('hide');
+  const lock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 '+(gh?'7.5-2':'8 0v4')+'"/></svg>';
+  b.innerHTML=lock;const t=gh?'Sign out ('+gh.login+')':'Editor login';b.title=t;b.setAttribute('aria-label',t);b.classList.toggle('on',!!gh);
+  document.getElementById('edBadge').classList.toggle('hide',!canEdit);
 }
-document.getElementById('loginBtn').addEventListener('click', () => { if (gh) ghLogout(); else loginDialog(); });
-function loginDialog() {
-  const d = document.createElement('div'); d.className = 'dlg';
-  d.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
-    <input type="password" id="lgTok" placeholder="Paste your GitHub token" autocomplete="off" aria-label="GitHub access token">
+document.getElementById('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
+function loginDialog(){
+  const d=document.createElement('div');d.className='dlg';
+  d.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
+    <input type="password" id="lgPassword" placeholder="Enter your editor password" autocomplete="current-password" aria-label="Editor password">
     <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`;
-  document.body.appendChild(d); const i = d.querySelector('#lgTok'); i.focus();
-  const go = async () => { const t = i.value.trim(); if (!t) return; const b = d.querySelector('[data-a=y]'); b.disabled = true; b.textContent = 'Checking…'; if (await ghLogin(t, d.querySelector('#lgKeep').checked, false)) d.remove(); else { b.disabled = false; b.textContent = 'Sign in'; } };
-  d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') go(); if (a === 'n' || e.target === d) d.remove(); });
-  i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') d.remove(); });
+  document.body.appendChild(d);const i=d.querySelector('#lgPassword');i.focus();
+  const go=async()=>{const p=i.value;if(!p)return;const b=d.querySelector('[data-a=y]');b.disabled=true;b.textContent='Checking…';if(await ghLogin(p,d.querySelector('#lgKeep').checked,false))d.remove();else{b.disabled=false;b.textContent='Sign in';}};
+  d.addEventListener('click',e=>{const x=e.target.dataset.a;if(x==='y')go();if(x==='n'||e.target===d)d.remove();});
+  i.addEventListener('keydown',e=>{if(e.key==='Enter')go();if(e.key==='Escape')d.remove();});
 }
 
 // ---------- load ----------
@@ -337,7 +325,7 @@ function loginDialog() {
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
   try { const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'}); if (e.ok) { const j = await e.json(); if (j && typeof j === 'object' && !Array.isArray(j)) { fileEdits = j; overrides = {...j}; } } } catch (e) {}
   route();
-  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) ghLogin(t, tok.kept(), true); return; }
+  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{fileEdits=data||{};overrides={...fileEdits};canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
