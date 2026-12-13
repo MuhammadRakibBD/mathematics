@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://suggestqueries.google.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; upgrade-insecure-requests">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Mathematics</title>
@@ -38,6 +38,15 @@ a{color:inherit}
 .brand span{font-size:14px;opacity:.85}
 .srch{flex:1 1 220px;max-width:380px;position:relative}
 .srch input{width:100%;min-height:44px;border-radius:22px;border:0;padding:0 16px;font-size:16px;color:#111;background:#fff}
+.gsrch{flex:1 1 220px;max-width:380px;position:relative}
+.gsrch input{width:100%;min-height:44px;border-radius:22px;border:1px solid #d6e0eb;padding:0 16px;font-size:16px;color:#111;background:#fff}
+.gresults{display:none;position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:100;background:#fff;color:#202124;border:1px solid #dfe3eb;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:6px;max-height:min(60vh,420px);overflow-y:auto}
+.gsrch:focus-within .gresults,.gsrch:hover .gresults,.gsrch.open .gresults{display:block}
+.gresults a,.gresults button{display:flex;width:100%;align-items:center;gap:10px;padding:10px 12px;border:0;border-radius:8px;background:#fff;color:#202124;text-align:left;text-decoration:none;font-size:15px;cursor:pointer}
+.gresults a:hover,.gresults button:hover,.gresults a:focus-visible,.gresults button:focus-visible{background:#f1f4f9}
+.gresults .ghead{padding:7px 12px 4px;color:#667085;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.gresults .gfoot{border-top:1px solid #edf0f4;margin-top:5px;padding-top:6px}
+@media(max-width:650px){.top .in{gap:8px 12px}.srch,.gsrch{flex:1 1 100%;max-width:none}.brand{margin-right:0}}
 .lgi{width:32px;height:32px;display:inline-grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#dfe9f5;opacity:.55;cursor:pointer;padding:0}.lgi:hover,.lgi:focus-visible{opacity:1;background:rgba(255,255,255,.12)}.lgi.on{opacity:.95;color:#f0b429}.lgi svg{width:16px;height:16px}.fr{display:inline-flex;align-items:center;gap:12px}
 .lg{font-size:14px;line-height:1.45}.lg ol{padding-left:1.3em;margin:6px 0 10px}.lg label{display:flex;gap:8px;align-items:center;margin:0 0 12px}.lg input[type=checkbox]{width:20px;height:20px;margin:0}.lg a{color:#2E6DB4}
 .edstate{font-size:14px;background:#f0b429;color:#1c1c1c;border-radius:16px;padding:4px 12px}
@@ -45,7 +54,7 @@ a{color:inherit}
 <header class="top"><div class="in">
   <a class="brand" href="#home"><b id="siteTitle">MATHEMATICS</b><span id="siteTag">Know Mathematics, know yourself</span></a>
   <span id="edBadge" class="edstate hide">Editor mode</span>
-  <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>
+  <label class="srch"><span class="hide">Search</span><input id="q" type="search" placeholder="Search all courses…" autocomplete="off" aria-label="Search all courses"></label>\n  <div class="gsrch" id="googleSearchBox"><label><span class="hide">Google Search</span><input id="googleQ" type="search" placeholder="Google Search…" autocomplete="off" aria-label="Google Search"></label><div class="gresults" id="googleResults" role="listbox" aria-label="Google search suggestions"></div></div>
 </div></header>
 
 <style>
