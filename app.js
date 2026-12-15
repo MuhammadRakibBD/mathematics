@@ -39,7 +39,7 @@ function home() {
 }
 
 function side(c, activeId) {
-  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
+  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> </span>' : ''}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
