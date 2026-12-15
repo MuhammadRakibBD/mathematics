@@ -697,7 +697,7 @@ async function doHighlight(mode) {
     const live = document.getElementById('docBody');   // update the page on screen without reloading it
     if (live && curId() === sel.id) { if (mode === 'add') wrapRange(live, sel.start, sel.end); else unwrapRange(live, sel.start, sel.end); }
     getSelection().removeAllRanges();
-    toast(mode === 'add' ? 'Highlighted and saved.' : 'Highlight removed and saved.');
+    toast(mode === 'add' ? '' : '');
   } catch (err) { toast('Could not save the highlight: ' + (err.message || err), 6000); }
 }
 
