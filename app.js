@@ -1,7 +1,9 @@
-/* Mathematics website: routing, rendering, editor and editor login. */
+/* Mathematics website: routing, rendering, editor and editor login. (optimized) */
 {
-const app = document.getElementById('app');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const app = $('app'), qEl = $('q');
+const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 let backend = null, fileEdits = {}, localPics = {};
 let baseCounts = [], baseChapterCount = 0, NUM = null;
@@ -10,12 +12,15 @@ const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalig
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
 
 const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
+// Opens a modal overlay (.dlg) with the given inner HTML
+const modal = inner => { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = inner; document.body.appendChild(d); return d; };
 
-// Styles for the highlight pen and its pop-up (added here so index.html does not change)
-{ const st = document.createElement('style'); st.textContent = '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}.hlpop button.y{background:#ffeb3b;color:#222}'; document.head.appendChild(st); }
-
-// ---------- collapsible sidebar ----------
+// One injected stylesheet: highlight pen, its pop-up and the collapsible sidebar (index.html does not change)
 { const st = document.createElement('style'); st.textContent =
+  '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}' +
+  '.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
+  '.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}' +
+  '.hlpop button.y{background:#ffeb3b;color:#222}' +
   '.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}' +
   '.sbtog:hover{background:#eef3f9}' +
   '.side .sbtog{float:right;margin:0 0 6px 8px}' +
@@ -25,6 +30,8 @@ const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.cla
   '.wrap.nosb .paper{max-width:none}' +
   '.wrap.nosb .sbtog.fl{display:block}';
   document.head.appendChild(st); }
+
+// ---------- collapsible sidebar ----------
 const SB_KEY = 'mathSidebarHidden';
 // Visible by default on desktop; hidden by default on phones until the visitor chooses otherwise
 const sbHidden = () => { try { const v = localStorage.getItem(SB_KEY); if (v !== null) return v === '1'; } catch (e) {} return window.innerWidth <= 800; };
@@ -37,17 +44,25 @@ function toggleSidebar() {
 }
 
 // ---------- content with editor overrides ----------
+// DOMPurify is slow, so each override's sanitized html/title is computed once (the cache is keyed by the override object)
+const sanCache = new WeakMap();
+const sanOf = (o, k) => {
+  let c = sanCache.get(o); if (!c) sanCache.set(o, c = {});
+  if (!(k in c)) { const s = sanitize(o[k]); if (s === null) return null; c[k] = s; }
+  return c[k];
+};
 const ov = id => overrides[id] || null;
-const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
-const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanitize(o.title); if (s !== null) return s; } return base; };
+const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanOf(o, 'html'); if (s !== null) return s; } return base; };
+const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanOf(o, 'title'); if (s !== null) return s; } return base; };
 // Numbers (1.2, 1.2.1 ...) always follow the current order, so they are recomputed for display
 const renum = (h, no) => no ? String(h).replace(/^(\s*)\d+(?:\.\d+)*(\.?)(?=\s)/, (m, sp, d) => sp + no + d) : h;
 const chTitle = c => renum(ovTitle(c.id, c.title), num(c.id));
 const chShort = c => renum(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, num(c.id));
 const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
 const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
-const firstImg = c => { for (const h of [ovHtml(c.id, c.intro), ...visSections(c).map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
-const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); };
+const firstImg = (c, secs) => { for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
+// Plain text of an HTML string; parsed in an inert document so pictures are not downloaded
+const textOf = h => clean(new DOMParser().parseFromString(String(h), 'text/html').body.textContent);
 
 // ---------- views ----------
 function home() {
@@ -56,12 +71,14 @@ function home() {
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
   app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}
-  <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
+  <div class="grid">${shown.map(c => { const secs = visSections(c), n = secs.length, im = firstImg(c, secs), t = clean(chShort(c));
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
 }
 
-function side(c, activeId) {
-  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> </span>' : ''}</a>`).join('');
+function side(c, activeId, fl) {
+  const on = id => activeId === id ? 'on' : '';
+  const lv = id => window.LiveFigures?.has(id) ? '<span class="lv" title="Has an interactive figure"> </span>' : '';
+  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${lv(s.id)}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
@@ -89,15 +106,16 @@ function page(c, s) {
   const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${extra}${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => `<li><a href="#${x.id}"><b>${esc((clean(secShort(x)).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
+  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>` : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
-  app.innerHTML = `<div class="wrap${sbHidden() ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${sbHidden() ? 'false' : 'true'}">☰</button>${side(c, id)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
+  const hide = sbHidden();
+  app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
-  if (window.LiveFigures) { if (!isEd) LiveFigures.mount(document.getElementById('docBody'), id); else LiveFigures.unmount(); }
+  if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
 }
 
 function toolbar(hasEdit) {
@@ -118,7 +136,7 @@ function searchView(q) {
   window.LiveFigures?.unmount();
   if (!plain) plain = orderedCourses().filter(c => !isDel(c.id)).flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
+  const hits = plain.filter(p => { const hay = (p.t + ' ' + p.x).toLowerCase(); return terms.every(t => hay.includes(t)); }).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
   app.innerHTML = `<div class="wrap" style="grid-template-columns:minmax(0,1fr);max-width:960px"><article class="paper"><div class="ttl h1">Search: ${esc(q)}</div>
     <p class="note">${hits.length} result${hits.length === 1 ? '' : 's'}</p>
@@ -129,7 +147,7 @@ function route() {
   if (!DATA) return;
   NUM = null;
   const h = location.hash.slice(1);
-  const qv = document.getElementById('q').value.trim();
+  const qv = qEl.value.trim();
   if (h === 'search' && qv) { searchView(qv); return; }
   let m = h.match(/^c(\d+)-s(\d+)-u(\d+)$/), c, s;
   if (m) { c = DATA.chapters[+m[1]]; s = c && c.subs.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
@@ -139,23 +157,19 @@ function route() {
   if (m && (c = DATA.chapters[+m[1]]) && !isDel(c.id)) { page(c, null); return; }
   home();
 }
-window.addEventListener('hashchange', () => { if (editing && !confirmLeave()) return; editing = null; srcMode = false; route(); scrollTo(0, 0); });
-function confirmLeave() { toast('Your unsaved edits were discarded.'); return true; }
+window.addEventListener('hashchange', () => { if (editing) toast('Your unsaved edits were discarded.'); editing = null; srcMode = false; route(); scrollTo(0, 0); });
 
-let qT; document.getElementById('q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
+let qT; qEl.addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
 
 
 // ---------- Google search suggestions ----------
 {
-  const box = document.getElementById('googleSearchBox');
-  const input = document.getElementById('googleQ');
-  const panel = document.getElementById('googleResults');
-  let timer = null, controller = null, suggestions = [];
+  const box = $('googleSearchBox'), input = $('googleQ'), panel = $('googleResults');
+  let timer = null, controller = null;
   const searchUrl = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
   const render = (items, query) => {
-    suggestions = items;
     const rows = items.map((item, i) => `<a role="option" href="${searchUrl(item)}" target="_blank" rel="noopener noreferrer" data-index="${i}"><span aria-hidden="true">⌕</span><span>${esc(item)}</span></a>`).join('');
-    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows || ''}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
     box.classList.add('open');
   };
   const load = async query => {
@@ -184,12 +198,10 @@ let qT; document.getElementById('q').addEventListener('input', e => { clearTimeo
     timer = setTimeout(() => load(query), 180);
   });
   input.addEventListener('keydown', event => {
-    // Let the browser submit the surrounding GET form on Enter.
+    // Enter is left to the browser, which submits the surrounding GET form.
     if (event.key === 'Escape') { box.classList.remove('open'); input.blur(); }
   });
-  document.addEventListener('click', event => {
-    if (!box.contains(event.target)) box.classList.remove('open');
-  });
+  document.addEventListener('click', event => { if (!box.contains(event.target)) box.classList.remove('open'); });
   box.addEventListener('mouseenter', () => { if (input.value.trim() && panel.innerHTML) box.classList.add('open'); });
 }
 
@@ -197,9 +209,8 @@ let qT; document.getElementById('q').addEventListener('input', e => { clearTimeo
 let savedRange = null, selImg = null;
 const curId = () => location.hash.slice(1);
 const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
-document.addEventListener('selectionchange', () => { if (editing && !srcMode) keepSel(); });
 
-function currentHtml() { return srcMode ? document.getElementById('srcBox').value : document.getElementById('docBody').innerHTML; }
+function currentHtml() { return srcMode ? $('srcBox').value : $('docBody').innerHTML; }
 function startEdit() { editing = curId(); srcMode = false; route(); }
 function stopEdit() { closePop(); editing = null; srcMode = false; route(); }
 
@@ -221,7 +232,7 @@ app.addEventListener('click', async e => {
   if (a === 'movedown') return moveItem(1);
   if (a === 'delitem') return deleteItem();
   if (a === 'restore') return restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]);
-  if (a === 'cancel') { stopEdit(); return; }
+  if (a === 'cancel') return stopEdit();
   if (a === 'bold' || a === 'italic' || a === 'underline' || a === 'undo' || a === 'redo') return ex(a);
   if (a === 'h3') return ex('formatBlock', 'h3');
   if (a === 'p') return ex('formatBlock', 'p');
@@ -229,20 +240,28 @@ app.addEventListener('click', async e => {
   if (a === 'ol') return ex('insertOrderedList');
   if (a === 'link') { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); ex('createLink', u); } else if (u) toast('Use an address that starts with https://'); return; }
   if (a === 'img') { pickImage((url, path) => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
-  if (a === 'src') { const h = currentHtml(), t = document.getElementById('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
-  if (a === 'reset') { if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') === 'YES') { try { const id = editing; if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; } else await db.doc('edits/' + id).delete(); delete overrides[id]; plain = null; toast('Original restored.'); stopEdit(); } catch (err) { toast('Could not restore: ' + (err.message || err)); } } return; }
+  if (a === 'src') { const h = currentHtml(), t = $('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
+  if (a === 'reset') {
+    if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') !== 'YES') return;
+    try {
+      const id = editing;
+      if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; }
+      else await db.doc('edits/' + id).delete();
+      delete overrides[id]; plain = null; toast('Original restored.'); stopEdit();
+    } catch (err) { toast('Could not restore: ' + (err.message || err)); }
+    return;
+  }
   if (a === 'save') return save();
 });
 
-// keep a draft while switching between visual and HTML modes
-let draft = null;
-function overridesDraft(html, title) { draft = {html, title}; const id = editing; const keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; draft = null; }
+// keep the draft while switching between visual and HTML modes: render once with the draft as a temporary override
+function overridesDraft(html, title) { const id = editing, keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; }
 
-function restore(r) { const d = document.getElementById('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
+function restore(r) { const d = $('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
 
 async function save() {
   if (!backend) { toast('Sign in as an editor to save changes.'); return; }
-  const html = sanitize(fixGh(currentHtml())), title = sanitize(document.getElementById('ttl').innerHTML);
+  const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
   if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
   const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
@@ -254,7 +273,7 @@ async function save() {
 }
 
 // pictures
-const fileIn = document.getElementById('file');
+const fileIn = $('file');
 let onPicked = null;
 function pickImage(cb) { if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
 fileIn.addEventListener('change', async () => {
@@ -277,12 +296,11 @@ function imgPop(img) {
   const r = img.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
   pop.style.top = (r.top + scrollY + Math.min(r.height, 60)) + 'px';
+  const SIZES = {s: '3', m: '4.5', l: '6.5'};
   pop.addEventListener('click', async e => {
     const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
-    if (p === 'rep') { const target = img; pickImage((url, path) => { target.src = url; if (path) target.dataset.gh = path; else delete target.dataset.gh; }); }
-    if (p === 's') { img.dataset.w = '3'; sizeImgs(); }
-    if (p === 'm') { img.dataset.w = '4.5'; sizeImgs(); }
-    if (p === 'l') { img.dataset.w = '6.5'; sizeImgs(); }
+    if (p === 'rep') pickImage((url, path) => { img.src = url; if (path) img.dataset.gh = path; else delete img.dataset.gh; });
+    if (SIZES[p]) { img.dataset.w = SIZES[p]; sizeImgs(); }
     if (p === 'alt') { const v = await ask('Picture description (for screen readers)', img.alt || ''); if (v !== null) img.alt = v; }
     if (p === 'del') { const par = img.parentElement; img.remove(); if (par && par.tagName === 'P' && !par.textContent.trim() && !par.children.length) par.remove(); }
     closePop();
@@ -292,10 +310,8 @@ document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && 
 
 function ask(q, v) {
   return new Promise(res => {
-    const d = document.createElement('div'); d.className = 'dlg';
-    d.innerHTML = `<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`;
-    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v;
-    document.body.appendChild(d); i.focus();
+    const d = modal(`<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`);
+    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v; i.focus();
     const done = r => { d.remove(); res(r); };
     d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(i.value.trim()); if (a === 'n' || e.target === d) done(null); });
     i.addEventListener('keydown', e => { if (e.key === 'Enter') done(i.value.trim()); if (e.key === 'Escape') done(null); });
@@ -306,8 +322,7 @@ window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault()
 // ---------- dialog: add with position ----------
 function askAdd(heading, rows, placeholder) {
   return new Promise(res => {
-    const d = document.createElement('div'); d.className = 'dlg';
-    d.innerHTML = '<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>';
+    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>');
     d.querySelector('h4').textContent = heading;
     const t = d.querySelector('.at'), p = d.querySelector('.ap'), ex = d.querySelector('.ax');
     p.placeholder = placeholder;
@@ -316,7 +331,7 @@ function askAdd(heading, rows, placeholder) {
     const done = ok => { const n = parseInt(p.value, 10); d.remove(); res(ok ? {text: t.value.trim(), pos: n >= 1 ? n : null} : null); };
     d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
     d.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
-    document.body.appendChild(d); t.focus();
+    t.focus();
   });
 }
 // ---------- end dialog ----------
@@ -565,8 +580,7 @@ async function restoreItem(id) {
 function restoreDialog(scope) {
   const rows = deletedIds().filter(id => scope === 'courses' ? /^c\d+$/.test(id) : id.startsWith('c' + scope + '-s')).map(id => ({id, label: labelOf(id)})).filter(r => r.label);
   if (!rows.length) { toast('Nothing to restore.'); return; }
-  const d = document.createElement('div'); d.className = 'dlg';
-  d.innerHTML = '<div role="dialog" aria-modal="true"><h4>Restore deleted pages</h4><div class="rs"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-a="n" type="button">Close</button></div></div>';
+  const d = modal('<div role="dialog" aria-modal="true"><h4>Restore deleted pages</h4><div class="rs"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-a="n" type="button">Close</button></div></div>');
   const box = d.querySelector('.rs');
   rows.forEach(r => {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0';
@@ -574,7 +588,6 @@ function restoreDialog(scope) {
     const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Restore'; b.dataset.r = r.id;
     row.append(t, b); box.appendChild(row);
   });
-  document.body.appendChild(d);
   d.addEventListener('click', async e => {
     const id = e.target.dataset.r;
     if (id) { e.target.disabled = true; await restoreItem(id); d.remove(); }
@@ -658,21 +671,25 @@ function showHlPop(rect) {
 }
 function checkSel() {
   if (hlKeep) return;
-  const sel = getSelection(), root = document.getElementById('docBody');
+  const sel = getSelection(), root = $('docBody');
   if (!canEdit || backend !== 'github' || !root || !sel.rangeCount || sel.isCollapsed) { hlSel = null; hideHlPop(); return; }
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer) || !range.toString().trim()) { hlSel = null; hideHlPop(); return; }
   hlSel = {id: curId(), text: range.toString(), start: pointOffset(root, range.startContainer, range.startOffset), end: pointOffset(root, range.endContainer, range.endOffset)};
   showHlPop(range.getBoundingClientRect());
 }
-document.addEventListener('selectionchange', () => { clearTimeout(hlT); hlT = setTimeout(checkSel, 180); });
+// One selection listener: remembers the caret while editing and (debounced) shows the highlight pop-up
+document.addEventListener('selectionchange', () => {
+  if (editing && !srcMode) keepSel();
+  clearTimeout(hlT); hlT = setTimeout(checkSel, 180);
+});
 window.addEventListener('scroll', () => { if (hlPop) { clearTimeout(hlT); hlT = setTimeout(checkSel, 60); } }, {passive: true});
 
 async function doHighlight(mode) {
   const sel = hlSel;
   hideHlPop();
   if (!sel || backend !== 'github') return;
-  const root = document.getElementById('docBody');
+  const root = $('docBody');
   if (editing) {   // in edit mode the change is part of the page until you press Save
     if (!root || editing !== sel.id) return;
     if (mode === 'add') wrapRange(root, sel.start, sel.end); else unwrapRange(root, sel.start, sel.end);
@@ -694,21 +711,18 @@ async function doHighlight(mode) {
       cur[sel.id] = {...o, id: sel.id, html, at: Date.now(), by: gh.login};
     }, (mode === 'add' ? 'Highlight' : 'Remove highlight') + ' in ' + sel.id + ' (by ' + gh.login + ')');
     overrides[sel.id] = fileEdits[sel.id]; plain = null;
-    const live = document.getElementById('docBody');   // update the page on screen without reloading it
+    const live = $('docBody');   // update the page on screen without reloading it
     if (live && curId() === sel.id) { if (mode === 'add') wrapRange(live, sel.start, sel.end); else unwrapRange(live, sel.start, sel.end); }
     getSelection().removeAllRanges();
-    
   } catch (err) { toast('Could not save the highlight: ' + (err.message || err), 6000); }
 }
 
 // ---------- Secure Cloudflare editor backend ----------
-const GHR = {owner:'MuhammadRakibBD',repo:'mathematics',branch:'main'};
 const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
 const SESSION_KEY = 'mathEditorSession';
 let gh = null;
 const tok = {
   get(){try{return localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY);}catch(e){return null;}},
-  kept(){try{return !!localStorage.getItem(SESSION_KEY);}catch(e){return false;}},
   set(t,keep){try{this.clear();(keep?localStorage:sessionStorage).setItem(SESSION_KEY,t);}catch(e){}},
   clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem('ghTok');sessionStorage.removeItem('ghTok');}catch(e){}}
 };
@@ -722,7 +736,7 @@ async function workerRequest(path,options={}){
   if(!r.ok)throw new Error(data.error||'Editor service error ('+r.status+').');
   return data;
 }
-async function ghReadEdits(){return workerRequest('/api/edits');}
+const ghReadEdits = () => workerRequest('/api/edits');
 async function ghEdits(mutate,message){
   for(let n=0;n<3;n++){
     const latest=await ghReadEdits(),data=latest.data&&typeof latest.data==='object'?latest.data:{};
@@ -750,19 +764,18 @@ async function ghLogin(password,keep,quiet){
 }
 function ghLogout(){gh=null;backend=null;canEdit=false;editing=null;srcMode=false;tok.clear();setLoginUi();route();toast('Signed out.');}
 function setLoginUi(){
-  const b=document.getElementById('loginBtn');b.classList.remove('hide');
+  const b=$('loginBtn');b.classList.remove('hide');
   const lock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 '+(gh?'7.5-2':'8 0v4')+'"/></svg>';
   b.innerHTML=lock;const t=gh?'Sign out ('+gh.login+')':'Editor login';b.title=t;b.setAttribute('aria-label',t);b.classList.toggle('on',!!gh);
-  document.getElementById('edBadge').classList.toggle('hide',!canEdit);
+  $('edBadge').classList.toggle('hide',!canEdit);
 }
-document.getElementById('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
+$('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
 function loginDialog(){
-  const d=document.createElement('div');d.className='dlg';
-  d.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
+  const d=modal(`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
     <input type="password" id="lgPassword" placeholder="Enter your editor password" autocomplete="current-password" aria-label="Editor password">
     <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
-    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`;
-  document.body.appendChild(d);const i=d.querySelector('#lgPassword');i.focus();
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`);
+  const i=d.querySelector('#lgPassword');i.focus();
   const go=async()=>{const p=i.value;if(!p)return;const b=d.querySelector('[data-a=y]');b.disabled=true;b.textContent='Checking…';if(await ghLogin(p,d.querySelector('#lgKeep').checked,false))d.remove();else{b.disabled=false;b.textContent='Sign in';}};
   d.addEventListener('click',e=>{const x=e.target.dataset.a;if(x==='y')go();if(x==='n'||e.target===d)d.remove();});
   i.addEventListener('keydown',e=>{if(e.key==='Enter')go();if(e.key==='Escape')d.remove();});
@@ -785,7 +798,7 @@ function loginDialog(){
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
-    if (canEdit) { document.getElementById('edBadge').classList.remove('hide'); assets = await claude.use('assets'); backend = 'claude'; }
+    if (canEdit) { $('edBadge').classList.remove('hide'); assets = await claude.use('assets'); backend = 'claude'; }
   } catch (e) { canEdit = false; }
   db = await claude.use('db');
   if (!db) backend = null;
