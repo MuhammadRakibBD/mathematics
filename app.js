@@ -4,37 +4,26 @@ const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 let backend = null, fileEdits = {}, localPics = {};
-let baseCounts = [], baseChapterCount = 0, baseSecs = [];
+let baseCounts = [], baseChapterCount = 0, NUM = null;
 let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
 const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
 
 const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
 
+// Styles for the highlight pen and its pop-up (added here so index.html does not change)
+{ const st = document.createElement('style'); st.textContent = '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}.hlpop button.y{background:#ffeb3b;color:#222}'; document.head.appendChild(st); }
+
 // ---------- content with editor overrides ----------
 const ov = id => overrides[id] || null;
 const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
 const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanitize(o.title); if (s !== null) return s; } return base; };
-
-// Numbers (1.2, 1.3 ...) are calculated from position, so inserting a page renumbers the ones after it.
-// Courses that start with a number are sorted alphabetically; others (e.g. "About the author") stay first.
-const numbered = c => /^\s*\d/.test(c.title);
-const sortKey = c => String((ov(c.id)?.title) || c.title).replace(/<[^>]*>/g, '').replace(/^[\s\d.]+/, '').toLowerCase();
-const courseList = () => { const all = DATA.chapters.filter(c => !isDel(c.id)); return [...all.filter(c => !numbered(c)), ...all.filter(numbered).sort((a, b) => sortKey(a).localeCompare(sortKey(b)))]; };
-const courseNo = c => courseList().filter(numbered).indexOf(c) + 1;
-const secNo = s => {
-  if (!s || !s.cid) return '';
-  const c = DATA.chapters[+s.cid.slice(1)];
-  if (s.isSub) { const par = c.sections.find(x => x.id === s.parentId); return secNo(par) + '.' + (kidsOf(c, par).indexOf(s) + 1); }
-  return courseNo(c) + '.' + (visSections(c).indexOf(s) + 1);
-};
-const renumC = (h, c) => numbered(c) && /^\s*\d/.test(h) ? h.replace(/^\s*\d+/, courseNo(c)) : h;
-const renumS = (h, s) => /^\s*\d/.test(h) ? h.replace(/^\s*\d+(?:\.\d+)*/, secNo(s)) : h;
-const chTitle = c => renumC(ovTitle(c.id, c.title), c);
-const chShort = c => renumC(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, c);
-const secTitle = s => renumS(ovTitle(s.id, s.title), s);
-const secShort = s => renumS(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, s);
-
+// Numbers (1.2, 1.2.1 ...) always follow the current order, so they are recomputed for display
+const renum = (h, no) => no ? String(h).replace(/^(\s*)\d+(?:\.\d+)*(\.?)(?=\s)/, (m, sp, d) => sp + no + d) : h;
+const chTitle = c => renum(ovTitle(c.id, c.title), num(c.id));
+const chShort = c => renum(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, num(c.id));
+const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
+const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
 const firstImg = c => { for (const h of [ovHtml(c.id, c.intro), ...visSections(c).map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
 const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); };
 
@@ -42,8 +31,8 @@ const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; 
 function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
-  const shown = courseList();
-  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
+  const shown = orderedCourses().filter(c => !isDel(c.id));
+  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
   app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${shown.length - 1} courses · ${shown.reduce((n, c) => n + visSections(c).length, 0)} sections · interactive figures marked ▶ live</p></div></section>${hbar}
   <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
@@ -51,7 +40,7 @@ function home() {
 
 function side(c, activeId) {
   const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
-  const others = courseList().filter(x => x !== c).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
+  const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
@@ -71,6 +60,7 @@ function page(c, s) {
   let extra = '';
   if ((ci >= baseChapterCount || baseCounts[ci] > 0) && !(s && s.isSub)) extra += eb('addsec', '＋ Add section');
   if (s && !s.isSub) extra += eb('addsub', '＋ Add subsection');
+  if (s || isNumberedCourse(c)) extra += eb('moveup', '↑ Move up') + eb('movedown', '↓ Move down');
   if (s) extra += eb('delitem', s.isSub ? 'Delete this subsection' : 'Delete this section');
   if (!s && ci >= baseChapterCount) extra += eb('delitem', 'Delete this course');
   if (!s && deletedIds().some(x => x.startsWith('c' + ci + '-s'))) extra += eb('restore', 'Restore deleted…');
@@ -104,7 +94,7 @@ function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t
 
 function searchView(q) {
   window.LiveFigures?.unmount();
-  if (!plain) plain = courseList().flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
+  if (!plain) plain = orderedCourses().filter(c => !isDel(c.id)).flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
@@ -115,13 +105,14 @@ function searchView(q) {
 
 function route() {
   if (!DATA) return;
+  NUM = null;
   const h = location.hash.slice(1);
   const qv = document.getElementById('q').value.trim();
   if (h === 'search' && qv) { searchView(qv); return; }
   let m = h.match(/^c(\d+)-s(\d+)-u(\d+)$/), c, s;
   if (m) { c = DATA.chapters[+m[1]]; s = c && c.subs.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
   m = h.match(/^c(\d+)-s(\d+)$/);
-  if (m) { c = DATA.chapters[+m[1]]; s = c && c.sections.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
+  if (m) { c = DATA.chapters[+m[1]]; s = c && c.sections[+m[2] - 1]; if (c && s && !hidden(c, s)) { page(c, s); return; } }
   m = h.match(/^c(\d+)$/);
   if (m && (c = DATA.chapters[+m[1]]) && !isDel(c.id)) { page(c, null); return; }
   home();
@@ -202,6 +193,9 @@ app.addEventListener('click', async e => {
   if (a === 'addsec') return addSection();
   if (a === 'addsub') return addSubsection();
   if (a === 'addcourse') return addCourse();
+  if (a === 'sortcourses') return sortCourses();
+  if (a === 'moveup') return moveItem(-1);
+  if (a === 'movedown') return moveItem(1);
   if (a === 'delitem') return deleteItem();
   if (a === 'restore') return restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]);
   if (a === 'cancel') { stopEdit(); return; }
@@ -286,47 +280,72 @@ function ask(q, v) {
 }
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
 
-// ---------- add / delete / restore pages from the website ----------
+// ---------- dialog: add with position ----------
+function askAdd(heading, rows, placeholder) {
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = '<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>';
+    d.querySelector('h4').textContent = heading;
+    const t = d.querySelector('.at'), p = d.querySelector('.ap'), ex = d.querySelector('.ax');
+    p.placeholder = placeholder;
+    if (rows.length) { const lead = document.createElement('div'); lead.style.fontWeight = 'bold'; lead.textContent = 'Existing (the new one takes the position you type and the rest move down):'; ex.appendChild(lead); }
+    rows.forEach(r => { const row = document.createElement('div'); row.textContent = r; ex.appendChild(row); });
+    const done = ok => { const n = parseInt(p.value, 10); d.remove(); res(ok ? {text: t.value.trim(), pos: n >= 1 ? n : null} : null); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
+    d.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    document.body.appendChild(d); t.focus();
+  });
+}
+// ---------- end dialog ----------
+
+// ---------- add / delete / move / restore pages from the website ----------
 // Everything is saved in edits.json under these keys:
-//   _courses  new courses            _added  new sections
-//   _subs     new subsections        _deleted  ids of hidden pages (can be restored)
-//   _order    display order of sections (per course) and subsections (per section)
+//   _courses  new courses     _added  new sections     _subs  new subsections
+//   _deleted  ids of hidden pages (can be restored)
+//   _order    display order: {courses:[ids], "c1":[section ids], "c1-s2":[subsection ids]}
+// Page ids never change, so links, interactive figures and old edits keep working.
 const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
 const addedList = () => listOf('_added');
 const deletedIds = () => listOf('_deleted');
 const isDel = id => deletedIds().includes(id);
-const visSections = c => c.sections.filter(s => !isDel(s.id));
-const kidsOf = (c, s) => (c.subs || []).filter(u => u.parentId === s.id && !isDel(u.id));
+const orderMap = () => (fileEdits._order && typeof fileEdits._order === 'object' && !Array.isArray(fileEdits._order)) ? fileEdits._order : {};
+const orderObj = cur => (cur._order && typeof cur._order === 'object' && !Array.isArray(cur._order)) ? cur._order : (cur._order = {});
+function byOrder(items, key, om) {
+  const o = (om || orderMap())[key];
+  if (!Array.isArray(o)) return items.slice();
+  const pos = new Map(o.map((id, i) => [id, i]));
+  const p = x => pos.has(x.id) ? pos.get(x.id) : Infinity;
+  return items.slice().sort((a, b) => p(a) < p(b) ? -1 : p(a) > p(b) ? 1 : 0);
+}
+const isNumberedCourse = c => /^\s*\d/.test(String(ovTitle(c.id, c.title)));
+const orderedCourses = () => byOrder(DATA.chapters, 'courses');
+const visSections = c => byOrder(c.sections.filter(s => !isDel(s.id)), c.id);
 const kidsAll = (c, s) => (c.subs || []).filter(u => u.parentId === s.id);
+const kidsOf = (c, s) => byOrder(kidsAll(c, s).filter(u => !isDel(u.id)), s.id);
 const flat = c => visSections(c).flatMap(s => [s, ...kidsOf(c, s)]);
 const hidden = (c, x) => isDel(c.id) || isDel(x.id) || !!(x.isSub && isDel(x.parentId));
 
-// ---------- ordering helpers ----------
-const orderOf = k => { const o = fileEdits._order; return o && !Array.isArray(o) && Array.isArray(o[k]) ? o[k] : []; };
-const byOrder = (arr, key) => { const o = orderOf(key); const rank = x => { const i = o.indexOf(x.id); return i < 0 ? 1e6 + arr.indexOf(x) : i; }; return arr.slice().sort((a, b) => rank(a) - rank(b)); };
-const insertAt = (full, vis, pos, id) => { const l = full.filter(x => x !== id); if (pos < vis.length) { const i = l.indexOf(vis[pos]); l.splice(i < 0 ? l.length : i, 0, id); } else l.push(id); return l; };
-const orderObj = cur => (cur._order && typeof cur._order === 'object' && !Array.isArray(cur._order)) ? cur._order : (cur._order = {});
-
-function askNew(q, labels) {
-  return new Promise(res => {
-    const d = document.createElement('div'); d.className = 'dlg';
-    d.innerHTML = `<div role="dialog" aria-modal="true"><h4></h4><input type="text"><label style="display:block;margin:10px 0 4px">Where should it go?</label><select style="width:100%;padding:8px;margin-bottom:12px"></select><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">OK</button></div></div>`;
-    d.querySelector('h4').textContent = q;
-    const i = d.querySelector('input'), sel = d.querySelector('select');
-    labels.forEach((l, k) => { const o = document.createElement('option'); o.value = k; o.textContent = 'Before ' + l; sel.appendChild(o); });
-    const end = document.createElement('option'); end.value = labels.length; end.textContent = 'At the end'; sel.appendChild(end); sel.value = labels.length;
-    document.body.appendChild(d); i.focus();
-    const done = r => { d.remove(); res(r); };
-    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done({text: i.value.trim(), pos: +sel.value}); if (a === 'n' || e.target === d) done(null); });
-    i.addEventListener('keydown', e => { if (e.key === 'Enter') done({text: i.value.trim(), pos: +sel.value}); if (e.key === 'Escape') done(null); });
+// Display numbers follow the order: course 2 > section 2.3 > subsection 2.3.1
+function buildNum() {
+  const out = {};
+  let k = 0;
+  orderedCourses().filter(c => !isDel(c.id)).forEach(c => {
+    if (!isNumberedCourse(c)) return;
+    const cn = String(++k); out[c.id] = cn;
+    visSections(c).forEach((s, i) => {
+      const sn = cn + '.' + (i + 1); out[s.id] = sn;
+      kidsOf(c, s).forEach((u, j) => { out[u.id] = sn + '.' + (j + 1); });
+    });
   });
+  return out;
 }
+const num = id => (NUM || (NUM = buildNum()))[id];
 
 // Rebuilds new courses, sections and subsections inside DATA from edits.json
 function applyAdded() {
   if (!DATA) return;
   DATA.chapters.length = Math.min(DATA.chapters.length, baseChapterCount);
-  DATA.chapters.forEach((c, i) => { c.sections = (baseSecs[i] || []).slice(); c.subs = []; });
+  DATA.chapters.forEach((c, i) => { if (baseCounts[i] !== undefined) c.sections.length = baseCounts[i]; c.subs = []; });
   for (const k of listOf('_courses')) {
     if (!k || k.id !== 'c' + DATA.chapters.length) continue;
     const t = esc(String(k.title || '').slice(0, 160));
@@ -345,91 +364,147 @@ function applyAdded() {
     const t = esc(String(u.title || '').slice(0, 160));
     c.subs.push({id: u.id, title: t, short: t, html: '', parentId: par.id, isSub: true});
   }
-  DATA.chapters.forEach(c => {
-    c.sections.forEach(s => { s.cid = c.id; });
-    c.subs.forEach(u => { u.cid = c.id; });
-    c.sections = byOrder(c.sections, c.id);
-    c.subs = c.sections.flatMap(p => byOrder(c.subs.filter(u => u.parentId === p.id), p.id));
-  });
+  DATA.chapters.forEach((c, i) => { c.sections.forEach(s => { s.ci = i; }); c.subs.forEach(u => { u.ci = i; }); });
+  NUM = null;
 }
 
 function findItem(id) {
   let m = String(id).match(/^c(\d+)-s\d+-u\d+$/);
   if (m) { const c = DATA.chapters[+m[1]]; return (c && c.subs.find(x => x.id === id)) || null; }
   m = String(id).match(/^c(\d+)-s(\d+)$/);
-  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections.find(x => x.id === id)) || null; }
+  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections[+m[2] - 1]) || null; }
   m = String(id).match(/^c(\d+)$/);
   return m ? (DATA.chapters[+m[1]] || null) : null;
 }
-const labelOf = id => { const it = findItem(id); return it ? textOf(ovTitle(it.id, it.title)) : ''; };
+const labelOf = id => { const it = findItem(id); return it ? textOf(/^c\d+$/.test(id) ? chTitle(it) : secTitle(it)) : ''; };
+const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.?\s*/, '');
 
-// ＋ Add section (you choose where it goes; later sections are renumbered)
+// Put newId at position pos (1 = first) among the visible siblings; no pos = at the end
+function insertInto(cur, items, key, keep, newId, pos) {
+  const om = orderObj(cur), dl = Array.isArray(cur._deleted) ? cur._deleted : [];
+  const all = byOrder(items, key, om);
+  const subset = all.filter(x => !dl.includes(x.id) && keep(x));
+  const ids = all.map(x => x.id);
+  const at = pos >= 1 && pos <= subset.length ? ids.indexOf(subset[pos - 1].id) : -1;
+  if (at < 0) ids.push(newId); else ids.splice(at, 0, newId);
+  om[key] = ids;
+}
+// Swap an item with the previous (dir -1) or next (dir +1) visible sibling
+function moveIn(cur, x, id, dir) {
+  const om = orderObj(cur), dl = Array.isArray(cur._deleted) ? cur._deleted : [];
+  const ordered = byOrder(x.items, x.key, om);
+  const all = ordered.map(i => i.id);
+  const vis = ordered.filter(i => !dl.includes(i.id) && x.keep(i)).map(i => i.id);
+  const i = vis.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= vis.length) return false;
+  const a = all.indexOf(vis[i]), b = all.indexOf(vis[j]);
+  [all[a], all[b]] = [all[b], all[a]];
+  om[x.key] = all;
+  return true;
+}
+function ctxOf(id) {
+  const it = findItem(id); if (!it) return null;
+  if (/^c\d+$/.test(id)) return {it, items: DATA.chapters, key: 'courses', keep: isNumberedCourse};
+  const c = DATA.chapters[it.ci];
+  if (it.isSub) return {it, items: kidsAll(c, c.sections.find(x => x.id === it.parentId)), key: it.parentId, keep: () => true};
+  return {it, items: c.sections, key: c.id, keep: () => true};
+}
+
+// ＋ Add section (you choose the position)
 async function addSection() {
   const ci = +(curId().match(/^c(\d+)/) || [0, -1])[1];
   const c = DATA.chapters[ci];
   if (!c || backend !== 'github') { toast('Open a course page and sign in as an editor first.'); return; }
-  const r = await askNew('Title of the new section (for example: Cauchy Sequences)', visSections(c).map(s => clean(secShort(s))));
-  if (!r) return;
+  const r = await askAdd('New section in ' + textOf(chTitle(c)), visSections(c).map(s => textOf(secTitle(s))), 'Empty = at the end');
+  if (!r || !clean(r.text)) return;
   const text = clean(r.text).slice(0, 120);
-  if (!text) return;
-  const vis = visSections(c).map(s => s.id), full = c.sections.map(s => s.id);
   let newId = '';
   try {
     await ghEdits(cur => {
       const added = Array.isArray(cur._added) ? cur._added : (cur._added = []);
       const n = (baseCounts[ci] || 0) + added.filter(a => a.chapter === ci).length + 1;
-      const label = ci + '.' + n + ' ' + text;   // number is recalculated on display
       newId = 'c' + ci + '-s' + n;
+      const label = (num(c.id) || ci) + '.' + (r.pos || n) + ' ' + text;
       added.push({chapter: ci, id: newId, title: label});
-      orderObj(cur)[c.id] = insertAt(full, vis, r.pos, newId);
       cur[newId] = {id: newId, html: '<p>Write the notes for this section here.</p>', title: esc(label), at: Date.now(), by: gh.login};
+      insertInto(cur, c.sections, c.id, () => true, newId, r.pos);
     }, 'Add section ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Section added. Later sections were renumbered. Edit it now and press Save.');
+    afterAdd(newId, 'Section added. Edit it now and press Save.');
   } catch (err) { toast('Could not add the section: ' + (err.message || err), 6000); }
 }
 
-// ＋ Add subsection (under the section you are viewing; you choose where)
+// ＋ Add subsection (under the section you are viewing, you choose the position)
 async function addSubsection() {
   const m = curId().match(/^c(\d+)-s(\d+)$/);
-  const ci = m ? +m[1] : -1, c = DATA.chapters[ci], par = c && c.sections.find(x => x.id === curId());
+  const ci = m ? +m[1] : -1, c = DATA.chapters[ci], par = c && c.sections[+m[2] - 1];
   if (!par || backend !== 'github') { toast('Open a section page and sign in as an editor first.'); return; }
-  const r = await askNew('Title of the new subsection', kidsOf(c, par).map(u => clean(secShort(u))));
-  if (!r) return;
+  const r = await askAdd('New subsection in ' + textOf(secTitle(par)), kidsOf(c, par).map(u => textOf(secTitle(u))), 'Empty = at the end');
+  if (!r || !clean(r.text)) return;
   const text = clean(r.text).slice(0, 120);
-  if (!text) return;
-  const vis = kidsOf(c, par).map(u => u.id), full = kidsAll(c, par).map(u => u.id);
   let newId = '';
   try {
     await ghEdits(cur => {
       const subs = Array.isArray(cur._subs) ? cur._subs : (cur._subs = []);
       const n = subs.filter(u => u.section === par.id).length + 1;
-      const label = '0.0.' + n + ' ' + text;   // number is recalculated on display
+      const label = (num(par.id) || (ci + '.' + m[2])) + '.' + (r.pos || n) + ' ' + text;
       newId = par.id + '-u' + n;
       subs.push({chapter: ci, section: par.id, id: newId, title: label});
-      orderObj(cur)[par.id] = insertAt(full, vis, r.pos, newId);
       cur[newId] = {id: newId, html: '<p>Write the notes for this subsection here.</p>', title: esc(label), at: Date.now(), by: gh.login};
+      insertInto(cur, kidsAll(c, par), par.id, () => true, newId, r.pos);
     }, 'Add subsection ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Subsection added. Later ones were renumbered. Edit it now and press Save.');
+    afterAdd(newId, 'Subsection added. Edit it now and press Save.');
   } catch (err) { toast('Could not add the subsection: ' + (err.message || err), 6000); }
 }
 
-// ＋ Add course (a new subject on the home page, placed alphabetically)
+// ＋ Add course (alphabetical place unless you type a position)
 async function addCourse() {
   if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
-  const text = clean((await ask('Name of the new course (for example: Topology)', '')) || '').slice(0, 120);
-  if (!text) return;
+  const numbered = orderedCourses().filter(x => !isDel(x.id) && isNumberedCourse(x));
+  const r = await askAdd('New course', numbered.map(x => textOf(chTitle(x))), 'Empty = alphabetical place');
+  if (!r || !clean(r.text)) return;
+  const text = clean(r.text).slice(0, 120);
+  let pos = r.pos;
+  if (!pos) pos = numbered.filter(x => plainTitle(x).localeCompare(text, undefined, {sensitivity: 'base'}) < 0).length + 1;
   let newId = '';
   try {
     await ghEdits(cur => {
       const courses = Array.isArray(cur._courses) ? cur._courses : (cur._courses = []);
-      const i = baseChapterCount + courses.length;
-      const label = '1. ' + text;   // number is recalculated (alphabetical order)
-      newId = 'c' + i;
+      newId = 'c' + (baseChapterCount + courses.length);
+      const label = (numbered.length + 1) + '. ' + text;
       courses.push({id: newId, title: label});
       cur[newId] = {id: newId, html: '<p>Write the introduction to this course here.</p>', title: esc(label), at: Date.now(), by: gh.login};
+      insertInto(cur, DATA.chapters, 'courses', isNumberedCourse, newId, pos);
     }, 'Add course ' + text.slice(0, 60) + ' (by ' + gh.login + ')');
-    afterAdd(newId, 'Course added in alphabetical order. Edit its introduction now and press Save, then use “＋ Add section”.');
+    afterAdd(newId, 'Course added. Edit its introduction now and press Save, then use “＋ Add section”.');
   } catch (err) { toast('Could not add the course: ' + (err.message || err), 6000); }
+}
+
+// Sort all courses A–Z (unnumbered pages such as "About" keep their place)
+async function sortCourses() {
+  if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
+  if (await ask('Put all courses in A–Z order? Course and section numbers will change to match. Type YES to confirm.', '') !== 'YES') return;
+  try {
+    await ghEdits(cur => {
+      const om = orderObj(cur);
+      const all = byOrder(DATA.chapters, 'courses', om);
+      const sorted = all.filter(isNumberedCourse).sort((a, b) => plainTitle(a).localeCompare(plainTitle(b), undefined, {sensitivity: 'base'}));
+      let j = 0;
+      om.courses = all.map(c => isNumberedCourse(c) ? sorted[j++].id : c.id);
+    }, 'Sort courses A-Z (by ' + gh.login + ')');
+    overrides = {...fileEdits}; plain = null; route(); toast('Courses are now in A–Z order.');
+  } catch (err) { toast('Could not sort: ' + (err.message || err), 6000); }
+}
+
+// ↑ / ↓ move the page you are viewing among its siblings
+async function moveItem(dir) {
+  const id = curId(), x = backend === 'github' && ctxOf(id);
+  if (!x) return;
+  const probe = {_order: JSON.parse(JSON.stringify(orderMap())), _deleted: deletedIds().slice()};
+  if (!moveIn(probe, x, id, dir)) { toast('It is already the ' + (dir < 0 ? 'first' : 'last') + ' one.'); return; }
+  try {
+    await ghEdits(cur => { moveIn(cur, x, id, dir); }, 'Move ' + id + (dir < 0 ? ' up' : ' down') + ' (by ' + gh.login + ')');
+    overrides = {...fileEdits}; plain = null; route(); toast('Moved. Numbers updated.');
+  } catch (err) { toast('Could not move: ' + (err.message || err), 6000); }
 }
 
 function afterAdd(newId, message) {
@@ -484,6 +559,125 @@ function restoreDialog(scope) {
   });
 }
 
+// ---------- yellow highlight pen ----------
+// Select text on a page while signed in as editor: a pop-up offers "Highlight" and "Remove highlight".
+// The highlight is saved into that page's text (as <mark class="hl">) and shows for every visitor.
+const normWs = s => String(s).replace(/\s+/g, ' ').trim();
+function textNodesOf(root) {
+  const out = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => {
+    const live = n.parentElement && n.parentElement.closest('.live');
+    return live && root.contains(live) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+  }});
+  for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n);
+  return out;
+}
+// How many characters of page text (interactive figures excluded) come before this point
+function pointOffset(root, container, offset) {
+  const r = document.createRange(); r.setStart(root, 0); r.setEnd(container, offset);
+  let pos = 0;
+  for (const n of textNodesOf(root)) {
+    if (n === container) { pos += offset; break; }
+    if (r.intersectsNode(n)) pos += n.nodeValue.length;
+  }
+  return pos;
+}
+const markEl = () => { const m = document.createElement('mark'); m.className = 'hl'; return m; };
+function wrapRange(root, start, end) {
+  let pos = 0; const doneMath = new Set();
+  for (const n of textNodesOf(root)) {
+    const len = n.nodeValue.length, a = Math.max(start, pos), b = Math.min(end, pos + len);
+    const lo = a - pos, hi = b - pos; pos += len;
+    if (b <= a || !/\S/.test(n.nodeValue.slice(lo, hi))) continue;
+    const par = n.parentElement, mth = par && par.closest('math');
+    if (mth && root.contains(mth)) {   // formulas are highlighted as a whole
+      if (!doneMath.has(mth) && !mth.closest('mark.hl')) { doneMath.add(mth); const m = markEl(); mth.before(m); m.appendChild(mth); }
+      continue;
+    }
+    const inMark = par && par.closest('mark.hl');
+    if (inMark && root.contains(inMark)) continue;   // already highlighted
+    let node = n;
+    if (hi < len) node.splitText(hi);
+    if (lo > 0) node = node.splitText(lo);
+    const m = markEl(); node.parentNode.insertBefore(m, node); m.appendChild(node);
+  }
+}
+function unwrapRange(root, start, end) {
+  let pos = 0; const marks = new Set();
+  for (const n of textNodesOf(root)) {
+    const len = n.nodeValue.length, a = Math.max(start, pos), b = Math.min(end, pos + len); pos += len;
+    if (b <= a) continue;
+    const m = n.parentElement && n.parentElement.closest('mark.hl');
+    if (m && root.contains(m)) marks.add(m);
+  }
+  marks.forEach(m => { m.replaceWith(...Array.from(m.childNodes)); });
+  root.normalize();
+}
+
+let hlSel = null, hlPop = null, hlT = null, hlKeep = false;
+function hideHlPop() { if (hlPop) { hlPop.remove(); hlPop = null; } }
+function showHlPop(rect) {
+  if (!hlPop) {
+    hlPop = document.createElement('div'); hlPop.className = 'hlpop';
+    hlPop.setAttribute('role', 'toolbar'); hlPop.setAttribute('aria-label', 'Highlight');
+    hlPop.innerHTML = '<button type="button" class="y" data-h="add">🖍 Highlight</button><button type="button" data-h="remove">Remove highlight</button>';
+    hlPop.addEventListener('mousedown', e => e.preventDefault());
+    hlPop.addEventListener('pointerdown', () => { hlKeep = true; setTimeout(() => { hlKeep = false; }, 900); });
+    hlPop.addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) doHighlight(b.dataset.h); });
+    document.body.appendChild(hlPop);
+  }
+  const w = hlPop.offsetWidth || 270, coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+  let top = coarse ? rect.bottom + 12 : rect.top - 52;
+  if (top < 8) top = rect.bottom + 12;
+  top = Math.min(top, innerHeight - 56);
+  hlPop.style.top = top + 'px';
+  hlPop.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - 8)) + 'px';
+}
+function checkSel() {
+  if (hlKeep) return;
+  const sel = getSelection(), root = document.getElementById('docBody');
+  if (!canEdit || backend !== 'github' || !root || !sel.rangeCount || sel.isCollapsed) { hlSel = null; hideHlPop(); return; }
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer) || !range.toString().trim()) { hlSel = null; hideHlPop(); return; }
+  hlSel = {id: curId(), text: range.toString(), start: pointOffset(root, range.startContainer, range.startOffset), end: pointOffset(root, range.endContainer, range.endOffset)};
+  showHlPop(range.getBoundingClientRect());
+}
+document.addEventListener('selectionchange', () => { clearTimeout(hlT); hlT = setTimeout(checkSel, 180); });
+window.addEventListener('scroll', () => { if (hlPop) { clearTimeout(hlT); hlT = setTimeout(checkSel, 60); } }, {passive: true});
+
+async function doHighlight(mode) {
+  const sel = hlSel;
+  hideHlPop();
+  if (!sel || backend !== 'github') return;
+  const root = document.getElementById('docBody');
+  if (editing) {   // in edit mode the change is part of the page until you press Save
+    if (!root || editing !== sel.id) return;
+    if (mode === 'add') wrapRange(root, sel.start, sel.end); else unwrapRange(root, sel.start, sel.end);
+    getSelection().removeAllRanges();
+    toast('Press Save to keep this change.');
+    return;
+  }
+  const it = findItem(sel.id); if (!it) return;
+  const work = document.createElement('div');
+  work.innerHTML = ovHtml(sel.id, /^c\d+$/.test(sel.id) ? it.intro : it.html);
+  const all = textNodesOf(work).map(n => n.nodeValue).join('');
+  if (normWs(all.slice(sel.start, sel.end)) !== normWs(sel.text)) { toast('Could not highlight this selection. Select plain text, not an interactive figure.', 6000); return; }
+  if (mode === 'add') wrapRange(work, sel.start, sel.end); else unwrapRange(work, sel.start, sel.end);
+  const html = sanitize(work.innerHTML);
+  if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  try {
+    await ghEdits(cur => {
+      const o = cur[sel.id] && typeof cur[sel.id] === 'object' ? cur[sel.id] : {};
+      cur[sel.id] = {...o, id: sel.id, html, at: Date.now(), by: gh.login};
+    }, (mode === 'add' ? 'Highlight' : 'Remove highlight') + ' in ' + sel.id + ' (by ' + gh.login + ')');
+    overrides[sel.id] = fileEdits[sel.id]; plain = null;
+    const live = document.getElementById('docBody');   // update the page on screen without reloading it
+    if (live && curId() === sel.id) { if (mode === 'add') wrapRange(live, sel.start, sel.end); else unwrapRange(live, sel.start, sel.end); }
+    getSelection().removeAllRanges();
+    toast(mode === 'add' ? 'Highlighted and saved.' : 'Highlight removed and saved.');
+  } catch (err) { toast('Could not save the highlight: ' + (err.message || err), 6000); }
+}
+
 // ---------- Secure Cloudflare editor backend ----------
 const GHR = {owner:'MuhammadRakibBD',repo:'mathematics',branch:'main'};
 const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
@@ -510,7 +704,7 @@ async function ghEdits(mutate,message){
   for(let n=0;n<3;n++){
     const latest=await ghReadEdits(),data=latest.data&&typeof latest.data==='object'?latest.data:{};
     mutate(data);
-    try{await workerRequest('/api/edits',{method:'PUT',body:JSON.stringify({data,sha:latest.sha||null,message})});fileEdits=data;return data;}
+    try{await workerRequest('/api/edits',{method:'PUT',body:JSON.stringify({data,sha:latest.sha||null,message})});fileEdits=data;NUM=null;return data;}
     catch(e){if(!/retry|changed|conflict/i.test(e.message)||n===2)throw e;}
   }
   throw new Error('Someone else saved at the same moment. Please try again.');
@@ -558,7 +752,6 @@ function loginDialog(){
     DATA = await r.json();
     baseChapterCount = DATA.chapters.length;
     baseCounts = DATA.chapters.map(c => c.sections.length);
-    baseSecs = DATA.chapters.map(c => c.sections.slice());
     DATA.chapters.forEach(c => { c.subs = []; });
     window.__secImgs = {}; for (const c of DATA.chapters) for (const x of [{id: c.id, html: c.intro}, ...c.sections]) window.__secImgs[x.id] = [...(x.html || '').matchAll(/src="media\/([^"]+)"/g)].map(m => m[1]);
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
