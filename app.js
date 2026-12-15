@@ -14,6 +14,28 @@ const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.cla
 // Styles for the highlight pen and its pop-up (added here so index.html does not change)
 { const st = document.createElement('style'); st.textContent = '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}.hlpop button.y{background:#ffeb3b;color:#222}'; document.head.appendChild(st); }
 
+// ---------- collapsible sidebar ----------
+{ const st = document.createElement('style'); st.textContent =
+  '.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}' +
+  '.sbtog:hover{background:#eef3f9}' +
+  '.side .sbtog{float:right;margin:0 0 6px 8px}' +
+  '.sbtog.fl{display:none;position:fixed;top:72px;left:10px;z-index:45;box-shadow:0 2px 8px rgba(0,0,0,.2)}' +
+  '.wrap.nosb{grid-template-columns:minmax(0,1fr) !important;max-width:none !important}' +
+  '.wrap.nosb .side{display:none !important}' +
+  '.wrap.nosb .paper{max-width:none}' +
+  '.wrap.nosb .sbtog.fl{display:block}';
+  document.head.appendChild(st); }
+const SB_KEY = 'mathSidebarHidden';
+// Visible by default on desktop; hidden by default on phones until the visitor chooses otherwise
+const sbHidden = () => { try { const v = localStorage.getItem(SB_KEY); if (v !== null) return v === '1'; } catch (e) {} return window.innerWidth <= 800; };
+function toggleSidebar() {
+  const w = app.querySelector('.wrap'); if (!w) return;
+  const hide = !w.classList.contains('nosb');
+  w.classList.toggle('nosb', hide);
+  app.querySelectorAll('.sbtog').forEach(b => { b.setAttribute('aria-expanded', String(!hide)); b.title = hide ? 'Show sidebar' : 'Hide sidebar'; });
+  try { localStorage.setItem(SB_KEY, hide ? '1' : '0'); } catch (e) {}
+}
+
 // ---------- content with editor overrides ----------
 const ov = id => overrides[id] || null;
 const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
@@ -33,15 +55,15 @@ function home() {
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${shown.length - 1} courses · ${shown.reduce((n, c) => n + visSections(c).length, 0)} sections · interactive figures marked ▶ live</p></div></section>${hbar}
   <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
 }
 
 function side(c, activeId) {
-  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> </span>' : ''}</a>`).join('');
+  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
-  return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
+  return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
 function page(c, s) {
@@ -71,7 +93,7 @@ function page(c, s) {
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
-  app.innerHTML = `<div class="wrap">${side(c, id)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
+  app.innerHTML = `<div class="wrap${sbHidden() ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${sbHidden() ? 'false' : 'true'}">☰</button>${side(c, id)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
@@ -189,6 +211,7 @@ app.addEventListener('click', async e => {
   if (!btn) return;
   const a = btn.dataset.act;
   const ex = (c, v) => document.execCommand(c, false, v);
+  if (a === 'sbtoggle') return toggleSidebar();
   if (a === 'edit') return startEdit();
   if (a === 'addsec') return addSection();
   if (a === 'addsub') return addSubsection();
