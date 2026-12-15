@@ -33,7 +33,7 @@ function home() {
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${shown.length - 1} courses · ${shown.reduce((n, c) => n + visSections(c).length, 0)} sections · interactive figures marked ▶ live</p></div></section>${hbar}
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}
   <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
 }
