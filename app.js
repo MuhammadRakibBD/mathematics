@@ -1,9 +1,7 @@
-/* Mathematics website: routing, rendering, editor and editor login. (optimized) */
+/* Mathematics website: routing, rendering, editor and editor login. */
 {
-const $ = id => document.getElementById(id);
-const app = $('app'), qEl = $('q');
-const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 let backend = null, fileEdits = {}, localPics = {};
 let baseCounts = [], baseChapterCount = 0, NUM = null;
@@ -12,57 +10,22 @@ const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalig
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
 
 const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
-// Opens a modal overlay (.dlg) with the given inner HTML
-const modal = inner => { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = inner; document.body.appendChild(d); return d; };
 
-// One injected stylesheet: highlight pen, its pop-up and the collapsible sidebar (index.html does not change)
-{ const st = document.createElement('style'); st.textContent =
-  '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}' +
-  '.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
-  '.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}' +
-  '.hlpop button.y{background:#ffeb3b;color:#222}' +
-  '.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}' +
-  '.sbtog:hover{background:#eef3f9}' +
-  '.side .sbtog{float:right;margin:0 0 6px 8px}' +
-  '.sbtog.fl{display:none;position:fixed;top:72px;left:10px;z-index:45;box-shadow:0 2px 8px rgba(0,0,0,.2)}' +
-  '.wrap.nosb{grid-template-columns:minmax(0,1fr) !important;max-width:none !important}' +
-  '.wrap.nosb .side{display:none !important}' +
-  '.wrap.nosb .paper{max-width:none}' +
-  '.wrap.nosb .sbtog.fl{display:block}';
-  document.head.appendChild(st); }
-
-// ---------- collapsible sidebar ----------
-const SB_KEY = 'mathSidebarHidden';
-// Visible by default on desktop; hidden by default on phones until the visitor chooses otherwise
-const sbHidden = () => { try { const v = localStorage.getItem(SB_KEY); if (v !== null) return v === '1'; } catch (e) {} return window.innerWidth <= 800; };
-function toggleSidebar() {
-  const w = app.querySelector('.wrap'); if (!w) return;
-  const hide = !w.classList.contains('nosb');
-  w.classList.toggle('nosb', hide);
-  app.querySelectorAll('.sbtog').forEach(b => { b.setAttribute('aria-expanded', String(!hide)); b.title = hide ? 'Show sidebar' : 'Hide sidebar'; });
-  try { localStorage.setItem(SB_KEY, hide ? '1' : '0'); } catch (e) {}
-}
+// Styles for the highlight pen and its pop-up (added here so index.html does not change)
+{ const st = document.createElement('style'); st.textContent = '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}.hlpop button.y{background:#ffeb3b;color:#222}'; document.head.appendChild(st); }
 
 // ---------- content with editor overrides ----------
-// DOMPurify is slow, so each override's sanitized html/title is computed once (the cache is keyed by the override object)
-const sanCache = new WeakMap();
-const sanOf = (o, k) => {
-  let c = sanCache.get(o); if (!c) sanCache.set(o, c = {});
-  if (!(k in c)) { const s = sanitize(o[k]); if (s === null) return null; c[k] = s; }
-  return c[k];
-};
 const ov = id => overrides[id] || null;
-const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanOf(o, 'html'); if (s !== null) return s; } return base; };
-const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanOf(o, 'title'); if (s !== null) return s; } return base; };
+const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanitize(o.html); if (s !== null) return s; } return base; };
+const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanitize(o.title); if (s !== null) return s; } return base; };
 // Numbers (1.2, 1.2.1 ...) always follow the current order, so they are recomputed for display
 const renum = (h, no) => no ? String(h).replace(/^(\s*)\d+(?:\.\d+)*(\.?)(?=\s)/, (m, sp, d) => sp + no + d) : h;
 const chTitle = c => renum(ovTitle(c.id, c.title), num(c.id));
 const chShort = c => renum(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, num(c.id));
 const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
 const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
-const firstImg = (c, secs) => { for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
-// Plain text of an HTML string; parsed in an inert document so pictures are not downloaded
-const textOf = h => clean(new DOMParser().parseFromString(String(h), 'text/html').body.textContent);
+const firstImg = c => { for (const h of [ovHtml(c.id, c.intro), ...visSections(c).map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
+const textOf = h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); };
 
 // ---------- views ----------
 function home() {
@@ -70,17 +33,15 @@ function home() {
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}
-  <div class="grid">${shown.map(c => { const secs = visSections(c), n = secs.length, im = firstImg(c, secs), t = clean(chShort(c));
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p><p class="note" style="color:#cfe0f3;margin-top:10px">${shown.length - 1} courses · ${shown.reduce((n, c) => n + visSections(c).length, 0)} sections · interactive figures marked ▶ live</p></div></section>${hbar}
+  <div class="grid">${shown.map(c => { const im = firstImg(c); const t = clean(chShort(c)); const n = visSections(c).length;
     return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
 }
 
-function side(c, activeId, fl) {
-  const on = id => activeId === id ? 'on' : '';
-  const lv = id => window.LiveFigures?.has(id) ? '<span class="lv" title="Has an interactive figure"> </span>' : '';
-  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${lv(s.id)}</a>`).join('');
+function side(c, activeId) {
+  const links = `<a href="#${c.id}" class="${activeId === c.id ? 'on' : ''}">Overview</a>` + flat(c).map(s => `<a href="#${s.id}" class="${activeId === s.id ? 'on' : ''}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${window.LiveFigures?.has(s.id) ? '<span class="lv" title="Has an interactive figure"> ▶ live</span>' : ''}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
-  return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
+  return `<aside class="side"><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
 function page(c, s) {
@@ -106,23 +67,22 @@ function page(c, s) {
   const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${extra}${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>` : '';
+  const list = kids.length ? `<ol class="list">${kids.map(x => `<li><a href="#${x.id}"><b>${esc((clean(secShort(x)).match(/^[\d.]+/) || [''])[0])}</b><span>${clean(secShort(x)).replace(/^[\d.]+\s*/, '')}</span></a></li>`).join('')}</ol>` : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
-  const hide = sbHidden();
-  app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
+  app.innerHTML = `<div class="wrap">${side(c, id)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
-  if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
+  if (window.LiveFigures) { if (!isEd) LiveFigures.mount(document.getElementById('docBody'), id); else LiveFigures.unmount(); }
 }
 
 function toolbar(hasEdit) {
   const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${t || label}" type="button">${label}</button>`;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
     ${srcMode ? '' : b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + '<span class="sep"></span>' +
-    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') + '<span class="sep"></span>' +
+    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') + b('eq', '∑ Equation', 'Insert an equation (LaTeX). Double-click an equation to edit it.') + '<span class="sep"></span>' +
     b('img', '🖼 Insert picture', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + '<span class="sep"></span>'}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
     ${hasEdit ? b('reset', 'Restore original') : ''}
@@ -136,7 +96,7 @@ function searchView(q) {
   window.LiveFigures?.unmount();
   if (!plain) plain = orderedCourses().filter(c => !isDel(c.id)).flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = plain.filter(p => { const hay = (p.t + ' ' + p.x).toLowerCase(); return terms.every(t => hay.includes(t)); }).slice(0, 60);
+  const hits = plain.filter(p => terms.every(t => (p.t + ' ' + p.x).toLowerCase().includes(t))).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
   app.innerHTML = `<div class="wrap" style="grid-template-columns:minmax(0,1fr);max-width:960px"><article class="paper"><div class="ttl h1">Search: ${esc(q)}</div>
     <p class="note">${hits.length} result${hits.length === 1 ? '' : 's'}</p>
@@ -147,7 +107,7 @@ function route() {
   if (!DATA) return;
   NUM = null;
   const h = location.hash.slice(1);
-  const qv = qEl.value.trim();
+  const qv = document.getElementById('q').value.trim();
   if (h === 'search' && qv) { searchView(qv); return; }
   let m = h.match(/^c(\d+)-s(\d+)-u(\d+)$/), c, s;
   if (m) { c = DATA.chapters[+m[1]]; s = c && c.subs.find(x => x.id === h); if (c && s && !hidden(c, s)) { page(c, s); return; } }
@@ -157,19 +117,23 @@ function route() {
   if (m && (c = DATA.chapters[+m[1]]) && !isDel(c.id)) { page(c, null); return; }
   home();
 }
-window.addEventListener('hashchange', () => { if (editing) toast('Your unsaved edits were discarded.'); editing = null; srcMode = false; route(); scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (editing && !confirmLeave()) return; editing = null; srcMode = false; route(); scrollTo(0, 0); });
+function confirmLeave() { toast('Your unsaved edits were discarded.'); return true; }
 
-let qT; qEl.addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
+let qT; document.getElementById('q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
 
 
 // ---------- Google search suggestions ----------
 {
-  const box = $('googleSearchBox'), input = $('googleQ'), panel = $('googleResults');
-  let timer = null, controller = null;
+  const box = document.getElementById('googleSearchBox');
+  const input = document.getElementById('googleQ');
+  const panel = document.getElementById('googleResults');
+  let timer = null, controller = null, suggestions = [];
   const searchUrl = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
   const render = (items, query) => {
+    suggestions = items;
     const rows = items.map((item, i) => `<a role="option" href="${searchUrl(item)}" target="_blank" rel="noopener noreferrer" data-index="${i}"><span aria-hidden="true">⌕</span><span>${esc(item)}</span></a>`).join('');
-    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows || ''}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
     box.classList.add('open');
   };
   const load = async query => {
@@ -198,10 +162,12 @@ let qT; qEl.addEventListener('input', e => { clearTimeout(qT); qT = setTimeout((
     timer = setTimeout(() => load(query), 180);
   });
   input.addEventListener('keydown', event => {
-    // Enter is left to the browser, which submits the surrounding GET form.
+    // Let the browser submit the surrounding GET form on Enter.
     if (event.key === 'Escape') { box.classList.remove('open'); input.blur(); }
   });
-  document.addEventListener('click', event => { if (!box.contains(event.target)) box.classList.remove('open'); });
+  document.addEventListener('click', event => {
+    if (!box.contains(event.target)) box.classList.remove('open');
+  });
   box.addEventListener('mouseenter', () => { if (input.value.trim() && panel.innerHTML) box.classList.add('open'); });
 }
 
@@ -209,8 +175,9 @@ let qT; qEl.addEventListener('input', e => { clearTimeout(qT); qT = setTimeout((
 let savedRange = null, selImg = null;
 const curId = () => location.hash.slice(1);
 const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
+document.addEventListener('selectionchange', () => { if (editing && !srcMode) keepSel(); });
 
-function currentHtml() { return srcMode ? $('srcBox').value : $('docBody').innerHTML; }
+function currentHtml() { return srcMode ? document.getElementById('srcBox').value : document.getElementById('docBody').innerHTML; }
 function startEdit() { editing = curId(); srcMode = false; route(); }
 function stopEdit() { closePop(); editing = null; srcMode = false; route(); }
 
@@ -222,7 +189,6 @@ app.addEventListener('click', async e => {
   if (!btn) return;
   const a = btn.dataset.act;
   const ex = (c, v) => document.execCommand(c, false, v);
-  if (a === 'sbtoggle') return toggleSidebar();
   if (a === 'edit') return startEdit();
   if (a === 'addsec') return addSection();
   if (a === 'addsub') return addSubsection();
@@ -232,7 +198,7 @@ app.addEventListener('click', async e => {
   if (a === 'movedown') return moveItem(1);
   if (a === 'delitem') return deleteItem();
   if (a === 'restore') return restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]);
-  if (a === 'cancel') return stopEdit();
+  if (a === 'cancel') { stopEdit(); return; }
   if (a === 'bold' || a === 'italic' || a === 'underline' || a === 'undo' || a === 'redo') return ex(a);
   if (a === 'h3') return ex('formatBlock', 'h3');
   if (a === 'p') return ex('formatBlock', 'p');
@@ -240,28 +206,21 @@ app.addEventListener('click', async e => {
   if (a === 'ol') return ex('insertOrderedList');
   if (a === 'link') { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); ex('createLink', u); } else if (u) toast('Use an address that starts with https://'); return; }
   if (a === 'img') { pickImage((url, path) => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
-  if (a === 'src') { const h = currentHtml(), t = $('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
-  if (a === 'reset') {
-    if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') !== 'YES') return;
-    try {
-      const id = editing;
-      if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; }
-      else await db.doc('edits/' + id).delete();
-      delete overrides[id]; plain = null; toast('Original restored.'); stopEdit();
-    } catch (err) { toast('Could not restore: ' + (err.message || err)); }
-    return;
-  }
+  if (a === 'eq') return insertEquation();
+  if (a === 'src') { const h = currentHtml(), t = document.getElementById('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
+  if (a === 'reset') { if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') === 'YES') { try { const id = editing; if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; } else await db.doc('edits/' + id).delete(); delete overrides[id]; plain = null; toast('Original restored.'); stopEdit(); } catch (err) { toast('Could not restore: ' + (err.message || err)); } } return; }
   if (a === 'save') return save();
 });
 
-// keep the draft while switching between visual and HTML modes: render once with the draft as a temporary override
-function overridesDraft(html, title) { const id = editing, keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; }
+// keep a draft while switching between visual and HTML modes
+let draft = null;
+function overridesDraft(html, title) { draft = {html, title}; const id = editing; const keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; draft = null; }
 
-function restore(r) { const d = $('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
+function restore(r) { const d = document.getElementById('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
 
 async function save() {
   if (!backend) { toast('Sign in as an editor to save changes.'); return; }
-  const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
+  const html = sanitize(fixGh(currentHtml())), title = sanitize(document.getElementById('ttl').innerHTML);
   if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
   const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
@@ -273,7 +232,7 @@ async function save() {
 }
 
 // pictures
-const fileIn = $('file');
+const fileIn = document.getElementById('file');
 let onPicked = null;
 function pickImage(cb) { if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
 fileIn.addEventListener('change', async () => {
@@ -296,11 +255,12 @@ function imgPop(img) {
   const r = img.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
   pop.style.top = (r.top + scrollY + Math.min(r.height, 60)) + 'px';
-  const SIZES = {s: '3', m: '4.5', l: '6.5'};
   pop.addEventListener('click', async e => {
     const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
-    if (p === 'rep') pickImage((url, path) => { img.src = url; if (path) img.dataset.gh = path; else delete img.dataset.gh; });
-    if (SIZES[p]) { img.dataset.w = SIZES[p]; sizeImgs(); }
+    if (p === 'rep') { const target = img; pickImage((url, path) => { target.src = url; if (path) target.dataset.gh = path; else delete target.dataset.gh; }); }
+    if (p === 's') { img.dataset.w = '3'; sizeImgs(); }
+    if (p === 'm') { img.dataset.w = '4.5'; sizeImgs(); }
+    if (p === 'l') { img.dataset.w = '6.5'; sizeImgs(); }
     if (p === 'alt') { const v = await ask('Picture description (for screen readers)', img.alt || ''); if (v !== null) img.alt = v; }
     if (p === 'del') { const par = img.parentElement; img.remove(); if (par && par.tagName === 'P' && !par.textContent.trim() && !par.children.length) par.remove(); }
     closePop();
@@ -310,8 +270,10 @@ document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && 
 
 function ask(q, v) {
   return new Promise(res => {
-    const d = modal(`<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`);
-    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v; i.focus();
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = `<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`;
+    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v;
+    document.body.appendChild(d); i.focus();
     const done = r => { d.remove(); res(r); };
     d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(i.value.trim()); if (a === 'n' || e.target === d) done(null); });
     i.addEventListener('keydown', e => { if (e.key === 'Enter') done(i.value.trim()); if (e.key === 'Escape') done(null); });
@@ -322,7 +284,8 @@ window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault()
 // ---------- dialog: add with position ----------
 function askAdd(heading, rows, placeholder) {
   return new Promise(res => {
-    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>');
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = '<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>';
     d.querySelector('h4').textContent = heading;
     const t = d.querySelector('.at'), p = d.querySelector('.ap'), ex = d.querySelector('.ax');
     p.placeholder = placeholder;
@@ -331,7 +294,7 @@ function askAdd(heading, rows, placeholder) {
     const done = ok => { const n = parseInt(p.value, 10); d.remove(); res(ok ? {text: t.value.trim(), pos: n >= 1 ? n : null} : null); };
     d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
     d.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
-    t.focus();
+    document.body.appendChild(d); t.focus();
   });
 }
 // ---------- end dialog ----------
@@ -580,7 +543,8 @@ async function restoreItem(id) {
 function restoreDialog(scope) {
   const rows = deletedIds().filter(id => scope === 'courses' ? /^c\d+$/.test(id) : id.startsWith('c' + scope + '-s')).map(id => ({id, label: labelOf(id)})).filter(r => r.label);
   if (!rows.length) { toast('Nothing to restore.'); return; }
-  const d = modal('<div role="dialog" aria-modal="true"><h4>Restore deleted pages</h4><div class="rs"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-a="n" type="button">Close</button></div></div>');
+  const d = document.createElement('div'); d.className = 'dlg';
+  d.innerHTML = '<div role="dialog" aria-modal="true"><h4>Restore deleted pages</h4><div class="rs"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-a="n" type="button">Close</button></div></div>';
   const box = d.querySelector('.rs');
   rows.forEach(r => {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0';
@@ -588,12 +552,99 @@ function restoreDialog(scope) {
     const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Restore'; b.dataset.r = r.id;
     row.append(t, b); box.appendChild(row);
   });
+  document.body.appendChild(d);
   d.addEventListener('click', async e => {
     const id = e.target.dataset.r;
     if (id) { e.target.disabled = true; await restoreItem(id); d.remove(); }
     else if (e.target.dataset.a === 'n' || e.target === d) d.remove();
   });
 }
+
+// ---------- equations: type LaTeX, saved as real MathML (needs temml.min.js) ----------
+const EQ_GROUPS = [
+  ['Greek', [['α','\\alpha'],['β','\\beta'],['γ','\\gamma'],['δ','\\delta'],['ε','\\varepsilon'],['ζ','\\zeta'],['η','\\eta'],['θ','\\theta'],['λ','\\lambda'],['μ','\\mu'],['ν','\\nu'],['ξ','\\xi'],['π','\\pi'],['ρ','\\rho'],['σ','\\sigma'],['τ','\\tau'],['φ','\\varphi'],['χ','\\chi'],['ψ','\\psi'],['ω','\\omega'],['Γ','\\Gamma'],['Δ','\\Delta'],['Θ','\\Theta'],['Λ','\\Lambda'],['Ξ','\\Xi'],['Π','\\Pi'],['Σ','\\Sigma'],['Φ','\\Phi'],['Ψ','\\Psi'],['Ω','\\Omega']]],
+  ['Operators', [['±','\\pm'],['∓','\\mp'],['×','\\times'],['÷','\\div'],['·','\\cdot'],['∘','\\circ'],['∞','\\infty'],['∂','\\partial'],['∇','\\nabla'],['′','\\prime'],['…','\\ldots'],['⋯','\\cdots'],['∴','\\therefore'],['∵','\\because']]],
+  ['Relations and logic', [['≤','\\le'],['≥','\\ge'],['≠','\\ne'],['≈','\\approx'],['≡','\\equiv'],['∼','\\sim'],['≅','\\cong'],['∝','\\propto'],['≪','\\ll'],['≫','\\gg'],['∈','\\in'],['∉','\\notin'],['⊂','\\subset'],['⊆','\\subseteq'],['⊃','\\supset'],['⊇','\\supseteq'],['∪','\\cup'],['∩','\\cap'],['∅','\\emptyset'],['∀','\\forall'],['∃','\\exists'],['¬','\\neg'],['∧','\\wedge'],['∨','\\vee']]],
+  ['Arrows and sets', [['→','\\to'],['←','\\leftarrow'],['↔','\\leftrightarrow'],['⇒','\\Rightarrow'],['⇐','\\Leftarrow'],['⇔','\\Leftrightarrow'],['↦','\\mapsto'],['ℝ','\\mathbb{R}'],['ℕ','\\mathbb{N}'],['ℤ','\\mathbb{Z}'],['ℚ','\\mathbb{Q}'],['ℂ','\\mathbb{C}']]],
+  ['Templates', [['a/b','\\frac{a}{b}'],['x²','x^{2}'],['xₙ','x_{n}'],['√x','\\sqrt{x}'],['ⁿ√x','\\sqrt[n]{x}'],['Σ','\\sum_{n=1}^{\\infty} a_n'],['Π','\\prod_{i=1}^{n} a_i'],['∫','\\int_{a}^{b} f(x)\\,dx'],['lim','\\lim_{x \\to a} f(x)'],['sup','\\sup_{x \\in A} x'],['inf','\\inf_{x \\in A} x'],['|x|','\\left| x \\right|'],['( )','\\left( x \\right)'],['x̄','\\overline{x}'],['v⃗','\\vec{v}'],['(n k)','\\binom{n}{k}'],['matrix','\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}'],['cases','\\begin{cases} x & x \\ge 0 \\\\ -x & x < 0 \\end{cases}']]]
+];
+function texToMath(tex, display) {
+  const out = temml.renderToString(tex, {displayMode: !!display, throwOnError: true});
+  const box = document.createElement('div'); box.innerHTML = out;
+  const m = box.querySelector('math');
+  if (!m) throw new Error('This formula could not be shown.');
+  m.querySelectorAll('annotation, annotation-xml').forEach(a => a.remove());
+  m.querySelectorAll('semantics').forEach(x => x.replaceWith(...Array.from(x.childNodes)));
+  m.setAttribute('data-tex', tex);   // keeps the LaTeX so the equation can be edited again
+  if (display) m.setAttribute('display', 'block'); else m.removeAttribute('display');
+  return m.outerHTML;
+}
+function equationDialog(existing) {
+  return new Promise(res => {
+    if (!window.temml) { toast('The equation tool is not installed yet: upload temml.min.js and add it to index.html (see the instructions).', 8000); res(null); return; }
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = '<div role="dialog" aria-modal="true" style="max-width:680px;max-height:92vh;overflow:auto"><h4>Equation</h4><div class="eqnote" style="font-size:13px;color:#445;margin:0 0 6px"></div><div class="eqpal"></div>' +
+      '<textarea class="eqsrc" rows="3" spellcheck="false" placeholder="Type LaTeX, for example  \\frac{a}{b}  or  \\sum_{n=1}^{\\infty} a_n" style="width:100%;margin-top:10px;font:15px/1.4 ui-monospace,Consolas,monospace;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff"></textarea>' +
+      '<div class="eqprev" style="min-height:56px;margin:8px 0;padding:8px;border:1px dashed #bbb;border-radius:8px;overflow-x:auto;background:#fafafa;font-size:18px"></div>' +
+      '<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px;font-size:14px;flex-wrap:wrap"><label><input type="radio" name="eqm" value="inline" style="width:auto;min-height:0;margin:0 5px 0 0"> Inline (inside a sentence)</label><label><input type="radio" name="eqm" value="display" checked style="width:auto;min-height:0;margin:0 5px 0 0"> Display (on its own line)</label></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn rm" data-a="rm" type="button">Remove equation</button><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button"></button></div></div>';
+    const pal = d.querySelector('.eqpal'), src = d.querySelector('.eqsrc'), prev = d.querySelector('.eqprev'), note = d.querySelector('.eqnote');
+    const mode = () => d.querySelector('input[name=eqm]:checked').value === 'display';
+    const preview = () => {
+      const tex = src.value.trim();
+      if (!tex) { prev.style.color = '#667'; prev.textContent = 'The preview appears here.'; return null; }
+      try { const html = texToMath(tex, mode()); const s = sanitize(html); prev.style.color = '#111'; prev.innerHTML = s === null ? '' : s; return html; }
+      catch (err) { prev.style.color = '#b42318'; prev.textContent = 'Check the formula: ' + String(err.message || err).slice(0, 170); return null; }
+    };
+    const ins = t => { const a = src.selectionStart, b = src.selectionEnd; src.value = src.value.slice(0, a) + t + src.value.slice(b); src.focus(); src.selectionStart = src.selectionEnd = a + t.length; preview(); };
+    EQ_GROUPS.forEach(([name, items]) => {
+      const h = document.createElement('div'); h.textContent = name; h.style.cssText = 'font-size:12px;color:#667;margin:8px 0 3px;text-transform:uppercase;letter-spacing:.04em';
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+      items.forEach(([label, tex]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.style.cssText = 'min-height:34px;padding:0 9px;font-size:15px'; b.textContent = label; b.title = tex; b.addEventListener('click', () => ins(tex)); row.appendChild(b); });
+      pal.append(h, row);
+    });
+    const ok = d.querySelector('[data-a=y]'); ok.textContent = existing ? 'Update' : 'Insert';
+    if (!existing) d.querySelector('.rm').remove();
+    if (existing) {
+      src.value = existing.getAttribute('data-tex') || '';
+      d.querySelector('input[value=' + (existing.getAttribute('display') === 'block' ? 'display' : 'inline') + ']').checked = true;
+      if (!src.value) note.textContent = 'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
+    } else note.textContent = 'Click a symbol or template, or type LaTeX. The result is saved as a real, selectable equation.';
+    const close = v => { d.remove(); res(v); };
+    d.addEventListener('click', e => {
+      const a = e.target.dataset.a;
+      if (a === 'y') { const html = preview(); if (html) close({html, display: mode()}); }
+      else if (a === 'rm') close({remove: true});
+      else if (a === 'n' || e.target === d) close(null);
+    });
+    d.addEventListener('change', e => { if (e.target.name === 'eqm') preview(); });
+    src.addEventListener('input', preview);
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { const html = preview(); if (html) close({html, display: mode()}); } });
+    document.body.appendChild(d); src.focus(); preview();
+  });
+}
+async function insertEquation() {
+  const r = savedRange;
+  const out = await equationDialog(null);
+  if (!out || !out.html) return;
+  const html = out.display ? '<p>' + out.html + '</p>' : out.html + '&nbsp;';
+  restore(r);
+  const root = document.getElementById('docBody'), sel = getSelection();
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) document.execCommand('insertHTML', false, html);
+  else if (root) root.insertAdjacentHTML('beforeend', html);
+}
+// Double-click an equation while editing to change or remove it
+app.addEventListener('dblclick', async e => {
+  const root = document.getElementById('docBody');
+  const m = editing && !srcMode && root && e.target.closest ? e.target.closest('math') : null;
+  if (!m || !root.contains(m)) return;
+  e.preventDefault();
+  const out = await equationDialog(m);
+  if (!out) return;
+  if (out.remove) { const p = m.parentElement; m.remove(); if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove(); return; }
+  const tmp = document.createElement('div'); tmp.innerHTML = out.html;
+  if (tmp.firstElementChild) m.replaceWith(tmp.firstElementChild);
+});
 
 // ---------- yellow highlight pen ----------
 // Select text on a page while signed in as editor: a pop-up offers "Highlight" and "Remove highlight".
@@ -671,25 +722,21 @@ function showHlPop(rect) {
 }
 function checkSel() {
   if (hlKeep) return;
-  const sel = getSelection(), root = $('docBody');
+  const sel = getSelection(), root = document.getElementById('docBody');
   if (!canEdit || backend !== 'github' || !root || !sel.rangeCount || sel.isCollapsed) { hlSel = null; hideHlPop(); return; }
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer) || !range.toString().trim()) { hlSel = null; hideHlPop(); return; }
   hlSel = {id: curId(), text: range.toString(), start: pointOffset(root, range.startContainer, range.startOffset), end: pointOffset(root, range.endContainer, range.endOffset)};
   showHlPop(range.getBoundingClientRect());
 }
-// One selection listener: remembers the caret while editing and (debounced) shows the highlight pop-up
-document.addEventListener('selectionchange', () => {
-  if (editing && !srcMode) keepSel();
-  clearTimeout(hlT); hlT = setTimeout(checkSel, 180);
-});
+document.addEventListener('selectionchange', () => { clearTimeout(hlT); hlT = setTimeout(checkSel, 180); });
 window.addEventListener('scroll', () => { if (hlPop) { clearTimeout(hlT); hlT = setTimeout(checkSel, 60); } }, {passive: true});
 
 async function doHighlight(mode) {
   const sel = hlSel;
   hideHlPop();
   if (!sel || backend !== 'github') return;
-  const root = $('docBody');
+  const root = document.getElementById('docBody');
   if (editing) {   // in edit mode the change is part of the page until you press Save
     if (!root || editing !== sel.id) return;
     if (mode === 'add') wrapRange(root, sel.start, sel.end); else unwrapRange(root, sel.start, sel.end);
@@ -711,18 +758,21 @@ async function doHighlight(mode) {
       cur[sel.id] = {...o, id: sel.id, html, at: Date.now(), by: gh.login};
     }, (mode === 'add' ? 'Highlight' : 'Remove highlight') + ' in ' + sel.id + ' (by ' + gh.login + ')');
     overrides[sel.id] = fileEdits[sel.id]; plain = null;
-    const live = $('docBody');   // update the page on screen without reloading it
+    const live = document.getElementById('docBody');   // update the page on screen without reloading it
     if (live && curId() === sel.id) { if (mode === 'add') wrapRange(live, sel.start, sel.end); else unwrapRange(live, sel.start, sel.end); }
     getSelection().removeAllRanges();
+    toast(mode === 'add' ? 'Highlighted and saved.' : 'Highlight removed and saved.');
   } catch (err) { toast('Could not save the highlight: ' + (err.message || err), 6000); }
 }
 
 // ---------- Secure Cloudflare editor backend ----------
+const GHR = {owner:'MuhammadRakibBD',repo:'mathematics',branch:'main'};
 const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
 const SESSION_KEY = 'mathEditorSession';
 let gh = null;
 const tok = {
   get(){try{return localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY);}catch(e){return null;}},
+  kept(){try{return !!localStorage.getItem(SESSION_KEY);}catch(e){return false;}},
   set(t,keep){try{this.clear();(keep?localStorage:sessionStorage).setItem(SESSION_KEY,t);}catch(e){}},
   clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem('ghTok');sessionStorage.removeItem('ghTok');}catch(e){}}
 };
@@ -736,7 +786,7 @@ async function workerRequest(path,options={}){
   if(!r.ok)throw new Error(data.error||'Editor service error ('+r.status+').');
   return data;
 }
-const ghReadEdits = () => workerRequest('/api/edits');
+async function ghReadEdits(){return workerRequest('/api/edits');}
 async function ghEdits(mutate,message){
   for(let n=0;n<3;n++){
     const latest=await ghReadEdits(),data=latest.data&&typeof latest.data==='object'?latest.data:{};
@@ -764,18 +814,19 @@ async function ghLogin(password,keep,quiet){
 }
 function ghLogout(){gh=null;backend=null;canEdit=false;editing=null;srcMode=false;tok.clear();setLoginUi();route();toast('Signed out.');}
 function setLoginUi(){
-  const b=$('loginBtn');b.classList.remove('hide');
+  const b=document.getElementById('loginBtn');b.classList.remove('hide');
   const lock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 '+(gh?'7.5-2':'8 0v4')+'"/></svg>';
   b.innerHTML=lock;const t=gh?'Sign out ('+gh.login+')':'Editor login';b.title=t;b.setAttribute('aria-label',t);b.classList.toggle('on',!!gh);
-  $('edBadge').classList.toggle('hide',!canEdit);
+  document.getElementById('edBadge').classList.toggle('hide',!canEdit);
 }
-$('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
+document.getElementById('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
 function loginDialog(){
-  const d=modal(`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
+  const d=document.createElement('div');d.className='dlg';
+  d.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
     <input type="password" id="lgPassword" placeholder="Enter your editor password" autocomplete="current-password" aria-label="Editor password">
     <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
-    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`);
-  const i=d.querySelector('#lgPassword');i.focus();
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`;
+  document.body.appendChild(d);const i=d.querySelector('#lgPassword');i.focus();
   const go=async()=>{const p=i.value;if(!p)return;const b=d.querySelector('[data-a=y]');b.disabled=true;b.textContent='Checking…';if(await ghLogin(p,d.querySelector('#lgKeep').checked,false))d.remove();else{b.disabled=false;b.textContent='Sign in';}};
   d.addEventListener('click',e=>{const x=e.target.dataset.a;if(x==='y')go();if(x==='n'||e.target===d)d.remove();});
   i.addEventListener('keydown',e=>{if(e.key==='Enter')go();if(e.key==='Escape')d.remove();});
@@ -798,7 +849,7 @@ function loginDialog(){
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
-    if (canEdit) { $('edBadge').classList.remove('hide'); assets = await claude.use('assets'); backend = 'claude'; }
+    if (canEdit) { document.getElementById('edBadge').classList.remove('hide'); assets = await claude.use('assets'); backend = 'claude'; }
   } catch (e) { canEdit = false; }
   db = await claude.use('db');
   if (!db) backend = null;
