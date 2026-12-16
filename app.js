@@ -1,14 +1,15 @@
-/* Mathematics website: routing, rendering, editor and editor login. (optimized) */
+/* Mathematics website: routing, rendering, editor and editor login. (optimized, keeps scroll position) */
 {
 const $ = id => document.getElementById(id);
 const app = $('app'), qEl = $('q');
 const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
+const exec = (c, v) => document.execCommand(c, false, v);
 let backend = null, fileEdits = {}, localPics = {};
 let baseCounts = [], baseChapterCount = 0, NUM = null;
 let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
-const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','loading','type','start'];
+const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','data-tex','loading','type','start'];
 const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
 
 const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
@@ -63,6 +64,33 @@ const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[
 const firstImg = (c, secs) => { for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
 // Plain text of an HTML string; parsed in an inert document so pictures are not downloaded
 const textOf = h => clean(new DOMParser().parseFromString(String(h), 'text/html').body.textContent);
+// Re-read the saved edits into the page model
+const syncOverrides = () => { overrides = {...fileEdits}; plain = null; };
+const loadEdits = data => { fileEdits = data || {}; syncOverrides(); applyAdded(); };
+
+// ---------- scroll position (so re-rendering never throws you back to the top) ----------
+// Remembers which block of the page you are working in (the caret, else the first block on screen)
+// and how far from the top of the window it is, so it can be put back in the same place after a re-render.
+function anchorInfo() {
+  const root = $('docBody'), y = scrollY;
+  if (!root) return {y};
+  const sel = getSelection();
+  let node = null;
+  if (sel.rangeCount && root.contains(sel.anchorNode)) node = sel.anchorNode;
+  else if (savedRange && root.contains(savedRange.startContainer)) node = savedRange.startContainer;
+  let blk = node && (node.nodeType === 1 ? node : node.parentElement);
+  while (blk && blk.parentElement !== root) blk = blk.parentElement;
+  if (!blk) blk = Array.from(root.children).find(c => c.getBoundingClientRect().bottom > 0);
+  if (!blk) return {y};
+  return {y, idx: Array.prototype.indexOf.call(root.children, blk), top: blk.getBoundingClientRect().top};
+}
+function restoreScroll(info) {
+  const put = () => {
+    const root = $('docBody'), b = info.idx != null && root && root.children[Math.min(info.idx, root.children.length - 1)];
+    if (b) scrollTo(0, scrollY + b.getBoundingClientRect().top - info.top); else scrollTo(0, info.y);
+  };
+  put(); requestAnimationFrame(put);   // again after the figures and equations have been laid out
+}
 
 // ---------- views ----------
 function home() {
@@ -211,48 +239,40 @@ const curId = () => location.hash.slice(1);
 const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
 
 function currentHtml() { return srcMode ? $('srcBox').value : $('docBody').innerHTML; }
-function startEdit() { editing = curId(); srcMode = false; route(); }
-function stopEdit() { closePop(); editing = null; srcMode = false; route(); }
+function startEdit() { const info = anchorInfo(); editing = curId(); srcMode = false; route(); restoreScroll(info); }
+// Leaves edit mode and shows the page again at the same place (pass anchorInfo() taken before saving)
+function stopEdit(info) { closePop(); editing = null; srcMode = false; route(); if (info) restoreScroll(info); }
+
+// toolbar actions that only run a browser editing command
+const CMD = {bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
+async function linkAction() { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); exec('createLink', u); } else if (u) toast('Use an address that starts with https://'); }
+function imgAction() { pickImage((url, path) => { restore(savedRange); exec('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); }
+function srcToggle() { const h = currentHtml(), t = $('ttl').innerHTML, y = scrollY; srcMode = !srcMode; overridesDraft(h, t); scrollTo(0, y); }
+async function resetPage() {
+  if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') !== 'YES') return;
+  try {
+    const id = editing, info = anchorInfo();
+    if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; }
+    else await db.doc('edits/' + id).delete();
+    delete overrides[id]; plain = null; toast('Original restored.'); stopEdit(info);
+  } catch (err) { toast('Could not restore: ' + (err.message || err)); }
+}
+const ACT = {
+  sbtoggle: toggleSidebar, edit: startEdit, addsec: addSection, addsub: addSubsection, addcourse: addCourse, sortcourses: sortCourses,
+  moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
+  restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
+  cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save
+};
 
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
-app.addEventListener('click', async e => {
+app.addEventListener('click', e => {
   const btn = e.target.closest('[data-act]');
   const img = e.target.closest('.editing .doc img');
   if (img && !srcMode) { e.preventDefault(); imgPop(img); return; }
   if (!btn) return;
   const a = btn.dataset.act;
-  const ex = (c, v) => document.execCommand(c, false, v);
-  if (a === 'sbtoggle') return toggleSidebar();
-  if (a === 'edit') return startEdit();
-  if (a === 'addsec') return addSection();
-  if (a === 'addsub') return addSubsection();
-  if (a === 'addcourse') return addCourse();
-  if (a === 'sortcourses') return sortCourses();
-  if (a === 'moveup') return moveItem(-1);
-  if (a === 'movedown') return moveItem(1);
-  if (a === 'delitem') return deleteItem();
-  if (a === 'restore') return restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]);
-  if (a === 'cancel') return stopEdit();
-  if (a === 'bold' || a === 'italic' || a === 'underline' || a === 'undo' || a === 'redo') return ex(a);
-  if (a === 'h3') return ex('formatBlock', 'h3');
-  if (a === 'p') return ex('formatBlock', 'p');
-  if (a === 'ul') return ex('insertUnorderedList');
-  if (a === 'ol') return ex('insertOrderedList');
-  if (a === 'link') { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); ex('createLink', u); } else if (u) toast('Use an address that starts with https://'); return; }
-  if (a === 'img') { pickImage((url, path) => { restore(savedRange); ex('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); return; }
-  if (a === 'eq') return insertEquation();
-  if (a === 'src') { const h = currentHtml(), t = $('ttl').innerHTML; srcMode = !srcMode; overridesDraft(h, t); return; }
-  if (a === 'reset') {
-    if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') !== 'YES') return;
-    try {
-      const id = editing;
-      if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; }
-      else await db.doc('edits/' + id).delete();
-      delete overrides[id]; plain = null; toast('Original restored.'); stopEdit();
-    } catch (err) { toast('Could not restore: ' + (err.message || err)); }
-    return;
-  }
-  if (a === 'save') return save();
+  if (CMD[a]) return exec(...CMD[a]);
+  if (ACT[a]) return ACT[a]();
 });
 
 // keep the draft while switching between visual and HTML modes: render once with the draft as a temporary override
@@ -264,12 +284,13 @@ async function save() {
   if (!backend) { toast('Sign in as an editor to save changes.'); return; }
   const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
   if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  const info = anchorInfo();   // where you are on the page, so the page opens at the same spot after saving
   const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
     const val = {id, html, title, at: Date.now()};
     if (backend === 'github') { val.by = gh.login; await ghEdits(cur => { cur[id] = val; }, `Edit ${id} (by ${gh.login})`); fileEdits[id] = val; }
     else await db.doc('edits/' + id).set(val);
-    overrides[id] = val; plain = null; toast(backend === 'github' ? 'Saved to GitHub. Visitors see it after the site refreshes (about 1–2 minutes).' : 'Saved. Everyone now sees the new version.', 5000); stopEdit(); }
+    overrides[id] = val; plain = null; toast(backend === 'github' ? 'Saved to GitHub. Visitors see it after the site refreshes (about 1–2 minutes).' : 'Saved. Everyone now sees the new version.', 5000); stopEdit(info); }
   catch (err) { btn.disabled = false; btn.textContent = 'Save'; toast('Could not save: ' + (err.message || err), 5000); }
 }
 
@@ -347,6 +368,9 @@ const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
 const addedList = () => listOf('_added');
 const deletedIds = () => listOf('_deleted');
 const isDel = id => deletedIds().includes(id);
+// The list stored under key k in an edits object (created when missing)
+const listIn = (cur, k) => Array.isArray(cur[k]) ? cur[k] : (cur[k] = []);
+const deletedIn = cur => Array.isArray(cur._deleted) ? cur._deleted : [];
 const orderMap = () => (fileEdits._order && typeof fileEdits._order === 'object' && !Array.isArray(fileEdits._order)) ? fileEdits._order : {};
 const orderObj = cur => (cur._order && typeof cur._order === 'object' && !Array.isArray(cur._order)) ? cur._order : (cur._order = {});
 function byOrder(items, key, om) {
@@ -420,7 +444,7 @@ const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.
 
 // Put newId at position pos (1 = first) among the visible siblings; no pos = at the end
 function insertInto(cur, items, key, keep, newId, pos) {
-  const om = orderObj(cur), dl = Array.isArray(cur._deleted) ? cur._deleted : [];
+  const om = orderObj(cur), dl = deletedIn(cur);
   const all = byOrder(items, key, om);
   const subset = all.filter(x => !dl.includes(x.id) && keep(x));
   const ids = all.map(x => x.id);
@@ -430,7 +454,7 @@ function insertInto(cur, items, key, keep, newId, pos) {
 }
 // Swap an item with the previous (dir -1) or next (dir +1) visible sibling
 function moveIn(cur, x, id, dir) {
-  const om = orderObj(cur), dl = Array.isArray(cur._deleted) ? cur._deleted : [];
+  const om = orderObj(cur), dl = deletedIn(cur);
   const ordered = byOrder(x.items, x.key, om);
   const all = ordered.map(i => i.id);
   const vis = ordered.filter(i => !dl.includes(i.id) && x.keep(i)).map(i => i.id);
@@ -460,7 +484,7 @@ async function addSection() {
   let newId = '';
   try {
     await ghEdits(cur => {
-      const added = Array.isArray(cur._added) ? cur._added : (cur._added = []);
+      const added = listIn(cur, '_added');
       const n = (baseCounts[ci] || 0) + added.filter(a => a.chapter === ci).length + 1;
       newId = 'c' + ci + '-s' + n;
       const label = (num(c.id) || ci) + '.' + (r.pos || n) + ' ' + text;
@@ -483,7 +507,7 @@ async function addSubsection() {
   let newId = '';
   try {
     await ghEdits(cur => {
-      const subs = Array.isArray(cur._subs) ? cur._subs : (cur._subs = []);
+      const subs = listIn(cur, '_subs');
       const n = subs.filter(u => u.section === par.id).length + 1;
       const label = (num(par.id) || (ci + '.' + m[2])) + '.' + (r.pos || n) + ' ' + text;
       newId = par.id + '-u' + n;
@@ -507,7 +531,7 @@ async function addCourse() {
   let newId = '';
   try {
     await ghEdits(cur => {
-      const courses = Array.isArray(cur._courses) ? cur._courses : (cur._courses = []);
+      const courses = listIn(cur, '_courses');
       newId = 'c' + (baseChapterCount + courses.length);
       const label = (numbered.length + 1) + '. ' + text;
       courses.push({id: newId, title: label});
@@ -530,7 +554,7 @@ async function sortCourses() {
       let j = 0;
       om.courses = all.map(c => isNumberedCourse(c) ? sorted[j++].id : c.id);
     }, 'Sort courses A-Z (by ' + gh.login + ')');
-    overrides = {...fileEdits}; plain = null; route(); toast('Courses are now in A–Z order.');
+    syncOverrides(); route(); toast('Courses are now in A–Z order.');
   } catch (err) { toast('Could not sort: ' + (err.message || err), 6000); }
 }
 
@@ -542,12 +566,12 @@ async function moveItem(dir) {
   if (!moveIn(probe, x, id, dir)) { toast('It is already the ' + (dir < 0 ? 'first' : 'last') + ' one.'); return; }
   try {
     await ghEdits(cur => { moveIn(cur, x, id, dir); }, 'Move ' + id + (dir < 0 ? ' up' : ' down') + ' (by ' + gh.login + ')');
-    overrides = {...fileEdits}; plain = null; route(); toast('Moved. Numbers updated.');
+    const y = scrollY; syncOverrides(); route(); scrollTo(0, y); toast('Moved. Numbers updated.');
   } catch (err) { toast('Could not move: ' + (err.message || err), 6000); }
 }
 
 function afterAdd(newId, message) {
-  overrides = {...fileEdits}; applyAdded(); plain = null;
+  syncOverrides(); applyAdded();
   toast(message, 5000);
   location.hash = newId;
   setTimeout(() => { if (curId() === newId) startEdit(); }, 80);
@@ -560,10 +584,7 @@ async function deleteItem() {
   const kind = it.isSub ? 'subsection' : /^c\d+$/.test(id) ? 'course' : 'section';
   if (await ask('Delete this ' + kind + '? It is hidden from the website and can be restored later. Type YES to confirm.', '') !== 'YES') return;
   try {
-    await ghEdits(cur => {
-      const d = Array.isArray(cur._deleted) ? cur._deleted : (cur._deleted = []);
-      if (!d.includes(id)) d.push(id);
-    }, 'Delete ' + id + ' (by ' + gh.login + ')');
+    await ghEdits(cur => { const d = listIn(cur, '_deleted'); if (!d.includes(id)) d.push(id); }, 'Delete ' + id + ' (by ' + gh.login + ')');
     plain = null;
     toast('Deleted. Use “Restore deleted…” to bring it back.', 5000);
     const sub = id.match(/^(c\d+-s\d+)-u\d+$/);
@@ -573,8 +594,8 @@ async function deleteItem() {
 
 async function restoreItem(id) {
   try {
-    await ghEdits(cur => { cur._deleted = (Array.isArray(cur._deleted) ? cur._deleted : []).filter(x => x !== id); }, 'Restore ' + id + ' (by ' + gh.login + ')');
-    overrides = {...fileEdits}; plain = null; route(); toast('Restored.');
+    await ghEdits(cur => { cur._deleted = deletedIn(cur).filter(x => x !== id); }, 'Restore ' + id + ' (by ' + gh.login + ')');
+    const y = scrollY; syncOverrides(); route(); scrollTo(0, y); toast('Restored.');
   } catch (err) { toast('Could not restore: ' + (err.message || err), 6000); }
 }
 
@@ -645,27 +666,29 @@ function equationDialog(existing) {
       if (!src.value) note.textContent = 'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
     } else note.textContent = 'Click a symbol or template, or type LaTeX. The result is saved as a real, selectable equation.';
     const close = v => { d.remove(); res(v); };
+    const accept = () => { const html = preview(); if (html) close({html, display: mode()}); };
     d.addEventListener('click', e => {
       const a = e.target.dataset.a;
-      if (a === 'y') { const html = preview(); if (html) close({html, display: mode()}); }
+      if (a === 'y') accept();
       else if (a === 'rm') close({remove: true});
       else if (a === 'n' || e.target === d) close(null);
     });
     d.addEventListener('change', e => { if (e.target.name === 'eqm') preview(); });
     src.addEventListener('input', preview);
-    d.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { const html = preview(); if (html) close({html, display: mode()}); } });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) accept(); });
     src.focus(); preview();
   });
 }
 async function insertEquation() {
-  const r = savedRange;
+  const r = savedRange, y = scrollY;
   const out = await equationDialog(null);
   if (!out || !out.html) return;
   const html = out.display ? '<p>' + out.html + '</p>' : out.html + '&nbsp;';
   restore(r);
   const root = $('docBody'), sel = getSelection();
-  if (root && sel.rangeCount && root.contains(sel.anchorNode)) document.execCommand('insertHTML', false, html);
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
   else if (root) root.insertAdjacentHTML('beforeend', html);
+  scrollTo(0, y);   // closing the dialog and refocusing the page must not move the view
 }
 // Double-click an equation while editing to change or remove it
 app.addEventListener('dblclick', async e => {
@@ -673,11 +696,18 @@ app.addEventListener('dblclick', async e => {
   const m = editing && !srcMode && root && e.target.closest ? e.target.closest('math') : null;
   if (!m || !root.contains(m)) return;
   e.preventDefault();
+  const y = scrollY;
   const out = await equationDialog(m);
   if (!out) return;
-  if (out.remove) { const p = m.parentElement; m.remove(); if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove(); return; }
+  if (out.remove) { const p = m.parentElement; m.remove(); if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove(); scrollTo(0, y); return; }
   const tmp = document.createElement('div'); tmp.innerHTML = out.html;
-  if (tmp.firstElementChild) m.replaceWith(tmp.firstElementChild);
+  const fresh = tmp.firstElementChild;
+  if (fresh) {
+    m.replaceWith(fresh);
+    const r = document.createRange(); r.setStartAfter(fresh); r.collapse(true);   // caret goes after the equation, so saving returns to this line
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange();
+  }
+  scrollTo(0, y);
 });
 
 // ---------- yellow highlight pen ----------
@@ -841,7 +871,7 @@ async function ghLogin(password,keep,quiet){
     const result=await workerRequest('/api/login',{method:'POST',body:JSON.stringify({password})});
     if(!result.token)throw new Error('The editor service did not return a session.');
     gh={token:result.token,login:result.login||'Editor'};backend='github';canEdit=true;tok.set(result.token,keep);
-    const {data}=await ghReadEdits();fileEdits=data||{};overrides={...fileEdits};plain=null;applyAdded();
+    loadEdits((await ghReadEdits()).data);
     setLoginUi();if(!editing)route();
     if(!quiet)toast('Signed in. You can now edit and save website content.',4500);
     return true;
@@ -879,7 +909,7 @@ function loginDialog(){
   try { const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'}); if (e.ok) { const j = await e.json(); if (j && typeof j === 'object' && !Array.isArray(j)) { fileEdits = j; overrides = {...j}; } } } catch (e) {}
   applyAdded();
   route();
-  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{fileEdits=data||{};overrides={...fileEdits};applyAdded();canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
+  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{loadEdits(data);canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
