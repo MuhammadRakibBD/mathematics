@@ -92,8 +92,11 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.edhover [data-act=menu]{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;color:inherit!important;border-radius:50%;font-size:25px;font-weight:700;line-height:1}' +
   '.edhover [data-act=menu]:hover,.edhover [data-act=menu]:focus-visible{background:rgba(120,130,150,.10)!important;outline:2px solid rgba(120,130,150,.35);outline-offset:1px}' +
   '.edhover .emenu .btn .menu-label{display:none}' +
-  '.overall-progress{display:flex;align-items:center;justify-content:center;gap:18px;margin:24px auto 30px;padding:18px;max-width:500px;border:1px solid rgba(120,130,150,.3);border-radius:16px}' +
-  '.overall-ring{width:92px;height:92px;flex:none}' +
+  '.hero .hero-layout{width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:20px}' +
+  '.hero .hero-copy{min-width:0;flex:1}' +
+  '.overall-progress{display:flex;align-items:center;justify-content:center;flex:none;margin:0 0 0 auto;padding:0;border:0;border-radius:0;background:transparent}' +
+  '.overall-ring{width:76px;height:76px;flex:none}' +
+  '@media(max-width:560px){.hero .hero-layout{gap:10px}.overall-ring{width:58px;height:58px}.overall-pct{font-size:20px}}' +
   '.overall-ring svg{width:100%;height:100%;transform:rotate(-90deg)}' +
   '.overall-ring circle{fill:none;stroke-width:9}' +
   '.overall-ring .bg{stroke:rgba(120,130,150,.25)}' +
@@ -235,7 +238,7 @@ function overallProg() {
 }
 function overallRing() {
   const p = overallProg(), r = 39, circ = 2 * Math.PI * r, filled = p.pct / 100 * circ;
-  return `<section class="overall-progress" aria-label="Overall performance"><div class="overall-ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div><div><b>Overall performance</b><div class="qzmeta">${p.total ? `${p.passed} of ${p.total} tests passed · average best score across ${p.total} tests` : 'Take the tests at the end of course sections to see your performance here.'}</div><div class="qzmeta">Your results are saved on this device.</div></div></section>`;
+  return `<div class="overall-progress" aria-label="Overall performance: ${p.pct} percent" title="Overall performance: ${p.pct}%"><div class="overall-ring"><svg viewBox="0 0 100 100" role="img" aria-hidden="true"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div></div>`;
 }
 function dashCourse(c) {
   const fl = flat(c);
@@ -445,7 +448,7 @@ function home() {
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${overallRing()}<div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
+  app.innerHTML = `<section class="hero"><div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
 }
 
 function side(c, activeId, fl) {
