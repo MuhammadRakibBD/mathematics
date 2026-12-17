@@ -1,4 +1,4 @@
-/* Mathematics website: routing, rendering, editor and editor login. (optimized, keeps scroll position) */
+/* Mathematics website: routing, rendering, editor, editor login, tests and progress. */
 {
 const $ = id => document.getElementById(id);
 const app = $('app'), qEl = $('q');
@@ -15,13 +15,16 @@ const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_A
 const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
 // Opens a modal overlay (.dlg) with the given inner HTML
 const modal = inner => { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = inner; document.body.appendChild(d); return d; };
+// Confirmation prompt: the visitor must type YES (any letter case)
+const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === 'YES';
 
-// One injected stylesheet: highlight pen, its pop-up and the collapsible sidebar (index.html does not change)
+// One injected stylesheet: highlight pen, collapsible sidebar, editor menu, tests and progress (index.html does not change)
 { const st = document.createElement('style'); st.textContent =
   '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}' +
   '.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
   '.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}' +
   '.hlpop button.y{background:#ffeb3b;color:#222}' +
+  // sidebar toggle
   '.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}' +
   '.sbtog:hover{background:#eef3f9}' +
   '.side .sbtog{float:right;margin:0 0 6px 8px}' +
@@ -29,7 +32,44 @@ const modal = inner => { const d = document.createElement('div'); d.className = 
   '.wrap.nosb{grid-template-columns:minmax(0,1fr) !important;max-width:none !important}' +
   '.wrap.nosb .side{display:none !important}' +
   '.wrap.nosb .paper{max-width:none}' +
-  '.wrap.nosb .sbtog.fl{display:block}';
+  '.wrap.nosb .sbtog.fl{display:block}' +
+  // hidden editor menu
+  '.emw{position:relative;display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;overflow:visible !important}' +
+  '.emenu{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:4px;min-width:240px;max-width:min(92vw,320px);padding:8px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.22)}' +
+  '.emenu[hidden]{display:none}' +
+  '.emenu .btn{width:100%;text-align:left;justify-content:flex-start}' +
+  '.msep{height:1px;background:#e3e9f1;margin:4px 0}' +
+  // progress bars and badges
+  '.qpbar{height:8px;border-radius:99px;background:rgba(120,130,150,.28);overflow:hidden;margin:6px 0 2px}' +
+  '.qpbar i{display:block;height:100%;background:#1f9d55;border-radius:99px;transition:width .3s}' +
+  '.sbprog{margin:2px 0 10px;font-size:12px}' +
+  '.qpc{margin-left:6px;font-size:11px;opacity:.75;white-space:nowrap}' +
+  '.qpc.ok{color:#1f9d55;opacity:1;font-weight:700}' +
+  '.cc .qpbar{margin-top:8px}' +
+  // test card on a page
+  '.qzcard{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:26px 0 6px;padding:14px 16px;border:1px solid rgba(120,130,150,.35);border-radius:12px;background:rgba(31,157,85,.07)}' +
+  '.qzmeta{font-size:13px;opacity:.75;margin-top:2px}' +
+  '.qzside{display:flex;align-items:center;gap:10px;flex-wrap:wrap}' +
+  '.qzbest{font-weight:700;font-size:14px}' +
+  // test dialogs
+  '.qz .qi{margin:12px 0;padding:10px 12px;border:1px solid rgba(120,130,150,.35);border-radius:10px}' +
+  '.qz .qq{margin-bottom:6px}' +
+  '.qz .qmk{font-size:12px;opacity:.7;white-space:nowrap}' +
+  '.qz .opt,.qz .orow{display:flex;gap:8px;align-items:flex-start;margin:6px 0}' +
+  '.qz .opt{cursor:pointer}' +
+  '.qz .orow{align-items:center}' +
+  '.qz input[type=radio]{width:auto !important;min-height:0 !important;margin:4px 0 0 !important;flex:none}' +
+  '.qz .orow input[type=radio]{margin:0 !important}' +
+  '.qz .orow .ot{flex:1;margin:0}' +
+  '.qz input[type=text]{margin:4px 0}' +
+  '.qz .ok{color:#16a34a}.qz .bad{color:#dc2626}' +
+  '.qz .qsum{padding:10px 12px;border-radius:10px;background:rgba(31,157,85,.1);margin:8px 0}' +
+  '.qz .qpct{font-size:30px;font-weight:800;line-height:1.1}' +
+  '.qz .qex,.qz .qmodel,.qz .qyour{margin-top:6px;font-size:14px;white-space:pre-wrap}' +
+  '.qz .qrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}' +
+  '.qz .qh{font-weight:700;margin:16px 0 6px}' +
+  '.qz .qfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}' +
+  '.qz .qwarn{color:#b45309;font-size:14px;margin-top:8px}';
   document.head.appendChild(st); }
 
 // ---------- collapsible sidebar ----------
@@ -43,6 +83,21 @@ function toggleSidebar() {
   app.querySelectorAll('.sbtog').forEach(b => { b.setAttribute('aria-expanded', String(!hide)); b.title = hide ? 'Show sidebar' : 'Hide sidebar'; });
   try { localStorage.setItem(SB_KEY, hide ? '1' : '0'); } catch (e) {}
 }
+
+// ---------- hidden editor menu ----------
+// groups: [[ [action, label], ... ], ...]  (groups are separated by a thin line)
+const menuBox = (groups, note = '') => `<div class="emw"><button class="btn pri" data-act="menu" type="button" aria-haspopup="true" aria-expanded="false" title="Edit, add, move, delete, tests">⋯ Editor menu</button><div class="emenu" role="menu" hidden>${groups.filter(g => g.length).map(g => g.map(([a, l]) => `<button class="btn" role="menuitem" data-act="${a}" type="button">${l}</button>`).join('')).join('<div class="msep"></div>')}</div>${note}</div>`;
+function closeMenus() {
+  app.querySelectorAll('.emenu').forEach(m => { m.hidden = true; });
+  app.querySelectorAll('[data-act=menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+function toggleMenu(btn) {
+  const m = btn.parentElement.querySelector('.emenu'), open = m.hidden;
+  closeMenus();
+  if (open) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+}
+document.addEventListener('click', e => { if (!e.target.closest('.emw')) closeMenus(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
 // ---------- content with editor overrides ----------
 // DOMPurify is slow, so each override's sanitized html/title is computed once (the cache is keyed by the override object)
@@ -91,24 +146,245 @@ function restoreScroll(info) {
   };
   put(); requestAnimationFrame(put);   // again after the figures and equations have been laid out
 }
+// Draw the current page again without moving the view
+const refresh = () => { const y = scrollY; route(); scrollTo(0, y); };
+
+// ---------- tests (multiple-choice + written) and progress ----------
+// Tests are written by the editor and saved in edits.json under  _quiz: { pageId: { m: [MCQ], w: [written] } }
+//   MCQ      { q: question, o: [options], a: index of the correct option, e: explanation }   1 mark
+//   written  { q: question, a: model answer, k: [key terms, "alt1|alt2" allowed] }            2 marks
+// A visitor's results are kept on their own device (localStorage). Course completion = average of the
+// best scores of all sections and subsections that have a test (a test not yet taken counts as 0).
+const PASS = 70, PKEY = 'mathProgress';
+let PROG = null;
+const prog = () => {
+  if (!PROG) { try { const j = JSON.parse(localStorage.getItem(PKEY) || '{}'); PROG = j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { PROG = {}; } }
+  return PROG;
+};
+const saveProg = () => { try { localStorage.setItem(PKEY, JSON.stringify(PROG || {})); } catch (e) {} };
+function record(id, pct, isNew) {
+  const p = prog(), o = p[id] || {best: 0, last: 0, n: 0};
+  p[id] = {best: Math.max(o.best, pct), last: pct, n: o.n + (isNew ? 1 : 0), at: Date.now()};
+  saveProg();
+}
+function quizOf(id) {
+  const all = fileEdits._quiz, x = all && typeof all === 'object' && !Array.isArray(all) ? all[id] : null;
+  if (!x || typeof x !== 'object') return null;
+  const m = (Array.isArray(x.m) ? x.m : []).filter(q => q && typeof q.q === 'string' && Array.isArray(q.o) && q.o.length >= 2 && Number.isInteger(q.a) && q.a >= 0 && q.a < q.o.length);
+  const w = (Array.isArray(x.w) ? x.w : []).filter(q => q && typeof q.q === 'string');
+  return m.length || w.length ? {m, w} : null;
+}
+const hasQuiz = id => !!quizOf(id);
+const best = id => (prog()[id] && prog()[id].best) || 0;
+function courseProg(c, fl = flat(c)) {
+  const ids = fl.map(p => p.id).filter(hasQuiz);
+  if (!ids.length) return null;
+  let sum = 0, passed = 0;
+  ids.forEach(id => { const b = best(id); sum += b; if (b >= PASS) passed++; });
+  return {pct: Math.round(sum / ids.length), passed, total: ids.length};
+}
+const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
+const qpc = id => {
+  if (!hasQuiz(id)) return '';
+  const p = prog()[id];
+  return p ? `<span class="qpc${p.best >= PASS ? ' ok' : ''}">${p.best >= PASS ? '✓ ' : ''}${p.best}%</span>` : '<span class="qpc">test</span>';
+};
+function quizCard(id) {
+  const qz = quizOf(id); if (!qz) return '';
+  const b = prog()[id];
+  const what = [qz.m.length ? qz.m.length + ' multiple-choice' : '', qz.w.length ? qz.w.length + ' written' : ''].filter(Boolean).join(' + ');
+  return `<section class="qzcard" aria-label="Test"><div><b>Check your understanding</b><div class="qzmeta">${what} · pass mark ${PASS}%</div></div><div class="qzside">${b ? `<span class="qzbest">Best: ${b.best}%${b.best >= PASS ? ' ✓' : ''}</span>` : ''}<button class="btn pri" data-act="taketest" type="button">${b ? 'Retake test' : 'Take the test'}</button></div></section>`;
+}
+function courseProgBlock(c, fl) {
+  const cp = courseProg(c, fl); if (!cp) return '';
+  const started = fl.some(p => prog()[p.id]);
+  return `<div class="qzcard"><div style="flex:1;min-width:220px"><b>Your course completion: ${cp.pct}%</b>${pbar(cp.pct)}<div class="qzmeta">${cp.passed} of ${cp.total} tests passed (pass mark ${PASS}%). Take the test at the end of each section and subsection to raise your score. Results are saved on this device.</div></div>${started ? '<button class="btn" data-act="resetprog" type="button">Reset my results</button>' : ''}</div>`;
+}
+async function resetProgress() {
+  const m = curId().match(/^c(\d+)/), c = m && DATA.chapters[+m[1]]; if (!c) return;
+  if (!await confirmYes('Erase your saved test results for this course on this device? Type YES to confirm.')) return;
+  flat(c).forEach(p => { delete prog()[p.id]; });
+  saveProg(); refresh(); toast('Your results for this course were reset.');
+}
+
+// maths between $ signs in questions and answers is shown with the equation tool (needs temml.min.js)
+function rich(s) {
+  s = String(s ?? '');
+  if (!window.temml || !s.includes('$')) return esc(s);
+  const parts = s.split('$');
+  if (parts.length % 2 === 0) return esc(s);   // unmatched $: show as typed
+  return parts.map((p, i) => {
+    if (i % 2 === 0) return esc(p);
+    try { const h = sanitize(texToMath(p, false)); return h === null ? esc('$' + p + '$') : h; } catch (e) { return esc('$' + p + '$'); }
+  }).join('');
+}
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const fmt = n => String(Math.round(n * 100) / 100);
+const normTxt = s => ' ' + String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+// For every key term (alternatives separated by |): is it found as a whole word or phrase in the answer?
+const keyHits = (text, keys) => { const t = normTxt(text); return keys.map(g => String(g).split('|').map(a => a.trim()).filter(Boolean).some(a => { const n = normTxt(a); return n.trim() && t.includes(n); })); };
+const TA = 'width:100%;font:inherit;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;margin:4px 0';
+
+// Take a test
+function takeTest(id) {
+  const qz = quizOf(id); if (!qz) return;
+  const title = labelOf(id), max = qz.m.length + 2 * qz.w.length;
+  const orders = qz.m.map(q => shuffle(q.o.map((_, i) => i)));
+  const keys = qz.w.map(q => (Array.isArray(q.k) ? q.k : []).filter(k => String(k).trim()));
+  const pts = {m: [], w: []}, picked = [], answers = [], hits = [];
+  let submitted = false, warned = false, dirty = false;
+  const total = () => pts.m.reduce((a, b) => a + b, 0) + pts.w.reduce((a, b) => a + b, 0);
+  const pctNow = () => Math.round(100 * total() / max);
+  const formHtml =
+    qz.m.map((q, i) => `<div class="qi"><div class="qq"><b>${i + 1}.</b> ${rich(q.q)} <span class="qmk">(1 mark)</span></div>${orders[i].map(oi => `<label class="opt"><input type="radio" name="m${i}" value="${oi}"><span>${rich(q.o[oi])}</span></label>`).join('')}</div>`).join('') +
+    qz.w.map((q, j) => `<div class="qi"><div class="qq"><b>${qz.m.length + j + 1}.</b> ${rich(q.q)} <span class="qmk">(2 marks)</span></div><textarea data-w="${j}" rows="4" placeholder="Write your answer…" style="${TA}"></textarea></div>`).join('') +
+    '<div class="qwarn" role="alert"></div>';
+  const d = modal(`<div role="dialog" aria-modal="true" class="qz" style="max-width:760px;width:100%;max-height:92vh;overflow:auto"><h4></h4><div class="qbody">${formHtml}</div><div class="qfoot"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="sub" type="button">Submit answers</button></div></div>`);
+  const box = d.querySelector('.qz');
+  d.querySelector('h4').textContent = 'Test: ' + title;
+  const summaryInner = () => { const p = pctNow(); return `<div class="qpct">${p}%</div><div>${fmt(total())} / ${max} marks · ${p >= PASS ? 'Passed ✓' : 'Below the pass mark (' + PASS + '%): review the section and try again'}</div>${pbar(p)}`; };
+  const resultsHtml = () => {
+    const mh = qz.m.map((q, i) => `<div class="qi"><div class="qq"><b>${i + 1}.</b> ${rich(q.q)} <b class="${pts.m[i] ? 'ok' : 'bad'}">${pts.m[i] ? '✓ Correct' : '✗ Incorrect'}</b></div><div>Your answer: ${picked[i] >= 0 ? rich(q.o[picked[i]]) : '<i>no answer</i>'}</div>${pts.m[i] ? '' : `<div class="ok">Correct answer: ${rich(q.o[q.a])}</div>`}${q.e ? `<div class="qex">${rich(q.e)}</div>` : ''}</div>`).join('');
+    const wh = qz.w.map((q, j) => `<div class="qi" data-w="${j}"><div class="qq"><b>${qz.m.length + j + 1}.</b> ${rich(q.q)} <span class="qmk got">(${fmt(pts.w[j])} / 2 marks)</span></div><div class="qyour"><b>Your answer:</b> ${answers[j].trim() ? esc(answers[j]) : '<i>blank</i>'}</div>${keys[j].length ? `<div style="margin-top:6px;font-size:14px">Key terms: ${keys[j].map((g, ki) => `<span class="${hits[j][ki] ? 'ok' : 'bad'}">${hits[j][ki] ? '✓' : '✗'} ${esc(String(g).split('|')[0].trim())}</span>`).join(' · ')}</div>` : '<div style="margin-top:6px;font-size:14px">Compare with the model answer and mark yourself: <button class="btn" data-sm="2" type="button">Correct</button> <button class="btn" data-sm="1" type="button">Partly</button> <button class="btn pri" data-sm="0" type="button">Not yet</button></div>'}${q.a ? `<div class="qmodel"><b>Model answer:</b> ${rich(q.a)}</div>` : ''}</div>`).join('');
+    return `<div class="qsum">${summaryInner()}</div>${mh}${wh}${qz.w.length ? '<div style="font-size:12px;opacity:.7">Written answers are marked by matching key terms, so use the model answer to judge your own understanding.</div>' : ''}`;
+  };
+  const close = () => { d.remove(); if (dirty) refresh(); };
+  const submit = () => {
+    const open = qz.m.filter((_, i) => !d.querySelector(`input[name=m${i}]:checked`)).length + qz.w.filter((_, j) => !d.querySelector(`textarea[data-w="${j}"]`).value.trim()).length;
+    if (open && !warned) { warned = true; d.querySelector('.qwarn').textContent = `You left ${open} question${open > 1 ? 's' : ''} unanswered. Press “Submit answers” again to finish anyway.`; return; }
+    qz.m.forEach((q, i) => { const r = d.querySelector(`input[name=m${i}]:checked`); picked[i] = r ? +r.value : -1; pts.m[i] = picked[i] === q.a ? 1 : 0; });
+    qz.w.forEach((q, j) => {
+      answers[j] = d.querySelector(`textarea[data-w="${j}"]`).value;
+      hits[j] = keyHits(answers[j], keys[j]);
+      pts.w[j] = keys[j].length ? 2 * hits[j].filter(Boolean).length / keys[j].length : 0;
+    });
+    submitted = true; dirty = true;
+    record(id, pctNow(), true);
+    d.querySelector('h4').textContent = 'Results: ' + title;
+    d.querySelector('.qbody').innerHTML = resultsHtml();
+    d.querySelector('.qfoot').innerHTML = '<button class="btn" data-a="re" type="button">Retake test</button><button class="btn pri" data-a="x" type="button">Close</button>';
+    box.scrollTop = 0;
+  };
+  d.addEventListener('click', e => {
+    const sm = e.target.closest('[data-sm]');
+    if (sm) {   // self-marked written question
+      const item = sm.closest('[data-w]'), j = +item.dataset.w;
+      pts.w[j] = +sm.dataset.sm;
+      item.querySelector('.got').textContent = `(${fmt(pts.w[j])} / 2 marks)`;
+      item.querySelectorAll('[data-sm]').forEach(b => b.classList.toggle('pri', b === sm));
+      d.querySelector('.qsum').innerHTML = summaryInner();
+      record(id, pctNow(), false); dirty = true;
+      return;
+    }
+    const a = e.target.dataset.a;
+    if (a === 'sub') submit();
+    else if (a === 'n' || a === 'x') close();
+    else if (a === 're') { close(); takeTest(id); }
+    else if (e.target === d && submitted) close();
+  });
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+}
+
+// Write or change the test of a page (editors)
+function editTest(id) {
+  if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
+  const cur = quizOf(id) || {m: [], w: []};
+  const d = modal(`<div role="dialog" aria-modal="true" class="qz" style="max-width:780px;width:100%;max-height:92vh;overflow:auto"><h4></h4>
+    <div style="font-size:13px;opacity:.8;margin:0 0 8px">Multiple-choice questions are worth 1 mark and written (comprehensive) questions 2 marks. Choose the correct option with the round button. Written answers are marked by key terms: list the important words or phrases, separated by commas, and use | for alternatives (for example <b>derivative|differentiation, limit</b>). Leave the key terms empty and the student marks their own answer against your model answer. Write maths between $ signs, for example $x^2$.</div>
+    <div class="qh">Multiple-choice questions</div><div class="em"></div><button class="btn" data-a="am" type="button">＋ Add multiple-choice question</button>
+    <div class="qh">Comprehensive (written) questions</div><div class="ew"></div><button class="btn" data-a="aw" type="button">＋ Add written question</button>
+    <div class="qfoot">${quizOf(id) ? '<button class="btn" data-a="del" type="button">Delete test</button>' : ''}<span style="flex:1"></span><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Save test</button></div></div>`);
+  d.querySelector('h4').textContent = 'Test for: ' + labelOf(id);
+  const em = d.querySelector('.em'), ew = d.querySelector('.ew');
+  let uid = 0;
+  const renumber = () => [...d.querySelectorAll('.qi')].forEach((el, i) => { el.querySelector('.qn').textContent = 'Question ' + (i + 1); });
+  const mcqCard = q => {
+    const n = ++uid, el = document.createElement('div'); el.className = 'qi emq';
+    el.innerHTML = `<div class="qrow"><b class="qn"></b><button class="btn" data-a="rm" type="button">Remove question</button></div><textarea class="mq" rows="2" placeholder="Question" style="${TA}"></textarea><div class="mo"></div><button class="btn" data-a="ao" type="button">＋ Option</button><input type="text" class="me" placeholder="Explanation shown after the test (optional)">`;
+    el.querySelector('.mq').value = q.q || ''; el.querySelector('.me').value = q.e || '';
+    const opts = el.querySelector('.mo');
+    el._addOpt = (text, checked) => {
+      const r = document.createElement('div'); r.className = 'orow';
+      r.innerHTML = `<input type="radio" name="c${n}" title="Correct answer"><input type="text" class="ot" placeholder="Option"><button class="btn" data-a="ro" type="button" title="Remove this option">×</button>`;
+      r.querySelector('.ot').value = text || ''; r.querySelector('input[type=radio]').checked = !!checked; opts.appendChild(r);
+    };
+    (q.o && q.o.length ? q.o : ['', '', '', '']).forEach((t, i) => el._addOpt(t, i === q.a));
+    return el;
+  };
+  const wCard = q => {
+    const el = document.createElement('div'); el.className = 'qi eww';
+    el.innerHTML = `<div class="qrow"><b class="qn"></b><button class="btn" data-a="rm" type="button">Remove question</button></div><textarea class="wq" rows="2" placeholder="Question" style="${TA}"></textarea><textarea class="wm" rows="3" placeholder="Model answer (shown after the test)" style="${TA}"></textarea><input type="text" class="wk" placeholder="Key terms for marking, separated by commas (use | for alternatives)">`;
+    el.querySelector('.wq').value = q.q || ''; el.querySelector('.wm').value = q.a || ''; el.querySelector('.wk').value = (q.k || []).join(', ');
+    return el;
+  };
+  cur.m.forEach(q => em.appendChild(mcqCard(q))); cur.w.forEach(q => ew.appendChild(wCard(q))); renumber();
+  const collect = () => {
+    const m = [], w = [];
+    for (const [i, el] of [...d.querySelectorAll('.emq')].entries()) {
+      const q = clean(el.querySelector('.mq').value).slice(0, 1000);
+      const rows = [...el.querySelectorAll('.orow')].map(r => ({t: clean(r.querySelector('.ot').value).slice(0, 300), c: r.querySelector('input[type=radio]').checked})).filter(r => r.t);
+      if (!q && !rows.length) continue;   // an empty card is ignored
+      if (!q) return {err: `Multiple-choice question ${i + 1} has no question text.`};
+      if (rows.length < 2) return {err: `Multiple-choice question ${i + 1} needs at least two options.`};
+      const a = rows.findIndex(r => r.c);
+      if (a < 0) return {err: `Multiple-choice question ${i + 1}: choose the correct option with the round button.`};
+      m.push({q, o: rows.map(r => r.t), a, e: clean(el.querySelector('.me').value).slice(0, 1000)});
+    }
+    for (const [i, el] of [...d.querySelectorAll('.eww')].entries()) {
+      const q = clean(el.querySelector('.wq').value).slice(0, 1000), a = el.querySelector('.wm').value.trim().slice(0, 3000);
+      const k = el.querySelector('.wk').value.split(',').map(x => clean(x).slice(0, 80)).filter(Boolean).slice(0, 20);
+      if (!q && !a && !k.length) continue;
+      if (!q) return {err: `Written question ${i + 1} has no question text.`};
+      w.push({q, a, k});
+    }
+    return {m, w};
+  };
+  const close = () => d.remove();
+  const store = async (message, mutate, done) => {
+    const btns = d.querySelectorAll('.qfoot .btn'); btns.forEach(b => { b.disabled = true; });
+    try { await ghEdits(mutate, message + ' (by ' + gh.login + ')'); close(); refresh(); toast(done, 5000); }
+    catch (err) { btns.forEach(b => { b.disabled = false; }); toast('Could not save the test: ' + (err.message || err), 6000); }
+  };
+  const quizMap = c => (c._quiz && typeof c._quiz === 'object' && !Array.isArray(c._quiz)) ? c._quiz : (c._quiz = {});
+  d.addEventListener('click', async e => {
+    const a = e.target.dataset.a, card = e.target.closest('.qi');
+    if (a === 'am') { em.appendChild(mcqCard({})); renumber(); }
+    else if (a === 'aw') { ew.appendChild(wCard({})); renumber(); }
+    else if (a === 'rm') { card.remove(); renumber(); }
+    else if (a === 'ao') { if (card.querySelectorAll('.orow').length < 6) card._addOpt('', false); else toast('Six options is the maximum.'); }
+    else if (a === 'ro') { if (card.querySelectorAll('.orow').length > 2) e.target.closest('.orow').remove(); else toast('A question needs at least two options.'); }
+    else if (a === 'n' || e.target === d) close();
+    else if (a === 'del') {
+      if (!await confirmYes('Delete the test of this page? Type YES to confirm.')) return;
+      store('Delete test ' + id, c => { delete quizMap(c)[id]; }, 'Test deleted. Visitors see the change after the site refreshes (about 1–2 minutes).');
+    } else if (a === 'y') {
+      const r = collect();
+      if (r.err) { toast(r.err, 6000); return; }
+      store('Edit test ' + id, c => { const all = quizMap(c); if (r.m.length || r.w.length) all[id] = {m: r.m, w: r.w}; else delete all[id]; }, 'Test saved. Visitors see it after the site refreshes (about 1–2 minutes).');
+    }
+  });
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+}
 
 // ---------- views ----------
 function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
-  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px);display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="addcourse" type="button">＋ Add course</button><button class="btn" data-act="sortcourses" type="button">Sort courses A–Z</button>${deletedIds().some(x => /^c\d+$/.test(x)) ? '<button class="btn" data-act="restore" type="button">Restore deleted courses…</button>' : ''}</div>` : '';
+  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px)">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div>` : '';
   app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}
-  <div class="grid">${shown.map(c => { const secs = visSections(c), n = secs.length, im = firstImg(c, secs), t = clean(chShort(c));
-    return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p></div></a>`; }).join('')}</div>`;
+  <div class="grid">${shown.map(c => { const secs = visSections(c), n = secs.length, im = firstImg(c, secs), t = clean(chShort(c)), cp = courseProg(c);
+    return `<a class="cc" href="#${c.id}"><div class="th${im ? '' : ' none'}" ${im ? `style="background-image:url('${esc(im)}')"` : ''}>${im ? '' : '∑'}</div><div class="tx"><h2>${t}</h2><p>${n ? n + ' sections' : (c.sections.length ? 'No sections yet' : (DATA.chapters.indexOf(c) >= baseChapterCount ? 'New course' : 'About the author'))}</p>${cp ? pbar(cp.pct) + '<small>' + cp.pct + '% complete</small>' : ''}</div></a>`; }).join('')}</div>`;
 }
 
 function side(c, activeId, fl) {
   const on = id => activeId === id ? 'on' : '';
   const lv = id => window.LiveFigures?.has(id) ? '<span class="lv" title="Has an interactive figure"> </span>' : '';
-  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${lv(s.id)}</a>`).join('');
+  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${lv(s.id)}${qpc(s.id)}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
-  return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${links}<details><summary>Other courses</summary>${others}</details></aside>`;
+  const cp = courseProg(c, fl);
+  const cpHtml = cp ? `<div class="sbprog">${pbar(cp.pct)}<small>${cp.pct}% complete · ${cp.passed}/${cp.total} tests passed</small></div>` : '';
+  return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${cpHtml}${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
 function page(c, s) {
@@ -123,24 +399,28 @@ function page(c, s) {
   const par = s && s.isSub ? c.sections.find(x => x.id === s.parentId) : null;
   const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span>${par ? `<a href="#${par.id}">${clean(secShort(par))}</a><span>›</span>` : ''}<span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
   const ci = DATA.chapters.indexOf(c);
-  const eb = (act, label) => `<button class="btn" data-act="${act}" type="button">${label}</button>`;
-  let extra = '';
-  if ((ci >= baseChapterCount || baseCounts[ci] > 0) && !(s && s.isSub)) extra += eb('addsec', '＋ Add section');
-  if (s && !s.isSub) extra += eb('addsub', '＋ Add subsection');
-  if (s || isNumberedCourse(c)) extra += eb('moveup', '↑ Move up') + eb('movedown', '↓ Move down');
-  if (s) extra += eb('delitem', s.isSub ? 'Delete this subsection' : 'Delete this section');
-  if (!s && ci >= baseChapterCount) extra += eb('delitem', 'Delete this course');
-  if (!s && deletedIds().some(x => x.startsWith('c' + ci + '-s'))) extra += eb('restore', 'Restore deleted…');
-  const edBtn = canEdit && !isEd ? `<div class="bar"><button class="btn pri" data-act="edit">✎ Edit this page</button>${extra}${ov(id) ? '<span class="note">This page has been edited.</span>' : ''}</div>` : '';
+  // everything an editor can do with this page sits in one hidden menu
+  const gEdit = [['edit', '✎ Edit this page']];
+  if (s) gEdit.push(['quizedit', hasQuiz(id) ? '✎ Edit test (MCQ & written)' : '＋ Add test (MCQ & written)']);
+  const gStruct = [];
+  if ((ci >= baseChapterCount || baseCounts[ci] > 0) && !(s && s.isSub)) gStruct.push(['addsec', '＋ Add section']);
+  if (s && !s.isSub) gStruct.push(['addsub', '＋ Add subsection']);
+  if (s || isNumberedCourse(c)) gStruct.push(['moveup', '↑ Move up'], ['movedown', '↓ Move down']);
+  const gDel = [];
+  if (s) gDel.push(['delitem', s.isSub ? 'Delete this subsection' : 'Delete this section']);
+  if (!s && ci >= baseChapterCount) gDel.push(['delitem', 'Delete this course']);
+  if (!s && deletedIds().some(x => x.startsWith('c' + ci + '-s'))) gDel.push(['restore', 'Restore deleted…']);
+  const edBtn = canEdit && !isEd ? `<div class="bar">${menuBox([gEdit, gStruct, gDel], ov(id) ? '<span class="note">This page has been edited.</span>' : '')}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>` : '';
+  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${t.replace(/^[\d.]+\s*/, '')}</span>${qpc(x.id)}</a></li>`; }).join('')}</ol>` : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
+  const extras = isEd ? '' : (s ? quizCard(id) : courseProgBlock(c, fl));
   const hide = sbHidden();
   app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
-    <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}</article>
+    <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${extras}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
@@ -187,11 +467,18 @@ function route() {
 }
 window.addEventListener('hashchange', () => { if (editing) toast('Your unsaved edits were discarded.'); editing = null; srcMode = false; route(); scrollTo(0, 0); });
 
-let qT; qEl.addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); } }, 250); });
+let qT; qEl.addEventListener('input', e => {
+  clearTimeout(qT);
+  qT = setTimeout(() => {
+    if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); }
+    else if (location.hash === '#search') location.hash = 'home';   // search box cleared: leave the old results
+  }, 250);
+});
 
 
 // ---------- Google search suggestions ----------
-{
+// Skipped when the search box is not in index.html, so a missing element can never stop the whole site from loading
+if ($('googleSearchBox') && $('googleQ') && $('googleResults')) {
   const box = $('googleSearchBox'), input = $('googleQ'), panel = $('googleResults');
   let timer = null, controller = null;
   const searchUrl = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
@@ -249,7 +536,7 @@ async function linkAction() { const r = savedRange; const u = await ask('Link ad
 function imgAction() { pickImage((url, path) => { restore(savedRange); exec('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); }
 function srcToggle() { const h = currentHtml(), t = $('ttl').innerHTML, y = scrollY; srcMode = !srcMode; overridesDraft(h, t); scrollTo(0, y); }
 async function resetPage() {
-  if (await ask('Restore the original text and pictures from the document for this page? Type YES to confirm.', '') !== 'YES') return;
+  if (!await confirmYes('Restore the original text and pictures from the document for this page? Type YES to confirm.')) return;
   try {
     const id = editing, info = anchorInfo();
     if (backend === 'github') { await ghEdits(cur => { delete cur[id]; }, `Restore original ${id} (by ${gh.login})`); delete fileEdits[id]; }
@@ -261,7 +548,8 @@ const ACT = {
   sbtoggle: toggleSidebar, edit: startEdit, addsec: addSection, addsub: addSubsection, addcourse: addCourse, sortcourses: sortCourses,
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
   restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
-  cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save
+  cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
+  taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
 
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
@@ -271,6 +559,8 @@ app.addEventListener('click', e => {
   if (img && !srcMode) { e.preventDefault(); imgPop(img); return; }
   if (!btn) return;
   const a = btn.dataset.act;
+  if (a === 'menu') return toggleMenu(btn);
+  if (btn.closest('.emenu')) closeMenus();
   if (CMD[a]) return exec(...CMD[a]);
   if (ACT[a]) return ACT[a]();
 });
@@ -283,7 +573,7 @@ function restore(r) { const d = $('docBody'); if (!d) return; d.focus(); if (r) 
 async function save() {
   if (!backend) { toast('Sign in as an editor to save changes.'); return; }
   const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
-  if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  if (html === null || title === null) { toast('The editor is still loading, try again in a moment.'); return; }
   const info = anchorInfo();   // where you are on the page, so the page opens at the same spot after saving
   const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
@@ -363,6 +653,7 @@ function askAdd(heading, rows, placeholder) {
 //   _courses  new courses     _added  new sections     _subs  new subsections
 //   _deleted  ids of hidden pages (can be restored)
 //   _order    display order: {courses:[ids], "c1":[section ids], "c1-s2":[subsection ids]}
+//   _quiz     tests: {pageId: {m: [...], w: [...]}}
 // Page ids never change, so links, interactive figures and old edits keep working.
 const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
 const addedList = () => listOf('_added');
@@ -545,7 +836,7 @@ async function addCourse() {
 // Sort all courses A–Z (unnumbered pages such as "About" keep their place)
 async function sortCourses() {
   if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
-  if (await ask('Put all courses in A–Z order? Course and section numbers will change to match. Type YES to confirm.', '') !== 'YES') return;
+  if (!await confirmYes('Put all courses in A–Z order? Course and section numbers will change to match. Type YES to confirm.')) return;
   try {
     await ghEdits(cur => {
       const om = orderObj(cur);
@@ -566,7 +857,7 @@ async function moveItem(dir) {
   if (!moveIn(probe, x, id, dir)) { toast('It is already the ' + (dir < 0 ? 'first' : 'last') + ' one.'); return; }
   try {
     await ghEdits(cur => { moveIn(cur, x, id, dir); }, 'Move ' + id + (dir < 0 ? ' up' : ' down') + ' (by ' + gh.login + ')');
-    const y = scrollY; syncOverrides(); route(); scrollTo(0, y); toast('Moved. Numbers updated.');
+    syncOverrides(); refresh(); toast('Moved. Numbers updated.');
   } catch (err) { toast('Could not move: ' + (err.message || err), 6000); }
 }
 
@@ -582,7 +873,7 @@ async function deleteItem() {
   const id = curId(), it = backend === 'github' && findItem(id);
   if (!it) return;
   const kind = it.isSub ? 'subsection' : /^c\d+$/.test(id) ? 'course' : 'section';
-  if (await ask('Delete this ' + kind + '? It is hidden from the website and can be restored later. Type YES to confirm.', '') !== 'YES') return;
+  if (!await confirmYes('Delete this ' + kind + '? It is hidden from the website and can be restored later. Type YES to confirm.')) return;
   try {
     await ghEdits(cur => { const d = listIn(cur, '_deleted'); if (!d.includes(id)) d.push(id); }, 'Delete ' + id + ' (by ' + gh.login + ')');
     plain = null;
@@ -595,7 +886,7 @@ async function deleteItem() {
 async function restoreItem(id) {
   try {
     await ghEdits(cur => { cur._deleted = deletedIn(cur).filter(x => x !== id); }, 'Restore ' + id + ' (by ' + gh.login + ')');
-    const y = scrollY; syncOverrides(); route(); scrollTo(0, y); toast('Restored.');
+    syncOverrides(); refresh(); toast('Restored.');
   } catch (err) { toast('Could not restore: ' + (err.message || err), 6000); }
 }
 
