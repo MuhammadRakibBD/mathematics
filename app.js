@@ -69,7 +69,25 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.qz .qrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}' +
   '.qz .qh{font-weight:700;margin:16px 0 6px}' +
   '.qz .qfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}' +
-  '.qz .qwarn{color:#b45309;font-size:14px;margin-top:8px}';
+  '.qz .qwarn{color:#b45309;font-size:14px;margin-top:8px}' +
+  // progress ring shown on the left of every section and subsection
+  '.qring{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:7px;flex:none}' +
+  '.qring svg{display:block;width:100%;height:100%}' +
+  '.qring circle{fill:none;stroke-width:3}' +
+  '.qring .bg{stroke:rgba(120,130,150,.35)}' +
+  '.qring.none .bg{stroke-dasharray:2 3;stroke-width:2;opacity:.6}' +
+  '.qring .fg{stroke:#1f9d55;stroke-linecap:round}' +
+  '.qring.low .fg{stroke:#e0a100}' +
+  '.qring.ok .bg{stroke:rgba(31,157,85,.25)}' +
+  '.qring path{fill:none;stroke:#1f9d55;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}' +
+  // editor menu: hidden until the mouse is over the page, then shown on the right
+  '.paper{position:relative}' +
+  '.edhover{position:absolute;top:8px;right:10px;z-index:30;opacity:0;transition:opacity .15s}' +
+  '.paper:hover .edhover,.edhover:focus-within,.edhover.open{opacity:1}' +
+  '@media (hover:none){.edhover{opacity:1}}' +
+  '.edhover .emw{justify-content:flex-end}' +
+  '.edhover .emenu{left:auto;right:0}' +
+  '.edhover [data-act=menu]{min-height:32px;padding:0 10px;font-size:13px}';
   document.head.appendChild(st); }
 
 // ---------- collapsible sidebar ----------
@@ -90,11 +108,12 @@ const menuBox = (groups, note = '') => `<div class="emw"><button class="btn pri"
 function closeMenus() {
   app.querySelectorAll('.emenu').forEach(m => { m.hidden = true; });
   app.querySelectorAll('[data-act=menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  app.querySelectorAll('.edhover').forEach(x => x.classList.remove('open'));
 }
 function toggleMenu(btn) {
   const m = btn.parentElement.querySelector('.emenu'), open = m.hidden;
   closeMenus();
-  if (open) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+  if (open) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.closest('.edhover')?.classList.add('open'); }
 }
 document.addEventListener('click', e => { if (!e.target.closest('.emw')) closeMenus(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
@@ -184,10 +203,13 @@ function courseProg(c, fl = flat(c)) {
   return {pct: Math.round(sum / ids.length), passed, total: ids.length};
 }
 const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
+const RC = 2 * Math.PI * 8;
+// Progress ring: filled to the best score of the section's test, green tick once passed, dashed when the page has no test yet
 const qpc = id => {
-  if (!hasQuiz(id)) return '';
-  const p = prog()[id];
-  return p ? `<span class="qpc${p.best >= PASS ? ' ok' : ''}">${p.best >= PASS ? '✓ ' : ''}${p.best}%</span>` : '<span class="qpc">test</span>';
+  if (!hasQuiz(id)) return '<span class="qring none" aria-hidden="true"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/></svg></span>';
+  const has = !!prog()[id], b = best(id), ok = b >= PASS;
+  const tip = has ? 'Best score: ' + b + '%' + (ok ? ' (passed)' : '') : 'Test not taken yet';
+  return `<span class="qring${ok ? ' ok' : ''}${has && !ok ? ' low' : ''}" role="img" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/>${b ? `<circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="${(b / 100 * RC).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 11 11)"/>` : ''}${ok ? '<path d="M7.5 11.2l2.4 2.4 4.6-5"/>' : ''}</svg></span>`;
 };
 function quizCard(id) {
   const qz = quizOf(id); if (!qz) return '';
@@ -380,7 +402,7 @@ function home() {
 function side(c, activeId, fl) {
   const on = id => activeId === id ? 'on' : '';
   const lv = id => window.LiveFigures?.has(id) ? '<span class="lv" title="Has an interactive figure"> </span>' : '';
-  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${clean(secShort(s))}${lv(s.id)}${qpc(s.id)}</a>`).join('');
+  const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${qpc(s.id)}${clean(secShort(s))}${lv(s.id)}</a>`).join('');
   const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   const cp = courseProg(c, fl);
   const cpHtml = cp ? `<div class="sbprog">${pbar(cp.pct)}<small>${cp.pct}% complete · ${cp.passed}/${cp.total} tests passed</small></div>` : '';
@@ -410,16 +432,16 @@ function page(c, s) {
   if (s) gDel.push(['delitem', s.isSub ? 'Delete this subsection' : 'Delete this section']);
   if (!s && ci >= baseChapterCount) gDel.push(['delitem', 'Delete this course']);
   if (!s && deletedIds().some(x => x.startsWith('c' + ci + '-s'))) gDel.push(['restore', 'Restore deleted…']);
-  const edBtn = canEdit && !isEd ? `<div class="bar">${menuBox([gEdit, gStruct, gDel], ov(id) ? '<span class="note">This page has been edited.</span>' : '')}</div>` : '';
+  const edBtn = canEdit && !isEd ? `<div class="edhover">${menuBox([gEdit, gStruct, gDel], ov(id) ? '<span class="note">This page has been edited.</span>' : '')}</div>` : '';
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${t.replace(/^[\d.]+\s*/, '')}</span>${qpc(x.id)}</a></li>`; }).join('')}</ol>` : '';
+  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${qpc(x.id)}${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>` : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
   const extras = isEd ? '' : (s ? quizCard(id) : courseProgBlock(c, fl));
   const hide = sbHidden();
-  app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${edBtn}${tools}<article class="paper${isEd ? ' editing' : ''}">
+  app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${tools}<article class="paper${isEd ? ' editing' : ''}">${edBtn}
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${extras}${list}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
   sizeImgs(); wrapTables();
