@@ -98,10 +98,10 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.overall-ring{width:76px;height:76px;flex:none}' +
   '@media(max-width:560px){.hero .hero-layout{gap:10px}.overall-ring{width:58px;height:58px}.overall-pct{font-size:20px}}' +
   '.overall-ring svg{width:100%;height:100%;transform:rotate(-90deg)}' +
-  '.overall-ring circle{fill:none;stroke-width:9}' +
-  '.overall-ring .bg{stroke:#ffffff}' +
-  '.overall-ring .fg{stroke:#1f9d55;stroke-linecap:round;transition:stroke-dasharray .3s}' +
-  '.overall-pct{font-size:23px;font-weight:800;text-anchor:middle;dominant-baseline:middle;fill:#ffffff;transform:rotate(90deg);transform-origin:50% 50%}' +
+'.overall-ring circle{fill:none;stroke-width:9}' +
+'.overall-ring .bg{stroke:#ffffff}' +
+'.overall-ring .fg{stroke:#1f9d55;stroke-linecap:round;transition:stroke-dasharray .3s}' +
+'.overall-pct{font-size:23px;font-weight:800;text-anchor:middle;dominant-baseline:middle;fill:#ffffff;transform:rotate(90deg);transform-origin:50% 50%}' +
   '.dash-head{max-width:1240px;margin:0 auto 16px;padding:0 max(5vw,16px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}' +
   '.dash-head h2{margin:0;font-size:clamp(20px,3vw,28px)}' +
   '.resume-btn{display:inline-flex;align-items:center;gap:9px;padding:11px 17px;border-radius:12px;background:#1f9d55;color:white!important;font-weight:700;text-decoration:none;box-shadow:0 5px 16px rgba(31,157,85,.2);transition:transform .15s,box-shadow .15s}' +
