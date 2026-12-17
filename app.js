@@ -89,6 +89,8 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.edhover .emenu{left:auto;right:0;top:36px;min-width:0;width:44px;padding:5px}' +
   '.edhover .emenu .btn{width:34px;height:34px;min-height:34px;padding:0;justify-content:center;text-align:center;font-size:18px}' +
   '.edhover [data-act=menu]{width:36px;height:36px;min-height:36px;padding:0;font-size:20px}' +
+  '.edhover [data-act=menu]{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;color:inherit!important;border-radius:50%;font-size:25px;font-weight:700;line-height:1}' +
+  '.edhover [data-act=menu]:hover,.edhover [data-act=menu]:focus-visible{background:rgba(120,130,150,.10)!important;outline:2px solid rgba(120,130,150,.35);outline-offset:1px}' +
   '.edhover .emenu .btn .menu-label{display:none}' +
   '.overall-progress{display:flex;align-items:center;justify-content:center;gap:18px;margin:24px auto 30px;padding:18px;max-width:500px;border:1px solid rgba(120,130,150,.3);border-radius:16px}' +
   '.overall-ring{width:92px;height:92px;flex:none}' +
@@ -106,6 +108,7 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.dash-card:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(30,45,70,.12)}' +
   '.dash-top{display:flex;align-items:center;gap:14px}' +
   '.dash-ring{width:68px;height:68px;flex:none}.dash-ring svg{width:100%;height:100%;transform:rotate(-90deg)}.dash-ring circle{fill:none;stroke-width:8}.dash-ring .bg{stroke:rgba(120,130,150,.22)}.dash-ring .fg{stroke:#1f9d55;stroke-linecap:round}.dash-ring text{font-size:21px;font-weight:800;text-anchor:middle;dominant-baseline:middle;transform:rotate(90deg);transform-origin:50% 50%}' +
+  '.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}' +
   '.dash-title{font-size:17px;font-weight:750;line-height:1.3}.dash-sub{font-size:12px;opacity:.7;margin-top:4px}' +
   '.dash-sections{display:flex;flex-wrap:wrap;gap:7px}.dash-sec{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;background:rgba(120,130,150,.09);font-size:12px;text-decoration:none;color:inherit}.dash-sec.done{background:rgba(31,157,85,.12);color:#168345}.dash-sec .tick{font-weight:900}.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}'
   document.head.appendChild(st); }
@@ -125,7 +128,7 @@ function toggleSidebar() {
 // ---------- hidden editor menu ----------
 // groups: [[ [action, label], ... ], ...]  (groups are separated by a thin line)
 const menuIcons = {edit:'✎', quizedit:'▤', addsec:'＋', addsub:'⊞', moveup:'↑', movedown:'↓', delitem:'×', restore:'↶'};
-const menuBox = (groups, note = '', iconOnly = false) => `<div class="emw"><button class="btn pri" data-act="menu" type="button" aria-haspopup="true" aria-expanded="false" title="${iconOnly ? 'Open editing tools' : 'Edit, add, move, delete, tests'}">${iconOnly ? '⋮' : '⋯ Editor menu'}</button><div class="emenu" role="menu" hidden>${groups.filter(g => g.length).map(g => g.map(([a, l]) => `<button class="btn" role="menuitem" data-act="${a}" type="button" title="${esc(l)}" aria-label="${esc(l)}">${iconOnly ? (menuIcons[a] || '•') + `<span class="menu-label">${l}</span>` : l}</button>`).join('')).join('<div class="msep"></div>')}</div>${note}</div>`;
+const menuBox = (groups, note = '', iconOnly = false) => `<div class="emw"><button class="btn pri" data-act="menu" type="button" aria-haspopup="true" aria-expanded="false" title="${iconOnly ? 'Open editing tools' : 'Edit, add, move, delete, tests'}">${iconOnly ? '⋯' : '⋯ Editor menu'}</button><div class="emenu" role="menu" hidden>${groups.filter(g => g.length).map(g => g.map(([a, l]) => `<button class="btn" role="menuitem" data-act="${a}" type="button" title="${esc(l)}" aria-label="${esc(l)}">${iconOnly ? (menuIcons[a] || '•') + `<span class="menu-label">${l}</span>` : l}</button>`).join('')).join('<div class="msep"></div>')}</div>${note}</div>`;
 function closeMenus() {
   app.querySelectorAll('.emenu').forEach(m => { m.hidden = true; });
   app.querySelectorAll('[data-act=menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -237,12 +240,14 @@ function overallRing() {
 function dashCourse(c) {
   const fl = flat(c), cp = courseProg(c, fl), ids = fl.filter(x => hasQuiz(x.id));
   const pct = cp ? cp.pct : 0, r = 30, circ = 2 * Math.PI * r, fill = pct / 100 * circ;
+  const cover = firstImg(c, fl);
+  const coverHtml = cover ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>` : '';
   const sections = fl.slice(0, 8).map(x => {
     const done = hasQuiz(x.id) && best(x.id) >= PASS;
     const label = clean(secShort(x)).replace(/^[\d.]+\s*/, '').slice(0, 28) || clean(secShort(x));
     return `<a class="dash-sec${done ? ' done' : ''}" href="#${x.id}" title="${esc(secShort(x))}${done ? ' — completed' : hasQuiz(x.id) ? ' — test not passed yet' : ' — open section'}"><span class="tick">${done ? '✓' : '○'}</span>${esc(label)}</a>`;
   }).join('');
-  return `<article class="dash-card"><div class="dash-top"><div class="dash-ring"><svg viewBox="0 0 80 80"><circle class="bg" cx="40" cy="40" r="${r}"/><circle class="fg" cx="40" cy="40" r="${r}" stroke-dasharray="${fill.toFixed(1)} ${circ.toFixed(1)}"/><text x="40" y="40">${pct}%</text></svg></div><div><div class="dash-title">${clean(chShort(c))}</div><div class="dash-sub">${visSections(c).length} sections · ${cp ? `${cp.passed}/${cp.total} tests passed` : 'Progress starts with section tests'}</div></div></div><div class="dash-sections">${sections || '<span class="dash-sub">No sections available yet</span>'}</div>${fl.length > 8 ? `<div class="dash-sub">Showing first 8 sections</div>` : ''}<a class="dash-link" href="#${c.id}">Open course →</a></article>`;
+  return `<article class="dash-card">${coverHtml}<div class="dash-top"><div class="dash-ring"><svg viewBox="0 0 80 80"><circle class="bg" cx="40" cy="40" r="${r}"/><circle class="fg" cx="40" cy="40" r="${r}" stroke-dasharray="${fill.toFixed(1)} ${circ.toFixed(1)}"/><text x="40" y="40">${pct}%</text></svg></div><div><div class="dash-title">${clean(chShort(c))}</div><div class="dash-sub">${visSections(c).length} sections · ${cp ? `${cp.passed}/${cp.total} tests passed` : 'Progress starts with section tests'}</div></div></div><div class="dash-sections">${sections || '<span class="dash-sub">No sections available yet</span>'}</div>${fl.length > 8 ? `<div class="dash-sub">Showing first 8 sections</div>` : ''}<a class="dash-link" href="#${c.id}">Open course →</a></article>`;
 }
 function resumeTarget() {
   try { const h = localStorage.getItem('mathResumePage'); if (h && /^c\d+(?:-s\d+(?:-u\d+)?)?$/.test(h)) return h; } catch(e) {}
@@ -471,7 +476,6 @@ function page(c, s) {
   const ci = DATA.chapters.indexOf(c);
   // everything an editor can do with this page sits in one hidden menu
   const gEdit = [['edit', '✎ Edit this page']];
-  if (s) gEdit.push(['quizedit', hasQuiz(id) ? '✎ Edit test (MCQ & written)' : '＋ Add test (MCQ & written)']);
   const gStruct = [];
   if ((ci >= baseChapterCount || baseCounts[ci] > 0) && !(s && s.isSub)) gStruct.push(['addsec', '＋ Add section']);
   if (s && !s.isSub) gStruct.push(['addsub', '＋ Add subsection']);
@@ -487,7 +491,7 @@ function page(c, s) {
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
-  const extras = isEd ? '' : (s ? quizCard(id) : courseProgBlock(c, fl));
+  const extras = isEd ? '' : (quizCard(id) + (!s ? courseProgBlock(c, fl) : ''));
   const hide = sbHidden();
   app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${tools}<article class="paper${isEd ? ' editing' : ''}">${edBtn}
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
