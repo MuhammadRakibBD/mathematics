@@ -444,8 +444,8 @@ function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
-  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px)">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}<div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>`;
+  const hbar = canEdit ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>` : '';
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section><div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
 }
 
 function side(c, activeId, fl) {
