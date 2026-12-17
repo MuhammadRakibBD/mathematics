@@ -235,7 +235,7 @@ function overallProg() {
 }
 function overallRing() {
   const p = overallProg(), r = 39, circ = 2 * Math.PI * r, filled = p.pct / 100 * circ;
-  return `<section class="overall-progress" aria-label="Overall learning progress"><div class="overall-ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div><div><b>Overall learning progress</b><div class="qzmeta">${p.total ? `${p.passed} of ${p.total} tests passed` : 'Take tests at the end of sections to track your progress'}</div><div class="qzmeta">Your results are saved on this device.</div></div></section>`;
+  return `<section class="overall-progress" aria-label="Overall performance"><div class="overall-ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div><div><b>Overall performance</b><div class="qzmeta">${p.total ? `${p.passed} of ${p.total} tests passed · average best score across ${p.total} tests` : 'Take the tests at the end of course sections to see your performance here.'}</div><div class="qzmeta">Your results are saved on this device.</div></div></section>`;
 }
 function dashCourse(c) {
   const fl = flat(c);
@@ -445,7 +445,7 @@ function home() {
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
   const hbar = canEdit ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>` : '';
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section><div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${overallRing()}<div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
 }
 
 function side(c, activeId, fl) {
