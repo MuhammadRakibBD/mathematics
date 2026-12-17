@@ -104,11 +104,11 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.resume-btn{display:inline-flex;align-items:center;gap:9px;padding:11px 17px;border-radius:12px;background:#1f9d55;color:white!important;font-weight:700;text-decoration:none;box-shadow:0 5px 16px rgba(31,157,85,.2);transition:transform .15s,box-shadow .15s}' +
   '.resume-btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(31,157,85,.28)}' +
   '.dash-grid{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px) 36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}' +
-  '.dash-card{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid rgba(120,130,150,.25);border-radius:18px;background:var(--card-bg,#fff);box-shadow:0 5px 20px rgba(30,45,70,.06);transition:transform .18s,box-shadow .18s}' +
+  '.dash-card{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid rgba(120,130,150,.25);border-radius:18px;background:var(--card-bg,#fff);box-shadow:0 5px 20px rgba(30,45,70,.06);transition:transform .18s,box-shadow .18s;text-decoration:none;color:inherit}' +
   '.dash-card:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(30,45,70,.12)}' +
   '.dash-top{display:flex;align-items:center;gap:14px}' +
   '.dash-ring{width:68px;height:68px;flex:none}.dash-ring svg{width:100%;height:100%;transform:rotate(-90deg)}.dash-ring circle{fill:none;stroke-width:8}.dash-ring .bg{stroke:rgba(120,130,150,.22)}.dash-ring .fg{stroke:#1f9d55;stroke-linecap:round}.dash-ring text{font-size:21px;font-weight:800;text-anchor:middle;dominant-baseline:middle;transform:rotate(90deg);transform-origin:50% 50%}' +
-  '.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}' +
+  '.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}.dash-cover-empty{background:linear-gradient(135deg,rgba(30,90,150,.13),rgba(31,157,85,.10))}' +
   '.dash-title{font-size:17px;font-weight:750;line-height:1.3}.dash-sub{font-size:12px;opacity:.7;margin-top:4px}' +
   '.dash-sections{display:flex;flex-wrap:wrap;gap:7px}.dash-sec{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;background:rgba(120,130,150,.09);font-size:12px;text-decoration:none;color:inherit}.dash-sec.done{background:rgba(31,157,85,.12);color:#168345}.dash-sec .tick{font-weight:900}.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}'
   document.head.appendChild(st); }
@@ -238,17 +238,14 @@ function overallRing() {
   return `<section class="overall-progress" aria-label="Overall learning progress"><div class="overall-ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div><div><b>Overall learning progress</b><div class="qzmeta">${p.total ? `${p.passed} of ${p.total} tests passed` : 'Take tests at the end of sections to track your progress'}</div><div class="qzmeta">Your results are saved on this device.</div></div></section>`;
 }
 function dashCourse(c) {
-  const fl = flat(c), cp = courseProg(c, fl), ids = fl.filter(x => hasQuiz(x.id));
-  const pct = cp ? cp.pct : 0, r = 30, circ = 2 * Math.PI * r, fill = pct / 100 * circ;
+  const fl = flat(c);
   const cover = firstImg(c, fl);
-  const coverHtml = cover ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>` : '';
-  const sections = fl.slice(0, 8).map(x => {
-    const done = hasQuiz(x.id) && best(x.id) >= PASS;
-    const label = clean(secShort(x)).replace(/^[\d.]+\s*/, '').slice(0, 28) || clean(secShort(x));
-    return `<a class="dash-sec${done ? ' done' : ''}" href="#${x.id}" title="${esc(secShort(x))}${done ? ' — completed' : hasQuiz(x.id) ? ' — test not passed yet' : ' — open section'}"><span class="tick">${done ? '✓' : '○'}</span>${esc(label)}</a>`;
-  }).join('');
-  return `<article class="dash-card">${coverHtml}<div class="dash-top"><div class="dash-ring"><svg viewBox="0 0 80 80"><circle class="bg" cx="40" cy="40" r="${r}"/><circle class="fg" cx="40" cy="40" r="${r}" stroke-dasharray="${fill.toFixed(1)} ${circ.toFixed(1)}"/><text x="40" y="40">${pct}%</text></svg></div><div><div class="dash-title">${clean(chShort(c))}</div><div class="dash-sub">${visSections(c).length} sections · ${cp ? `${cp.passed}/${cp.total} tests passed` : 'Progress starts with section tests'}</div></div></div><div class="dash-sections">${sections || '<span class="dash-sub">No sections available yet</span>'}</div>${fl.length > 8 ? `<div class="dash-sub">Showing first 8 sections</div>` : ''}<a class="dash-link" href="#${c.id}">Open course →</a></article>`;
+  const coverHtml = cover
+    ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
+    : `<div class="dash-cover dash-cover-empty" aria-hidden="true"></div>`;
+  return `<a class="dash-card" href="#${c.id}" aria-label="Open course: ${esc(clean(chShort(c)))}">${coverHtml}<div class="dash-title">${esc(clean(chShort(c)))}</div></a>`;
 }
+
 function resumeTarget() {
   try { const h = localStorage.getItem('mathResumePage'); if (h && /^c\d+(?:-s\d+(?:-u\d+)?)?$/.test(h)) return h; } catch(e) {}
   const c = orderedCourses().find(x => !isDel(x.id)); return c ? c.id : 'home';
@@ -263,11 +260,14 @@ const qpc = id => {
   return `<span class="qring${ok ? ' ok' : ''}${has && !ok ? ' low' : ''}" role="img" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/>${b ? `<circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="${(b / 100 * RC).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 11 11)"/>` : ''}${ok ? '<path d="M7.5 11.2l2.4 2.4 4.6-5"/>' : ''}</svg></span>`;
 };
 function quizCard(id) {
-  const qz = quizOf(id); if (!qz) return '';
+  const qz = quizOf(id);
+  if (!qz && !canEdit) return '';
   const b = prog()[id];
+  if (!qz) return `<section class="qzcard" aria-label="Test editor"><div><b>No questions have been added to this page yet.</b><div class="qzmeta">Create a test for visitors by adding questions.</div></div><div class="qzside"><button class="btn pri" data-act="quizedit" type="button">＋ Add questions</button></div></section>`;
   const what = [qz.m.length ? qz.m.length + ' multiple-choice' : '', qz.w.length ? qz.w.length + ' written' : ''].filter(Boolean).join(' + ');
-  return `<section class="qzcard" aria-label="Test"><div><b>Check your understanding</b><div class="qzmeta">${what} · pass mark ${PASS}%</div></div><div class="qzside">${b ? `<span class="qzbest">Best: ${b.best}%${b.best >= PASS ? ' ✓' : ''}</span>` : ''}<button class="btn pri" data-act="taketest" type="button">${b ? 'Retake test' : 'Take the test'}</button></div></section>`;
+  return `<section class="qzcard" aria-label="Test"><div><b>Check your understanding</b><div class="qzmeta">${what} · pass mark ${PASS}%</div></div><div class="qzside">${b ? `<span class="qzbest">Best: ${b.best}%${b.best >= PASS ? ' ✓' : ''}</span>` : ''}<button class="btn pri" data-act="taketest" type="button">${b ? 'Retake test' : 'Take the test'}</button>${canEdit ? '<button class="btn" data-act="quizedit" type="button">Edit questions</button>' : ''}</div></section>`;
 }
+
 function courseProgBlock(c, fl) {
   const cp = courseProg(c, fl); if (!cp) return '';
   const started = fl.some(p => prog()[p.id]);
@@ -444,11 +444,8 @@ function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
   const shown = orderedCourses().filter(c => !isDel(c.id));
-  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px)">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div>` : '';
-  const resume = resumeTarget();
-  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}${overallRing()}
-  <div class="dash-head"><h2>Your learning dashboard</h2><a class="resume-btn" href="#${resume}">▶ Resume learning</a></div>
-  <div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>`;
+  const hbar = canEdit ? `<div style="max-width:1240px;margin:16px auto 0;padding:0 max(5vw,16px)">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div>` : '';
+  app.innerHTML = `<section class="hero"><div class="in"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div></section>${hbar}<div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>`;
 }
 
 function side(c, activeId, fl) {
@@ -475,7 +472,7 @@ function page(c, s) {
   const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span>${par ? `<a href="#${par.id}">${clean(secShort(par))}</a><span>›</span>` : ''}<span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
   const ci = DATA.chapters.indexOf(c);
   // everything an editor can do with this page sits in one hidden menu
-  const gEdit = [['edit', '✎ Edit this page']];
+  const gEdit = [['edit', '✎ Edit this page'], ['quizedit', '▤ Add / edit test questions']];
   const gStruct = [];
   if ((ci >= baseChapterCount || baseCounts[ci] > 0) && !(s && s.isSub)) gStruct.push(['addsec', '＋ Add section']);
   if (s && !s.isSub) gStruct.push(['addsub', '＋ Add subsection']);
