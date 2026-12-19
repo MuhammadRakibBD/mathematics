@@ -19,6 +19,7 @@
    14. Secure Cloudflare editor backend
    15. Page zoom (zooms only the page, never the header)
    16. Whiteboard (floating, draggable, corner-resizable)
+   16b. Interactive graphs (Desmos / GeoGebra style)
    17. Start-up
    ========================================================================== */
 {
@@ -274,6 +275,11 @@ function askAdd(heading, rows, placeholder) {
 #docBody math[data-grid] mtable{border-collapse:collapse}
 #docBody math[data-grid] mtd{border:1px solid currentColor;padding:.25em .65em}
 #docBody math [href]{color:#0b5fff;text-decoration:underline;cursor:pointer}
+
+/* page zoom: let the text area use the whole width and re-wrap, instead of staying a narrow centred column */
+.zoomed .wrap{max-width:none !important}
+.zoomed .wrap > div{max-width:none !important;min-width:0}
+.zoomed .paper{max-width:none !important;width:auto !important}
 `;
   document.head.appendChild(st);
 }
@@ -837,6 +843,7 @@ function page(c, s) {
 
   sizeImgs(); wrapTables(); fitTools(); applyZoom();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
+  mountGraphs($('docBody'), isEd);
 }
 
 // ---------- editor toolbar ----------
@@ -847,7 +854,7 @@ function toolbar(hasEdit) {
     b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + sep +
     b('h3', 'H₃', 'Subheading') + b('p', '¶', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', '🔗', 'Link') +
     b('eq', '∑', 'Insert an equation, table or link (LaTeX; Ctrl+Shift+E). Double-click an equation to edit it.') + sep +
-    b('img', '🖼', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
+    b('img', '🖼', 'Insert a picture at the cursor') + b('graph', '📈', 'Insert an interactive graph (Desmos-style). Click “✎ Edit graph” on a graph to change it.') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
     ${visual}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
@@ -984,7 +991,12 @@ const keepSel = () => {
   const s = getSelection();
   if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange();
 };
-const currentHtml = () => srcMode ? $('srcBox').value : $('docBody').innerHTML;
+const stripGraphs = h => {
+  const d = document.createElement('div'); d.innerHTML = h;
+  d.querySelectorAll('.igraph').forEach(g => { g.innerHTML = 'Interactive graph'; g.removeAttribute('contenteditable'); });
+  return d.innerHTML;
+};
+const currentHtml = () => srcMode ? $('srcBox').value : stripGraphs($('docBody').innerHTML);
 function restore(r) {
   const d = $('docBody'); if (!d) return;
   d.focus();
@@ -1012,13 +1024,7 @@ async function linkAction() {
   if (u && /^https:\/\//.test(u)) { restore(r); exec('createLink', u); }
   else if (u) toast('Use an address that starts with https://');
 }
-function imgAction() {
-  pickImage((url, path) => {
-    restore(savedRange);
-    exec('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`);
-    sizeImgs();
-  });
-}
+function imgAction() { pickImage((url, path) => insertPicture(url, path)); }
 async function resetPage() {
   if (!await confirmYes('Restore the original text and pictures from the document for this page? Type YES to confirm.')) return;
   try {
@@ -1051,7 +1057,7 @@ const ACT = {
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
   restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
   cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
-  taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
+  graph: insertGraph, taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
@@ -1087,6 +1093,49 @@ fileIn.addEventListener('change', async () => {
     toast('Picture added. Remember to Save.');
   } catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
   onPicked = null;
+});
+
+// ---------- paste (Ctrl+V) or drop a picture into the page ----------
+function insertPicture(url, path) {
+  restore(savedRange);
+  const root = $('docBody'), sel = getSelection();
+  const html = `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`;
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
+  else if (root) root.insertAdjacentHTML('beforeend', html);
+  sizeImgs();
+}
+async function addImageFile(f) {
+  if (!f || !/^image\//.test(f.type)) return;
+  if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; }
+  const ext = ({jpeg: 'jpg', 'svg+xml': 'svg'})[f.type.split('/')[1]] || (f.type.split('/')[1] || 'png').replace(/[^a-z0-9]/g, '');
+  // pasted pictures are all called "image.png", so give them a unique name
+  const file = (!f.name || /^image\.\w+$/i.test(f.name)) ? new File([f], 'pasted-' + Date.now() + '.' + ext, {type: f.type}) : f;
+  toast('Uploading picture…');
+  try {
+    if (backend === 'github') { const path = await ghUpload(file); const url = URL.createObjectURL(file); localPics[path] = url; insertPicture(url, path); }
+    else { const r = await assets.upload(file); insertPicture(r.url || '/_blob/' + r.id); }
+    toast('Picture added. Remember to Save.');
+  } catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
+}
+document.addEventListener('paste', e => {
+  const root = $('docBody');
+  if (!editing || srcMode || !root || !root.contains(e.target) || !e.clipboardData) return;
+  const f = [...e.clipboardData.files].find(x => /^image\//.test(x.type));
+  if (!f || e.clipboardData.getData('text/plain').trim()) return;   // normal text paste is left alone
+  e.preventDefault(); addImageFile(f);
+});
+document.addEventListener('dragover', e => {
+  if (editing && !srcMode && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault();
+});
+document.addEventListener('drop', e => {
+  const root = $('docBody');
+  if (!editing || srcMode || !root || !root.contains(e.target)) return;
+  const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type));
+  if (!f) return;
+  e.preventDefault();
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+  if (r) savedRange = r;
+  addImageFile(f);
 });
 function closePop() { pop?.remove(); pop = null; selImg?.classList.remove('sel'); selImg = null; }
 // Move a picture one block up or down the page (a picture inside a text paragraph first gets a paragraph of its own)
@@ -1504,7 +1553,7 @@ function equationDialog(existing) {
       res(null); return;
     }
     const d = modal(
-      '<div role="dialog" aria-modal="true" style="max-width:680px;width:94vw;max-height:85vh;overflow:auto;box-sizing:border-box;padding:14px;background:#fff;border-radius:12px">' +
+      '<div role="dialog" aria-modal="true" style="max-width:600px;width:94vw;max-height:85vh;overflow:auto;box-sizing:border-box;padding:14px;background:#fff;border-radius:12px">' +
         '<div class="eqtop" style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
           '<button class="btn eqmove" type="button" title="Drag to move" aria-label="Move equation dialog" style="cursor:move;touch-action:none;min-width:36px;padding:5px 10px">⠿</button>' +
           '<button class="btn pri" data-a="y" type="button"></button>' +
@@ -1516,7 +1565,7 @@ function equationDialog(existing) {
           '<button class="btn rm" data-a="rm" type="button">Remove</button>' +
         '</div>' +
         '<div class="eqnote" style="font-size:12px;color:#667;margin:0 0 8px"></div>' +
-        '<div class="eqpal" style="max-height:48vh;overflow-y:auto;overflow-x:hidden"></div>' +
+        '<div class="eqpal" style="max-height:36vh;overflow-y:auto;overflow-x:hidden"></div>' +
         '<input class="eqsrc" type="text" spellcheck="false" autocomplete="off" placeholder="Type LaTeX, e.g. \\frac{a}{b} or \\sum_{n=1}^{\\infty} a_n" ' +
           'style="display:block;width:100%;box-sizing:border-box;margin-top:12px;font:15px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff">' +
       '</div>'
@@ -1574,52 +1623,56 @@ function equationDialog(existing) {
       preview();
     };
 
-    // Category tabs in one row, symbols of the chosen category in another
+    // Category tabs in one row, symbols of the chosen category below.
+    // "Tables" and "Links" show their own small builder only while that category is open.
     const categoryBar = document.createElement('div');
-    categoryBar.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
+    categoryBar.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 6px;scrollbar-width:thin';
     const symbolPanel = document.createElement('div');
-    symbolPanel.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
+    symbolPanel.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 6px;scrollbar-width:thin;min-height:40px';
+    const builder = document.createElement('div');
+    builder.style.cssText = 'display:none;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 0 6px;font-size:13px;color:#334';
+    const numBox = 'width:56px;min-height:32px;padding:2px 6px;box-sizing:border-box';
+    const txtBox = 'flex:1;min-width:130px;min-height:32px;padding:2px 8px;box-sizing:border-box';
+    const BUILDERS = {
+      Tables:
+        'rows <input class="tbr" type="number" min="1" max="12" value="3" style="' + numBox + '"> ' +
+        'columns <input class="tbc" type="number" min="1" max="10" value="3" style="' + numBox + '"> ' +
+        '<label style="display:inline-flex;gap:4px;align-items:center"><input class="tbb" type="checkbox" checked style="width:auto;min-height:0"> borders</label> ' +
+        '<button class="btn" data-t="table" type="button">Insert table</button>',
+      Links:
+        '<input class="lku" type="text" placeholder="https://…" style="' + txtBox + '"> ' +
+        '<input class="lkt" type="text" placeholder="Text to show" style="' + txtBox + '"> ' +
+        '<button class="btn" data-t="link" type="button">Insert link</button>'
+    };
     const showCategory = index => {
       categoryBar.innerHTML = ''; symbolPanel.innerHTML = '';
-      EQ_GROUPS.forEach(([name], i) => {
+      const name = EQ_GROUPS[index][0];
+      builder.innerHTML = BUILDERS[name] || '';
+      builder.style.display = BUILDERS[name] ? 'flex' : 'none';
+      EQ_GROUPS.forEach(([n], i) => {
         const tab = document.createElement('button');
-        tab.type = 'button'; tab.className = 'btn'; tab.textContent = name;
-        tab.style.cssText = 'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' + (i === index ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;' : '');
+        tab.type = 'button'; tab.className = 'btn'; tab.textContent = n;
+        tab.style.cssText = 'flex:0 0 auto;min-height:30px;padding:0 9px;font-size:12px;white-space:nowrap;' + (i === index ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;' : '');
         tab.addEventListener('click', () => showCategory(i));
         categoryBar.appendChild(tab);
       });
       EQ_GROUPS[index][1].forEach(([label, tex]) => {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn'; b.textContent = label; b.title = tex;
-        b.style.cssText = 'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
+        b.style.cssText = 'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:15px';
         b.addEventListener('click', () => ins(tex));
         symbolPanel.appendChild(b);
       });
     };
-    pal.append(categoryBar, symbolPanel);
+    pal.append(categoryBar, symbolPanel, builder);
     showCategory(0);
 
-    // Table builder and link maker: they write the LaTeX for you, which you can still edit below
-    const maker = document.createElement('div');
-    maker.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px;font-size:13px;color:#334';
-    const numBox = 'width:56px;min-height:32px;padding:2px 6px;box-sizing:border-box';
-    const txtBox = 'flex:1;min-width:130px;min-height:32px;padding:2px 8px;box-sizing:border-box';
-    maker.innerHTML =
-      '<b>Table</b> rows <input class="tbr" type="number" min="1" max="12" value="3" style="' + numBox + '"> ' +
-      'columns <input class="tbc" type="number" min="1" max="10" value="3" style="' + numBox + '"> ' +
-      '<label style="display:inline-flex;gap:4px;align-items:center"><input class="tbb" type="checkbox" checked style="width:auto;min-height:0"> borders</label> ' +
-      '<button class="btn" data-t="table" type="button">Insert table</button>' +
-      '<span style="flex-basis:100%;height:0"></span>' +
-      '<b>Link</b> <input class="lku" type="text" placeholder="https://…" style="' + txtBox + '"> ' +
-      '<input class="lkt" type="text" placeholder="Text to show" style="' + txtBox + '"> ' +
-      '<button class="btn" data-t="link" type="button">Insert link</button>';
-    pal.after(maker);
-    maker.addEventListener('click', e => {
+    builder.addEventListener('click', e => {
       const b = e.target.closest('[data-t]'); if (!b) return;
       if (b.dataset.t === 'table') {
-        const r = Math.min(12, Math.max(1, +maker.querySelector('.tbr').value || 1));
-        const c = Math.min(10, Math.max(1, +maker.querySelector('.tbc').value || 1));
-        const bd = maker.querySelector('.tbb').checked;
+        const r = Math.min(12, Math.max(1, +builder.querySelector('.tbr').value || 1));
+        const c = Math.min(10, Math.max(1, +builder.querySelector('.tbc').value || 1));
+        const bd = builder.querySelector('.tbb').checked;
         const rows = [];
         for (let i = 1; i <= r; i++) rows.push(Array.from({length: c}, (_, j) => 'a_{' + i + ',' + (j + 1) + '}').join('&'));
         const spec = bd ? '|' + 'c|'.repeat(c) : 'c'.repeat(c);
@@ -1628,9 +1681,9 @@ function equationDialog(existing) {
         modeSelect.value = 'display';
         src.focus(); preview();
       } else {
-        const url = maker.querySelector('.lku').value.trim();
+        const url = builder.querySelector('.lku').value.trim();
         if (!/^https?:\/\//i.test(url) || /[{}\s]/.test(url)) { setNote('#b42318', 'The link address must start with https:// and contain no spaces.'); return; }
-        const label = (maker.querySelector('.lkt').value.trim() || url).replace(/\\/g, '/').replace(/[{}$&#%_]/g, ch => '\\' + ch).replace(/[\^~]/g, ' ');
+        const label = (builder.querySelector('.lkt').value.trim() || url).replace(/\\/g, '/').replace(/[{}$&#%_]/g, ch => '\\' + ch).replace(/[\^~]/g, ' ');
         src.value = '\\href{' + url.replace(/[%#&_~]/g, ch => '\\' + ch) + '}{\\text{' + label + '}}';
         src.focus(); preview();
       }
@@ -1730,7 +1783,7 @@ app.addEventListener('dblclick', async e => {
 function textNodesOf(root) {
   const out = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => {
-    const live = n.parentElement && n.parentElement.closest('.live');
+    const live = n.parentElement && n.parentElement.closest('.live, .igraph');
     return live && root.contains(live) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
   }});
   for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n);
@@ -1955,6 +2008,7 @@ let pageZoom = (() => { try { const z = parseFloat(localStorage.getItem(ZKEY)); 
 let zoomTimer = null, zoomBadge = null;
 
 function applyZoom() {
+  app.classList.toggle('zoomed', pageZoom !== 1);
   app.querySelectorAll('.paper').forEach(p => { p.style.zoom = pageZoom === 1 ? '' : String(pageZoom); });
 }
 function setZoom(z) {
@@ -2239,6 +2293,351 @@ wbFab.type = 'button'; wbFab.className = 'wbfab'; wbFab.textContent = '✏️';
 wbFab.title = 'Whiteboard: draw with mouse, touch or a graphics tablet'; wbFab.setAttribute('aria-label', 'Open or close the whiteboard');
 wbFab.addEventListener('click', toggleWhiteboard);
 document.body.appendChild(wbFab);
+
+
+/* ==========================================================================
+   16b. INTERACTIVE GRAPHS (Desmos / GeoGebra style)
+   Stored in the page as <div class="igraph" data-graph='{"t":title,"h":height,
+   "w":[xmin,xmax,ymin,ymax],"e":[{"s":"y=sin(a*x)","c":"#c74440"}],"p":{"a":{"v":1,"min":-5,"max":5}}}'>
+   ========================================================================== */
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.igraph{margin:16px 0;border:1px solid rgba(120,130,150,.4);border-radius:12px;overflow:hidden;background:rgba(120,130,150,.04);clear:both;position:relative;user-select:none;-webkit-user-select:none}
+.igraph .ig-title{padding:8px 12px;font-weight:700;font-size:15px;border-bottom:1px solid rgba(120,130,150,.25)}
+.igraph .ig-stage{position:relative}
+.igraph canvas{display:block;width:100%;touch-action:none;cursor:grab}
+.igraph .ig-btns{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.igraph .ig-btns button{width:32px;height:32px;min-height:0 !important;padding:0 !important;border:1px solid rgba(120,130,150,.5);border-radius:8px;background:rgba(255,255,255,.92);color:#1c2633;font-size:17px;line-height:1;cursor:pointer}
+.igraph .ig-btns button.ig-edit{width:auto;padding:0 9px !important;font-size:13px;background:#1f9d55;color:#fff;border-color:#1f9d55}
+.igraph .ig-sl{display:grid;grid-template-columns:34px 1fr 52px;gap:8px;align-items:center;padding:6px 12px;font-size:14px;border-top:1px solid rgba(120,130,150,.2)}
+.igraph .ig-sl input[type=range]{width:100% !important;min-height:0 !important;margin:0 !important;padding:0 !important}
+.igraph .ig-err{padding:6px 12px;font-size:12px;color:#b42318}
+.editing .igraph{outline:2px dashed rgba(31,157,85,.6);outline-offset:2px}
+`;
+  document.head.appendChild(st);
+}
+
+const G_FN = {sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  min: Math.min, max: Math.max, pow: Math.pow};
+const G_CONST = {pi: Math.PI, e: Math.E};
+const G_COLORS = ['#c74440', '#2d70b3', '#388c46', '#6042a6', '#111111', '#fa7e19'];
+const gColor = c => /^#[0-9a-f]{6}$/i.test(String(c)) ? c : '#2d70b3';
+const gNum = (x, d) => (x !== undefined && x !== null && x !== '' && Number.isFinite(+x)) ? +x : d;
+
+// A small, safe expression parser (no eval). Returns {f: env => number, vars: Set}
+function gCompile(src) {
+  const s = String(src).trim().replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi');
+  if (!s) throw new Error('empty');
+  const toks = [], re = /\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z]+)|(.))/y;
+  let m;
+  while (re.lastIndex < s.length && (m = re.exec(s))) {
+    if (m[1] !== undefined) toks.push({n: parseFloat(m[1])});
+    else if (m[2]) {
+      const lo = m[2].toLowerCase();
+      if (G_FN[lo] || G_CONST[lo]) toks.push({id: lo});
+      else for (const ch of m[2]) toks.push({id: ch});   // "ax" means a*x
+    } else if (/[-+*\/^(),]/.test(m[3])) toks.push({op: m[3]});
+    else throw new Error('unknown symbol “' + m[3] + '”');
+  }
+  let i = 0; const vars = new Set();
+  const isOp = c => toks[i] && toks[i].op === c;
+  const expr = () => {
+    let a = term();
+    while (isOp('+') || isOp('-')) { const o = toks[i++].op, r = term(), l = a; a = o === '+' ? v => l(v) + r(v) : v => l(v) - r(v); }
+    return a;
+  };
+  const term = () => {
+    let a = unary();
+    for (;;) {
+      const t = toks[i]; if (!t) break;
+      if (t.op === '*' || t.op === '/') { i++; const r = unary(), l = a, mul = t.op === '*'; a = mul ? v => l(v) * r(v) : v => l(v) / r(v); }
+      else if (t.n !== undefined || t.id || t.op === '(') { const r = unary(), l = a; a = v => l(v) * r(v); }   // implicit multiplication
+      else break;
+    }
+    return a;
+  };
+  const unary = () => {
+    if (isOp('-')) { i++; const a = unary(); return v => -a(v); }
+    if (isOp('+')) { i++; return unary(); }
+    return power();
+  };
+  const power = () => {
+    const l = primary();
+    if (isOp('^')) { i++; const e = unary(); return v => Math.pow(l(v), e(v)); }
+    return l;
+  };
+  const primary = () => {
+    const t = toks[i++]; if (!t) throw new Error('the formula ends too early');
+    if (t.n !== undefined) { const n = t.n; return () => n; }
+    if (t.op === '(') { const a = expr(); if (!isOp(')')) throw new Error('missing )'); i++; return a; }
+    if (t.id) {
+      if (G_FN[t.id]) {
+        const f = G_FN[t.id], args = [];
+        if (isOp('(')) {
+          i++;
+          if (!isOp(')')) { do { args.push(expr()); } while (isOp(',') && ++i); }
+          if (!isOp(')')) throw new Error('missing )'); i++;
+        } else args.push(unary());
+        return args.length === 1 ? (a0 => v => f(a0(v)))(args[0]) : v => f(...args.map(a => a(v)));
+      }
+      if (G_CONST[t.id]) { const k = G_CONST[t.id]; return () => k; }
+      if (t.id === 'x') return v => v.x;
+      const n = t.id; vars.add(n); return v => v.p[n];
+    }
+    throw new Error('unexpected “' + t.op + '”');
+  };
+  const f = expr();
+  if (i < toks.length) throw new Error('unexpected “' + (toks[i].op || toks[i].id || toks[i].n) + '”');
+  return {f, vars};
+}
+function gSplitTop(s) {
+  const out = []; let depth = 0, last = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')') { if (--depth < 0) return [s]; }
+    else if (s[i] === ',' && depth === 0) { out.push(s.slice(last, i)); last = i + 1; }
+  }
+  out.push(s.slice(last));
+  return out;
+}
+function gItem(s) {
+  s = String(s || '').trim(); let m;
+  if ((m = s.match(/^(?:y|f\s*\(\s*x\s*\))\s*=\s*(.+)$/i))) return {k: 'f', c: gCompile(m[1])};
+  if ((m = s.match(/^x\s*=\s*(.+)$/i))) return {k: 'v', c: gCompile(m[1])};
+  if (s[0] === '(' && s[s.length - 1] === ')') {
+    const p = gSplitTop(s.slice(1, -1));
+    if (p.length === 2) return {k: 'p', a: gCompile(p[0]), b: gCompile(p[1])};
+  }
+  return {k: 'f', c: gCompile(s)};
+}
+function gBuild(g) {
+  const items = [], vars = new Set(), errs = [];
+  (Array.isArray(g.e) ? g.e : []).forEach((e, i) => {
+    if (!e || !String(e.s || '').trim()) return;
+    try {
+      const it = gItem(e.s); it.col = gColor(e.c);
+      (it.c ? [it.c] : [it.a, it.b]).forEach(c => c.vars.forEach(v => vars.add(v)));
+      items.push(it);
+    } catch (err) { errs.push('Expression ' + (i + 1) + ': ' + err.message); }
+  });
+  return {items, vars: [...vars].sort(), errs};
+}
+
+function gDraw(cv, built, view, vals, fg) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
+  const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
+  const nice = r => { const p = Math.pow(10, Math.floor(Math.log10(r))), f = r / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; };
+  const gx = nice((view.x1 - view.x0) / 8), gy = nice((view.y1 - view.y0) / 6);
+  const lab = n => String(+n.toPrecision(6));
+  c.font = '12px sans-serif'; c.fillStyle = fg; c.strokeStyle = fg; c.lineWidth = 1;
+  const ax = Math.min(H - 4, Math.max(14, Y(0) + 14)), ay = Math.min(W - 24, Math.max(4, X(0) + 4));
+  for (let k = Math.ceil(view.x0 / gx); k * gx <= view.x1; k++) {
+    const x = k * gx; c.globalAlpha = 0.13; c.beginPath(); c.moveTo(Math.round(X(x)) + .5, 0); c.lineTo(Math.round(X(x)) + .5, H); c.stroke();
+    if (k) { c.globalAlpha = 0.75; c.fillText(lab(x), X(x) + 3, ax); }
+  }
+  for (let k = Math.ceil(view.y0 / gy); k * gy <= view.y1; k++) {
+    const y = k * gy; c.globalAlpha = 0.13; c.beginPath(); c.moveTo(0, Math.round(Y(y)) + .5); c.lineTo(W, Math.round(Y(y)) + .5); c.stroke();
+    if (k) { c.globalAlpha = 0.75; c.fillText(lab(y), ay, Y(y) - 3); }
+  }
+  c.globalAlpha = 0.7; c.lineWidth = 1.6; c.beginPath();
+  if (view.y0 < 0 && view.y1 > 0) { c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); }
+  if (view.x0 < 0 && view.x1 > 0) { c.moveTo(X(0), 0); c.lineTo(X(0), H); }
+  c.stroke(); c.globalAlpha = 1;
+  const env = {x: 0, p: vals};
+  built.items.forEach(it => {
+    c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4;
+    try {
+      if (it.k === 'f') {
+        c.beginPath(); let pen = false, py = 0; const N = Math.ceil(W);
+        for (let i = 0; i <= N; i++) {
+          env.x = view.x0 + (view.x1 - view.x0) * i / N;
+          const y = it.c.f(env);
+          if (!isFinite(y) || Math.abs(y) > 1e9) { pen = false; continue; }
+          const px = i * W / N, qy = Y(y);
+          if (!pen || Math.abs(qy - py) > H * 2) c.moveTo(px, qy); else c.lineTo(px, qy);
+          pen = true; py = qy;
+        }
+        c.stroke();
+      } else if (it.k === 'v') {
+        env.x = 0; const xv = it.c.f(env);
+        if (isFinite(xv)) { c.beginPath(); c.moveTo(X(xv), 0); c.lineTo(X(xv), H); c.stroke(); }
+      } else {
+        env.x = 0; const a = it.a.f(env), b = it.b.f(env);
+        if (isFinite(a) && isFinite(b)) { c.beginPath(); c.arc(X(a), Y(b), 5, 0, Math.PI * 2); c.fill(); }
+      }
+    } catch (e) {}
+  });
+}
+
+function mountGraph(el, edit) {
+  let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
+  el.innerHTML = '';
+  if (!isObj(g)) { el.textContent = 'This graph could not be loaded.'; return; }
+  const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : [-10, 10, -6, 6];
+  const built = gBuild(g), home = {x0: w[0], x1: w[1], y0: w[2], y1: w[3]}, view = {...home};
+  const vals = {}, conf = {};
+  built.vars.forEach(n => {
+    const p = (g.p && g.p[n]) || {};
+    conf[n] = {min: gNum(p.min, -5), max: gNum(p.max, 5)};
+    vals[n] = gNum(p.v, 1);
+  });
+  const mk = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt !== undefined) x.textContent = txt; return x; };
+  if (g.t) el.appendChild(mk('div', 'ig-title', String(g.t).slice(0, 200)));
+  const stage = mk('div', 'ig-stage'), cv = mk('canvas');
+  cv.style.height = Math.min(900, Math.max(180, gNum(g.h, 360))) + 'px';
+  const btns = mk('div', 'ig-btns');
+  const fg = getComputedStyle(el).color;
+  const draw = () => gDraw(cv, built, view, vals, fg);
+  const zoom = f => { const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, hx = (view.x1 - view.x0) / 2 * f, hy = (view.y1 - view.y0) / 2 * f; view.x0 = cx - hx; view.x1 = cx + hx; view.y0 = cy - hy; view.y1 = cy + hy; draw(); };
+  [['＋', 'Zoom in', () => zoom(0.8)], ['−', 'Zoom out', () => zoom(1.25)], ['⌂', 'Reset view', () => { Object.assign(view, home); draw(); }]].forEach(([t, title, fn]) => {
+    const b = mk('button', '', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', fn); btns.appendChild(b);
+  });
+  if (edit) {
+    el.contentEditable = 'false';
+    const b = mk('button', 'ig-edit', '✎ Edit graph'); b.type = 'button';
+    b.addEventListener('click', () => editGraphEl(el)); btns.appendChild(b);
+  }
+  stage.append(cv, btns); el.appendChild(stage);
+
+  let drag = null;   // drag to pan
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY, v: {...view}}; cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const r = cv.getBoundingClientRect(), dx = (e.clientX - drag.x) * cv.clientWidth / r.width, dy = (e.clientY - drag.y) * cv.clientHeight / r.height;
+    const ux = (drag.v.x1 - drag.v.x0) / cv.clientWidth, uy = (drag.v.y1 - drag.v.y0) / cv.clientHeight;
+    view.x0 = drag.v.x0 - dx * ux; view.x1 = drag.v.x1 - dx * ux; view.y0 = drag.v.y0 + dy * uy; view.y1 = drag.v.y1 + dy * uy; draw();
+  });
+  const end = () => { drag = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+
+  built.vars.forEach(n => {   // one slider for every letter that is not x
+    const row = mk('div', 'ig-sl'), val = mk('span', '', String(vals[n])), r = mk('input');
+    r.type = 'range'; r.min = conf[n].min; r.max = conf[n].max; r.step = (conf[n].max - conf[n].min) / 400 || 0.01; r.value = vals[n];
+    r.setAttribute('aria-label', 'Value of ' + n);
+    r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); draw(); });
+    row.append(mk('b', '', n + ' ='), r, val); el.appendChild(row);
+  });
+  if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
+  new ResizeObserver(draw).observe(cv);
+  requestAnimationFrame(draw);
+}
+const mountGraphs = (root, edit) => { if (root) root.querySelectorAll('.igraph').forEach(el => mountGraph(el, edit)); };
+
+// The graph dialog. Resolves {data}, {remove:true} or null
+function graphDialog(existing) {
+  return new Promise(res => {
+    const g0 = existing || {t: '', h: 360, w: [-10, 10, -6, 6], e: [{s: 'y=a*x^2', c: G_COLORS[0]}], p: {}};
+    const pstate = {};   // slider settings by letter
+    Object.entries(isObj(g0.p) ? g0.p : {}).forEach(([n, p]) => { pstate[n] = {v: gNum(p && p.v, 1), min: gNum(p && p.min, -5), max: gNum(p && p.max, 5)}; });
+    const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px';
+    const d = modal(
+      '<div role="dialog" aria-modal="true" style="max-width:720px;width:96vw;max-height:92vh;overflow:auto;box-sizing:border-box;padding:14px;background:#fff;color:#111;border-radius:12px">' +
+        '<h4 style="margin:0 0 8px"></h4>' +
+        '<input class="gt" type="text" placeholder="Title (optional)" style="width:100%;' + inp + ';margin-bottom:6px">' +
+        '<div class="ge"></div><button class="btn" data-a="ae" type="button">＋ Expression</button>' +
+        '<div style="font-size:12px;color:#556;margin:6px 0">Examples: <code>y=sin(a*x)</code>, <code>y=a x^2+b</code>, <code>x=2</code>, <code>(1,2)</code>. Every letter except x becomes a slider. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp floor ceil round sign min max. Constants: pi, e.</div>' +
+        '<div class="gp"></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:6px 0">View: x from <input class="xa" style="width:62px;' + inp + '"> to <input class="xb" style="width:62px;' + inp + '"> y from <input class="ya" style="width:62px;' + inp + '"> to <input class="yb" style="width:62px;' + inp + '"> height (px) <input class="hh" style="width:62px;' + inp + '"></div>' +
+        '<div class="gnote" style="font-size:12px;color:#b42318;min-height:16px"></div>' +
+        '<div class="gprev"></div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' + (existing ? '<button class="btn" data-a="rm" type="button">Remove graph</button><span style="flex:1"></span>' : '') + '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (existing ? 'Update' : 'Insert') + '</button></div>' +
+      '</div>');
+    d.querySelector('h4').textContent = existing ? 'Edit interactive graph' : 'New interactive graph';
+    const ge = d.querySelector('.ge'), gp = d.querySelector('.gp'), note = d.querySelector('.gnote'), prev = d.querySelector('.gprev');
+    d.querySelector('.gt').value = g0.t || '';
+    const w0 = Array.isArray(g0.w) && g0.w.length === 4 ? g0.w : [-10, 10, -6, 6];
+    ['xa', 'xb', 'ya', 'yb'].forEach((k, i) => { d.querySelector('.' + k).value = w0[i]; });
+    d.querySelector('.hh').value = gNum(g0.h, 360);
+
+    const addRow = (s, c) => {
+      const r = document.createElement('div'); r.className = 'gr'; r.style.cssText = 'display:flex;gap:6px;align-items:center;margin:4px 0';
+      r.innerHTML = '<input class="gc" type="color" style="width:36px;height:32px;padding:0;border:0;background:none;flex:none"><input class="gs" type="text" spellcheck="false" placeholder="y=…" style="flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;' + inp + '"><button class="btn" data-a="rx" type="button" title="Remove">×</button>';
+      r.querySelector('.gc').value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
+      r.querySelector('.gs').value = s || '';
+      ge.appendChild(r);
+    };
+    (Array.isArray(g0.e) && g0.e.length ? g0.e : [{s: ''}]).forEach(e => addRow(e.s, e.c));
+
+    const rows = () => [...ge.querySelectorAll('.gr')].map(r => ({s: r.querySelector('.gs').value.trim().slice(0, 200), c: r.querySelector('.gc').value})).filter(r => r.s).slice(0, 20);
+    let shown = null, t = null;
+    function schedule() { clearTimeout(t); t = setTimeout(update, 150); }
+    const syncParams = built => {   // one line of settings for each slider letter
+      const key = built.vars.join(',');
+      if (key === shown) return; shown = key; gp.innerHTML = '';
+      built.vars.forEach(n => {
+        const p = pstate[n] || (pstate[n] = {v: 1, min: -5, max: 5});
+        const r = document.createElement('div'); r.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:3px 0';
+        r.innerHTML = '<b style="width:22px">' + esc(n) + '</b>value <input data-k="v" style="width:60px;' + inp + '"> min <input data-k="min" style="width:60px;' + inp + '"> max <input data-k="max" style="width:60px;' + inp + '">';
+        r.querySelectorAll('input').forEach(i => { i.value = p[i.dataset.k]; i.addEventListener('input', () => { p[i.dataset.k] = gNum(i.value, p[i.dataset.k]); schedule(); }); });
+        gp.appendChild(r);
+      });
+    };
+    const read = () => {
+      const w = ['xa', 'xb', 'ya', 'yb'].map(k => parseFloat(d.querySelector('.' + k).value));
+      const e = rows(), built = gBuild({e});
+      const p = {}; built.vars.forEach(n => { p[n] = {...(pstate[n] || {v: 1, min: -5, max: 5})}; });
+      return {built, data: {t: d.querySelector('.gt').value.trim().slice(0, 200), h: Math.min(900, Math.max(180, parseFloat(d.querySelector('.hh').value) || 360)), w, e, p}};
+    };
+    const valid = data => data.w.every(Number.isFinite) && data.w[0] < data.w[1] && data.w[2] < data.w[3];
+    function update() {
+      const {built, data} = read(); syncParams(built);
+      note.textContent = valid(data) ? '' : 'The view needs x from < to and y from < to (numbers).';
+      prev.innerHTML = '';
+      if (!valid(data)) return;
+      const el = document.createElement('div'); el.className = 'igraph';
+      el.setAttribute('data-graph', JSON.stringify({...data, h: Math.min(data.h, 300)}));
+      prev.appendChild(el); mountGraph(el, false);
+    }
+    d.addEventListener('input', schedule);
+
+    let closed = false;
+    const close = v => { if (closed) return; closed = true; clearTimeout(t); d.remove(); res(v); };
+    d.addEventListener('click', e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'ae') { addRow('', ''); ge.lastChild.querySelector('.gs').focus(); }
+      else if (a === 'rx') { e.target.closest('.gr').remove(); schedule(); }
+      else if (a === 'rm') close({remove: true});
+      else if (a === 'n') close(null);
+      else if (a === 'y') {
+        const {built, data} = read();
+        if (!valid(data)) { note.textContent = 'The view needs x from < to and y from < to (numbers).'; return; }
+        if (built.errs.length) { note.textContent = built.errs[0]; return; }
+        if (!data.e.length) { note.textContent = 'Add at least one expression.'; return; }
+        close({data});
+      }
+    });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(null); } });
+    update(); d.querySelector('.gs').focus();
+  });
+}
+
+async function editGraphEl(el) {
+  let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
+  const y = scrollY, out = await graphDialog(isObj(g) ? g : null);
+  if (!out) return;
+  if (out.remove) el.remove();
+  else { el.setAttribute('data-graph', JSON.stringify(out.data)); mountGraph(el, true); }
+  scrollTo(0, y);
+}
+async function insertGraph() {
+  const r = savedRange, y = scrollY;
+  const out = await graphDialog(null);
+  if (!out || !out.data) return;
+  const html = `<div class="igraph" data-graph="${esc(JSON.stringify(out.data))}">Interactive graph</div><p><br></p>`;
+  restore(r);
+  const root = $('docBody'), sel = getSelection();
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
+  else if (root) root.insertAdjacentHTML('beforeend', html);
+  mountGraphs(root, true);
+  scrollTo(0, y);
+}
 
 
 /* ==========================================================================
