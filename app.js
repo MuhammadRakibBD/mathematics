@@ -1018,7 +1018,7 @@ function equationDialog(existing) {
           '<button class="btn eqmove" type="button" title="Drag to move" aria-label="Move equation dialog" style="cursor:move;touch-action:none;min-width:36px;padding:5px 10px">⠿</button>' +
           '<button class="btn pri" data-a="y" type="button"></button>' +
           '<button class="btn" data-a="n" type="button" aria-label="Close equation dialog" title="Close" style="font-size:20px;line-height:1;padding:4px 11px">×</button>' +
-          '<span style="flex:1"></span>' +
+          '<div class="eqlive" style="flex:1;min-width:40px;overflow-x:auto;white-space:nowrap;font-size:18px;padding:4px 8px;color:#111"></div>' +
           '<select class="eqm" aria-label="Equation format" style="width:auto;min-height:34px;padding:4px 8px;border:1px solid #bbb;border-radius:7px;background:#fff;color:#111">' +
             '<option value="inline">Inline</option>' +
             '<option value="display">Display</option>' +
@@ -1124,7 +1124,36 @@ function equationDialog(existing) {
       src.value = src.value.slice(0, a) + t + src.value.slice(b);
       src.focus();
       src.setSelectionRange(a + t.length, a + t.length);
-      preview();
+      const live = d.querySelector('.eqlive');
+
+const preview = () => {
+  const tex = src.value.trim();
+
+  if (!tex) {
+    live.innerHTML = '';
+    note.style.color = '#667';
+    note.textContent = 'Type LaTeX to see the live equation preview.';
+    return null;
+  }
+
+  try {
+    const html = texToMath(tex, mode());
+    const s = sanitize(html);
+
+    live.innerHTML = s === null ? '' : s;
+    note.style.color = '#16803c';
+    note.textContent = 'Equation is ready to save.';
+
+    return html;
+  } catch (err) {
+    live.textContent = 'Invalid equation';
+    note.style.color = '#b42318';
+    note.textContent = 'Check the formula: ' +
+      String(err.message || err).slice(0, 170);
+
+    return null;
+  }
+};
     };
 
     // Keep category headings and make each category row scroll horizontally.
