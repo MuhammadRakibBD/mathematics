@@ -1,140 +1,275 @@
-/* Mathematics website: routing, rendering, editor, editor login, tests and progress. */
+/* ==========================================================================
+   Mathematics website
+   Routing, rendering, editor, editor login, tests and progress.
+
+   CONTENTS
+    1. Constants and state
+    2. Utilities (DOM helpers, toast, modal, dialogs)
+    3. Injected stylesheet
+    4. Sidebar toggle and editor menu
+    5. Content model (editor overrides, titles, plain text)
+    6. Scroll-position helpers
+    7. Tests and progress
+    8. Views (home, sidebar, page, toolbar, search) and routing
+    9. Google search suggestions
+   10. Editing core (toolbar actions, save, pictures, dialogs)
+   11. Course structure (add / delete / move / restore)
+   12. Equations (LaTeX -> MathML)
+   13. Highlight pen
+   14. Secure Cloudflare editor backend
+   15. Start-up
+   ========================================================================== */
 {
+
+/* ==========================================================================
+   1. CONSTANTS AND STATE
+   ========================================================================== */
 const $ = id => document.getElementById(id);
-const app = $('app'), qEl = $('q');
-const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const app = $('app'), qEl = $('q'), fileIn = $('file');
+
+const ESC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+const PASS = 70, PKEY = 'mathProgress';            // test pass mark (%) and localStorage key
+const SB_KEY = 'mathSidebarHidden';                // sidebar visibility key
+const SESSION_KEY = 'mathEditorSession';           // editor session key
+const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
+const RC = 2 * Math.PI * 8;                        // circumference of the small progress ring
+const TA = 'width:100%;font:inherit;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;margin:4px 0';
+
+// Attributes DOMPurify must keep so MathML (equations) survives sanitizing
+const MATH_ATTR = ['display', 'stretchy', 'form', 'mathvariant', 'width', 'columnalign', 'accent', 'accentunder', 'fence', 'separator', 'lspace', 'rspace', 'linethickness', 'rowspacing', 'columnspacing', 'movablelimits', 'largeop', 'symmetric', 'minsize', 'maxsize', 'scriptlevel', 'displaystyle', 'notation', 'open', 'close', 'separators', 'align', 'rowalign', 'columnlines', 'rowlines', 'frame', 'height', 'depth', 'voffset', 'data-w', 'data-tex', 'loading', 'type', 'start'];
+
+// Page model
+let DATA = null, NUM = null, plain = null;
+let baseCounts = [], baseChapterCount = 0;
+let fileEdits = {}, overrides = {}, localPics = {};
+
+// Editor state
+let backend = null, db = null, assets = null, gh = null;
+let canEdit = false, editing = null, srcMode = false;
+let savedRange = null, selImg = null, pop = null, onPicked = null;
+let activeEquationDialogClose = null;
+
+// Highlight pen state
+let hlSel = null, hlPop = null, hlT = null, hlKeep = false;
+
+// Test progress (kept on the visitor's device)
+let PROG = null;
+
+// Search debounce timer
+let qT;
+
+
+/* ==========================================================================
+   2. UTILITIES
+   ========================================================================== */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
+const normWs = clean;
 const exec = (c, v) => document.execCommand(c, false, v);
-let backend = null, fileEdits = {}, localPics = {};
-let baseCounts = [], baseChapterCount = 0, NUM = null;
-let DATA = null, overrides = {}, db = null, assets = null, canEdit = false, editing = null, srcMode = false, plain = null;
-const MATH_ATTR = ['display','stretchy','form','mathvariant','width','columnalign','accent','accentunder','fence','separator','lspace','rspace','linethickness','rowspacing','columnspacing','movablelimits','largeop','symmetric','minsize','maxsize','scriptlevel','displaystyle','notation','open','close','separators','align','rowalign','columnlines','rowlines','frame','height','depth','voffset','data-w','data-tex','loading','type','start'];
-const sanitize = h => window.DOMPurify ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style','script','iframe','form','input']}) : null;
+const sanitize = h => window.DOMPurify
+  ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style', 'script', 'iframe', 'form', 'input']})
+  : null;
 
-const toast = (m, ms = 2600) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
+// Plain text of an HTML string; parsed in an inert document so pictures are not downloaded
+const textOf = h => clean(new DOMParser().parseFromString(String(h), 'text/html').body.textContent);
+
+const toast = (m, ms = 2600) => {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = m;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+};
+
 // Opens a modal overlay (.dlg) with the given inner HTML
-const modal = inner => { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = inner; document.body.appendChild(d); return d; };
+const modal = inner => {
+  const d = document.createElement('div');
+  d.className = 'dlg'; d.innerHTML = inner;
+  document.body.appendChild(d);
+  return d;
+};
+
+// Single-line text prompt. Resolves with the text, or null when cancelled
+function ask(q, v) {
+  return new Promise(res => {
+    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>');
+    d.querySelector('h4').textContent = q;
+    const i = d.querySelector('input'); i.value = v; i.focus();
+    const done = r => { d.remove(); res(r); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(i.value.trim()); if (a === 'n' || e.target === d) done(null); });
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') done(i.value.trim()); if (e.key === 'Escape') done(null); });
+  });
+}
 // Confirmation prompt: the visitor must type YES (any letter case)
 const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === 'YES';
 
-// One injected stylesheet: highlight pen, collapsible sidebar, editor menu, tests and progress (index.html does not change)
-{ const st = document.createElement('style'); st.textContent =
-  '.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}' +
-  '.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
-  '.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}' +
-  '.hlpop button.y{background:#ffeb3b;color:#222}' +
-  // sidebar toggle
-  '.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}' +
-  '.sbtog:hover{background:#eef3f9}' +
-  '.side .sbtog{float:right;margin:0 0 6px 8px}' +
-  '.sbtog.fl{display:none;position:fixed;top:72px;left:10px;z-index:45;box-shadow:0 2px 8px rgba(0,0,0,.2)}' +
-  '.wrap.nosb{grid-template-columns:minmax(0,1fr) !important;max-width:none !important}' +
-  '.wrap.nosb .side{display:none !important}' +
-  '.wrap.nosb .paper{max-width:none}' +
-  '.wrap.nosb .sbtog.fl{display:block}' +
-  // hidden editor menu
-  '.emw{position:relative;display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;overflow:visible !important}' +
-  '.emenu{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:4px;min-width:240px;max-width:min(92vw,320px);padding:8px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.22)}' +
-  '.emenu[hidden]{display:none}' +
-  '.emenu .btn{width:100%;text-align:left;justify-content:flex-start}' +
-  '.msep{height:1px;background:#e3e9f1;margin:4px 0}' +
-  // progress bars and badges
-  '.qpbar{height:8px;border-radius:99px;background:rgba(120,130,150,.28);overflow:hidden;margin:6px 0 2px}' +
-  '.qpbar i{display:block;height:100%;background:#1f9d55;border-radius:99px;transition:width .3s}' +
-  '.sbprog{margin:2px 0 10px;font-size:12px}' +
-  '.qpc{margin-left:6px;font-size:11px;opacity:.75;white-space:nowrap}' +
-  '.qpc.ok{color:#1f9d55;opacity:1;font-weight:700}' +
-  '.cc .qpbar{margin-top:8px}' +
-  // test card on a page
-  '.qzcard{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:26px 0 6px;padding:14px 16px;border:1px solid rgba(120,130,150,.35);border-radius:12px;background:rgba(31,157,85,.07)}' +
-  '.qzmeta{font-size:13px;opacity:.75;margin-top:2px}' +
-  '.qzside{display:flex;align-items:center;gap:10px;flex-wrap:wrap}' +
-  '.qzbest{font-weight:700;font-size:14px}' +
-  // test dialogs
-  '.qz .qi{margin:12px 0;padding:10px 12px;border:1px solid rgba(120,130,150,.35);border-radius:10px}' +
-  '.qz .qq{margin-bottom:6px}' +
-  '.qz .qmk{font-size:12px;opacity:.7;white-space:nowrap}' +
-  '.qz .opt,.qz .orow{display:flex;gap:8px;align-items:flex-start;margin:6px 0}' +
-  '.qz .opt{cursor:pointer}' +
-  '.qz .orow{align-items:center}' +
-  '.qz input[type=radio]{width:auto !important;min-height:0 !important;margin:4px 0 0 !important;flex:none}' +
-  '.qz .orow input[type=radio]{margin:0 !important}' +
-  '.qz .orow .ot{flex:1;margin:0}' +
-  '.qz input[type=text]{margin:4px 0}' +
-  '.qz .ok{color:#16a34a}.qz .bad{color:#dc2626}' +
-  '.qz .qsum{padding:10px 12px;border-radius:10px;background:rgba(31,157,85,.1);margin:8px 0}' +
-  '.qz .qpct{font-size:30px;font-weight:800;line-height:1.1}' +
-  '.qz .qex,.qz .qmodel,.qz .qyour{margin-top:6px;font-size:14px;white-space:pre-wrap}' +
-  '.qz .qrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}' +
-  '.qz .qh{font-weight:700;margin:16px 0 6px}' +
-  '.qz .qfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}' +
-  '.qz .qwarn{color:#b45309;font-size:14px;margin-top:8px}' +
-  // progress ring shown on the left of every section and subsection
-  '.qring{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:7px;flex:none}' +
-  '.qring svg{display:block;width:100%;height:100%}' +
-  '.qring circle{fill:none;stroke-width:3}' +
-  '.qring .bg{stroke:rgba(120,130,150,.35)}' +
-  '.qring.none .bg{stroke-dasharray:2 3;stroke-width:2;opacity:.6}' +
-  '.qring .fg{stroke:#1f9d55;stroke-linecap:round}' +
-  '.qring.low .fg{stroke:#e0a100}' +
-  '.qring.ok .bg{stroke:rgba(31,157,85,.25)}' +
-  '.qring path{fill:none;stroke:#1f9d55;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}' +
-  // editor menu: hidden until the mouse is over the page, then shown on the right
-  '.paper{position:relative}' +
-  '.edhover{position:absolute;top:0;right:0;z-index:30;opacity:0;transition:opacity .15s}' +
-  '.paper:has(.ttl:hover) .edhover,.paper:has(.ttl:focus) .edhover,.edhover:focus-within,.edhover.open{opacity:1}' +
-  '@media (hover:none){.edhover{opacity:1}}' +
-  '.edhover .emw{display:flex;flex-direction:column;align-items:flex-end;gap:4px}' +
-  '.edhover .emenu{left:auto;right:0;top:36px;min-width:0;width:44px;padding:5px}' +
-  '.edhover .emenu .btn{width:34px;height:34px;min-height:34px;padding:0;justify-content:center;text-align:center;font-size:18px}' +
-  '.edhover [data-act=menu]{width:36px;height:36px;min-height:36px;padding:0;font-size:20px}' +
-  '.edhover [data-act=menu]{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;color:inherit!important;border-radius:50%;font-size:25px;font-weight:700;line-height:1}' +
-  '.edhover [data-act=menu]:hover,.edhover [data-act=menu]:focus-visible{background:rgba(120,130,150,.10)!important;outline:2px solid rgba(120,130,150,.35);outline-offset:1px}' +
-  '.edhover .emenu .btn .menu-label{display:none}' +
-  '.hero .hero-layout{width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:20px}' +
-  '.hero .hero-copy{min-width:0;flex:1}' +
-  '.overall-progress{display:flex;align-items:center;justify-content:center;flex:none;margin:0 0 0 auto;padding:0;border:0;border-radius:0;background:transparent}' +
-  '.overall-ring{width:76px;height:76px;flex:none}' +
-  '@media(max-width:560px){.hero .hero-layout{gap:10px}.overall-ring{width:58px;height:58px}.overall-pct{font-size:20px}}' +
-  '.overall-ring svg{width:100%;height:100%;transform:rotate(-90deg)}' +
-'.overall-ring circle{fill:none;stroke-width:9}' +
-'.overall-ring .bg{stroke:#ffffff}' +
-'.overall-ring .fg{stroke:#1f9d55;stroke-linecap:round;transition:stroke-dasharray .3s}' +
-'.overall-pct{font-size:23px;font-weight:800;text-anchor:middle;dominant-baseline:middle;fill:#ffffff;transform:rotate(90deg);transform-origin:50% 50%}' +
-  '.dash-head{max-width:1240px;margin:0 auto 16px;padding:0 max(5vw,16px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}' +
-  '.dash-head h2{margin:0;font-size:clamp(20px,3vw,28px)}' +
-  '.resume-btn{display:inline-flex;align-items:center;gap:9px;padding:11px 17px;border-radius:12px;background:#1f9d55;color:white!important;font-weight:700;text-decoration:none;box-shadow:0 5px 16px rgba(31,157,85,.2);transition:transform .15s,box-shadow .15s}' +
-  '.resume-btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(31,157,85,.28)}' +
-  '.dash-grid{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px) 36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}' +
-  '.dash-card{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid rgba(120,130,150,.25);border-radius:18px;background:var(--card-bg,#fff);box-shadow:0 5px 20px rgba(30,45,70,.06);transition:transform .18s,box-shadow .18s;text-decoration:none;color:inherit}' +
-  '.dash-card:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(30,45,70,.12)}' +
-  '.dash-top{display:flex;align-items:center;gap:14px}' +
-  '.dash-ring{width:68px;height:68px;flex:none}.dash-ring svg{width:100%;height:100%;transform:rotate(-90deg)}.dash-ring circle{fill:none;stroke-width:8}.dash-ring .bg{stroke:rgba(120,130,150,.22)}.dash-ring .fg{stroke:#1f9d55;stroke-linecap:round}.dash-ring text{font-size:21px;font-weight:800;text-anchor:middle;dominant-baseline:middle;transform:rotate(90deg);transform-origin:50% 50%}' +
-  '.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}.dash-cover-empty{background:linear-gradient(135deg,rgba(30,90,150,.13),rgba(31,157,85,.10))}' +
-  '.dash-title{font-size:17px;font-weight:750;line-height:1.3}.dash-sub{font-size:12px;opacity:.7;margin-top:4px}' +
-  '.dash-sections{display:flex;flex-wrap:wrap;gap:7px}.dash-sec{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;background:rgba(120,130,150,.09);font-size:12px;text-decoration:none;color:inherit}.dash-sec.done{background:rgba(31,157,85,.12);color:#168345}.dash-sec .tick{font-weight:900}.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}'
-  '.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}' +
+// Dialog: add an item with a title and a position
+function askAdd(heading, rows, placeholder) {
+  return new Promise(res => {
+    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>');
+    d.querySelector('h4').textContent = heading;
+    const t = d.querySelector('.at'), p = d.querySelector('.ap'), ex = d.querySelector('.ax');
+    p.placeholder = placeholder;
+    if (rows.length) {
+      const lead = document.createElement('div');
+      lead.style.fontWeight = 'bold';
+      lead.textContent = 'Existing (the new one takes the position you type and the rest move down):';
+      ex.appendChild(lead);
+    }
+    rows.forEach(r => { const row = document.createElement('div'); row.textContent = r; ex.appendChild(row); });
+    const done = ok => { const n = parseInt(p.value, 10); d.remove(); res(ok ? {text: t.value.trim(), pos: n >= 1 ? n : null} : null); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
+    d.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    t.focus();
+  });
+}
 
-  '#docBody math{' +
-  'font-family:inherit;font-size:1em;color:inherit;line-height:inherit;vertical-align:middle;' +
-  '}' +
-  '#docBody math[display="block"]{' +
-  'display:block;text-align:center;margin:1em 0;overflow-x:auto;overflow-y:hidden;max-width:100%;' +
-  '}' +
-  '#docBody math:not([display="block"]){' +
-  'display:inline math;' +
-  '}' +
-  '#docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{' +
-  'font-size:inherit;' +
-  '}' +
 
-  document.head.appendChild(st); }
+/* ==========================================================================
+   3. INJECTED STYLESHEET
+   One stylesheet: highlight pen, collapsible sidebar, editor menu, tests,
+   progress rings and dashboard (index.html does not change).
+   ========================================================================== */
+{
+  const st = document.createElement('style');
+  st.textContent = `
+/* highlight pen */
+.doc mark.hl{background:#ffeb3b;color:inherit;padding:0 1px;border-radius:2px}
+.hlpop{position:fixed;z-index:70;display:flex;gap:6px;background:#1c2633;border-radius:10px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.hlpop button{min-height:38px;padding:0 12px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:#fff;background:#33465e}
+.hlpop button.y{background:#ffeb3b;color:#222}
+
+/* sidebar toggle */
+.sbtog{width:34px;height:34px;min-height:0;padding:0;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#1c2633;font-size:18px;line-height:1;cursor:pointer}
+.sbtog:hover{background:#eef3f9}
+.side .sbtog{float:right;margin:0 0 6px 8px}
+.sbtog.fl{display:none;position:fixed;top:72px;left:10px;z-index:45;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.wrap.nosb{grid-template-columns:minmax(0,1fr) !important;max-width:none !important}
+.wrap.nosb .side{display:none !important}
+.wrap.nosb .paper{max-width:none}
+.wrap.nosb .sbtog.fl{display:block}
+
+/* editor menu */
+.emw{position:relative;display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;overflow:visible !important}
+.emenu{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:4px;min-width:240px;max-width:min(92vw,320px);padding:8px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.22)}
+.emenu[hidden]{display:none}
+.emenu .btn{width:100%;text-align:left;justify-content:flex-start}
+.msep{height:1px;background:#e3e9f1;margin:4px 0}
+
+/* progress bars and badges */
+.qpbar{height:8px;border-radius:99px;background:rgba(120,130,150,.28);overflow:hidden;margin:6px 0 2px}
+.qpbar i{display:block;height:100%;background:#1f9d55;border-radius:99px;transition:width .3s}
+.sbprog{margin:2px 0 10px;font-size:12px}
+.qpc{margin-left:6px;font-size:11px;opacity:.75;white-space:nowrap}
+.qpc.ok{color:#1f9d55;opacity:1;font-weight:700}
+.cc .qpbar{margin-top:8px}
+
+/* test card on a page */
+.qzcard{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:26px 0 6px;padding:14px 16px;border:1px solid rgba(120,130,150,.35);border-radius:12px;background:rgba(31,157,85,.07)}
+.qzmeta{font-size:13px;opacity:.75;margin-top:2px}
+.qzside{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qzbest{font-weight:700;font-size:14px}
+
+/* test dialogs */
+.qz .qi{margin:12px 0;padding:10px 12px;border:1px solid rgba(120,130,150,.35);border-radius:10px}
+.qz .qq{margin-bottom:6px}
+.qz .qmk{font-size:12px;opacity:.7;white-space:nowrap}
+.qz .opt,.qz .orow{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.qz .opt{cursor:pointer}
+.qz .orow{align-items:center}
+.qz input[type=radio]{width:auto !important;min-height:0 !important;margin:4px 0 0 !important;flex:none}
+.qz .orow input[type=radio]{margin:0 !important}
+.qz .orow .ot{flex:1;margin:0}
+.qz input[type=text]{margin:4px 0}
+.qz .ok{color:#16a34a}
+.qz .bad{color:#dc2626}
+.qz .qsum{padding:10px 12px;border-radius:10px;background:rgba(31,157,85,.1);margin:8px 0}
+.qz .qpct{font-size:30px;font-weight:800;line-height:1.1}
+.qz .qex,.qz .qmodel,.qz .qyour{margin-top:6px;font-size:14px;white-space:pre-wrap}
+.qz .qrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.qz .qh{font-weight:700;margin:16px 0 6px}
+.qz .qfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+.qz .qwarn{color:#b45309;font-size:14px;margin-top:8px}
+
+/* progress ring on the left of every section and subsection */
+.qring{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:7px;flex:none}
+.qring svg{display:block;width:100%;height:100%}
+.qring circle{fill:none;stroke-width:3}
+.qring .bg{stroke:rgba(120,130,150,.35)}
+.qring.none .bg{stroke-dasharray:2 3;stroke-width:2;opacity:.6}
+.qring .fg{stroke:#1f9d55;stroke-linecap:round}
+.qring.low .fg{stroke:#e0a100}
+.qring.ok .bg{stroke:rgba(31,157,85,.25)}
+.qring path{fill:none;stroke:#1f9d55;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* editor menu: hidden until the mouse is over the page title, then shown on the right */
+.paper{position:relative}
+.edhover{position:absolute;top:0;right:0;z-index:30;opacity:0;transition:opacity .15s}
+.paper:has(.ttl:hover) .edhover,.paper:has(.ttl:focus) .edhover,.edhover:focus-within,.edhover.open{opacity:1}
+@media (hover:none){.edhover{opacity:1}}
+.edhover .emw{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.edhover .emenu{left:auto;right:0;top:36px;min-width:0;width:44px;padding:5px}
+.edhover .emenu .btn{width:34px;height:34px;min-height:34px;padding:0;justify-content:center;text-align:center;font-size:18px}
+.edhover .emenu .btn .menu-label{display:none}
+.edhover [data-act=menu]{width:36px;height:36px;min-height:36px;padding:0;background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;color:inherit!important;border-radius:50%;font-size:25px;font-weight:700;line-height:1}
+.edhover [data-act=menu]:hover,.edhover [data-act=menu]:focus-visible{background:rgba(120,130,150,.10)!important;outline:2px solid rgba(120,130,150,.35);outline-offset:1px}
+
+/* home hero and overall progress ring */
+.hero .hero-layout{width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.hero .hero-copy{min-width:0;flex:1}
+.overall-progress{display:flex;align-items:center;justify-content:center;flex:none;margin:0 0 0 auto;padding:0;border:0;border-radius:0;background:transparent}
+.overall-ring{width:76px;height:76px;flex:none}
+.overall-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.overall-ring circle{fill:none;stroke-width:9}
+.overall-ring .bg{stroke:#fff}
+.overall-ring .fg{stroke:#1f9d55;stroke-linecap:round;transition:stroke-dasharray .3s}
+.overall-pct{font-size:23px;font-weight:800;text-anchor:middle;dominant-baseline:middle;fill:#fff;transform:rotate(90deg);transform-origin:50% 50%}
+@media(max-width:560px){.hero .hero-layout{gap:10px}.overall-ring{width:58px;height:58px}.overall-pct{font-size:20px}}
+
+/* dashboard */
+.dash-head{max-width:1240px;margin:0 auto 16px;padding:0 max(5vw,16px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.dash-head h2{margin:0;font-size:clamp(20px,3vw,28px)}
+.resume-btn{display:inline-flex;align-items:center;gap:9px;padding:11px 17px;border-radius:12px;background:#1f9d55;color:#fff!important;font-weight:700;text-decoration:none;box-shadow:0 5px 16px rgba(31,157,85,.2);transition:transform .15s,box-shadow .15s}
+.resume-btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(31,157,85,.28)}
+.dash-grid{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px) 36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}
+.dash-card{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid rgba(120,130,150,.25);border-radius:18px;background:var(--card-bg,#fff);box-shadow:0 5px 20px rgba(30,45,70,.06);transition:transform .18s,box-shadow .18s;text-decoration:none;color:inherit}
+.dash-card:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(30,45,70,.12)}
+.dash-top{display:flex;align-items:center;gap:14px}
+.dash-ring{width:68px;height:68px;flex:none}
+.dash-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.dash-ring circle{fill:none;stroke-width:8}
+.dash-ring .bg{stroke:rgba(120,130,150,.22)}
+.dash-ring .fg{stroke:#1f9d55;stroke-linecap:round}
+.dash-ring text{font-size:21px;font-weight:800;text-anchor:middle;dominant-baseline:middle;transform:rotate(90deg);transform-origin:50% 50%}
+.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}
+.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.dash-cover-empty{background:linear-gradient(135deg,rgba(30,90,150,.13),rgba(31,157,85,.10))}
+.dash-title{font-size:17px;font-weight:750;line-height:1.3}
+.dash-sub{font-size:12px;opacity:.7;margin-top:4px}
+.dash-sections{display:flex;flex-wrap:wrap;gap:7px}
+.dash-sec{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;background:rgba(120,130,150,.09);font-size:12px;text-decoration:none;color:inherit}
+.dash-sec.done{background:rgba(31,157,85,.12);color:#168345}
+.dash-sec .tick{font-weight:900}
+.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}
+
+/* equations inside the page body */
+#docBody math{font-family:inherit;font-size:1em;color:inherit;line-height:inherit;vertical-align:middle}
+#docBody math[display="block"]{display:block;text-align:center;margin:1em 0;overflow-x:auto;overflow-y:hidden;max-width:100%}
+#docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{font-size:inherit}
+`;
+  document.head.appendChild(st);
+}
+
+
+/* ==========================================================================
+   4. SIDEBAR TOGGLE AND EDITOR MENU
+   ========================================================================== */
 
 // ---------- collapsible sidebar ----------
-const SB_KEY = 'mathSidebarHidden';
 // Visible by default on desktop; hidden by default on phones until the visitor chooses otherwise
-const sbHidden = () => { try { const v = localStorage.getItem(SB_KEY); if (v !== null) return v === '1'; } catch (e) {} return window.innerWidth <= 800; };
+const sbHidden = () => {
+  try { const v = localStorage.getItem(SB_KEY); if (v !== null) return v === '1'; } catch (e) {}
+  return window.innerWidth <= 800;
+};
 function toggleSidebar() {
   const w = app.querySelector('.wrap'); if (!w) return;
   const hide = !w.classList.contains('nosb');
@@ -145,8 +280,14 @@ function toggleSidebar() {
 
 // ---------- hidden editor menu ----------
 // groups: [[ [action, label], ... ], ...]  (groups are separated by a thin line)
-const menuIcons = {edit:'✎', quizedit:'▤', addsec:'＋', addsub:'⊞', moveup:'↑', movedown:'↓', delitem:'×', restore:'↶'};
-const menuBox = (groups, note = '', iconOnly = false) => `<div class="emw"><button class="btn pri" data-act="menu" type="button" aria-haspopup="true" aria-expanded="false" title="${iconOnly ? 'Open editing tools' : 'Edit, add, move, delete, tests'}">${iconOnly ? '⋯' : '⋯ Editor menu'}</button><div class="emenu" role="menu" hidden>${groups.filter(g => g.length).map(g => g.map(([a, l]) => `<button class="btn" role="menuitem" data-act="${a}" type="button" title="${esc(l)}" aria-label="${esc(l)}">${iconOnly ? (menuIcons[a] || '•') + `<span class="menu-label">${l}</span>` : l}</button>`).join('')).join('<div class="msep"></div>')}</div>${note}</div>`;
+const menuIcons = {edit: '✎', quizedit: '▤', addsec: '＋', addsub: '⊞', moveup: '↑', movedown: '↓', delitem: '×', restore: '↶'};
+const menuBox = (groups, note = '', iconOnly = false) => {
+  const title = iconOnly ? 'Open editing tools' : 'Edit, add, move, delete, tests';
+  const items = groups.filter(g => g.length).map(g => g.map(([a, l]) =>
+    `<button class="btn" role="menuitem" data-act="${a}" type="button" title="${esc(l)}" aria-label="${esc(l)}">${iconOnly ? (menuIcons[a] || '•') + `<span class="menu-label">${l}</span>` : l}</button>`
+  ).join('')).join('<div class="msep"></div>');
+  return `<div class="emw"><button class="btn pri" data-act="menu" type="button" aria-haspopup="true" aria-expanded="false" title="${title}">${iconOnly ? '⋯' : '⋯ Editor menu'}</button><div class="emenu" role="menu" hidden>${items}</div>${note}</div>`;
+};
 function closeMenus() {
   app.querySelectorAll('.emenu').forEach(m => { m.hidden = true; });
   app.querySelectorAll('[data-act=menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -160,8 +301,19 @@ function toggleMenu(btn) {
 document.addEventListener('click', e => { if (!e.target.closest('.emw')) closeMenus(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
-// ---------- content with editor overrides ----------
-// DOMPurify is slow, so each override's sanitized html/title is computed once (the cache is keyed by the override object)
+
+/* ==========================================================================
+   5. CONTENT MODEL
+   Page ids never change, so links, interactive figures and old edits keep
+   working. Everything the editor saves lives in edits.json under:
+     <pageId>   edited page {id, html, title, at, by}
+     _courses   new courses       _added  new sections     _subs  new subsections
+     _deleted   ids of hidden pages (can be restored)
+     _order     {courses:[ids], "c1":[section ids], "c1-s2":[subsection ids]}
+     _quiz      tests {pageId: {m: [...], w: [...]}}
+   ========================================================================== */
+
+// ---------- overrides (DOMPurify is slow: each sanitized html/title is cached per override object) ----------
 const sanCache = new WeakMap();
 const sanOf = (o, k) => {
   let c = sanCache.get(o); if (!c) sanCache.set(o, c = {});
@@ -171,22 +323,117 @@ const sanOf = (o, k) => {
 const ov = id => overrides[id] || null;
 const ovHtml = (id, base) => { const o = ov(id); if (o && typeof o.html === 'string') { const s = sanOf(o, 'html'); if (s !== null) return s; } return base; };
 const ovTitle = (id, base) => { const o = ov(id); if (o && typeof o.title === 'string' && o.title.trim()) { const s = sanOf(o, 'title'); if (s !== null) return s; } return base; };
-// Numbers (1.2, 1.2.1 ...) always follow the current order, so they are recomputed for display
+
+// Re-read the saved edits into the page model
+const syncOverrides = () => { overrides = {...fileEdits}; plain = null; };
+const loadEdits = data => { fileEdits = data || {}; syncOverrides(); applyAdded(); };
+
+// ---------- edits.json accessors ----------
+const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
+const addedList = () => listOf('_added');
+const deletedIds = () => listOf('_deleted');
+const isDel = id => deletedIds().includes(id);
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+const orderMap = () => isObj(fileEdits._order) ? fileEdits._order : {};
+// Versions that work on a mutable "cur" copy of edits.json (created when missing)
+const listIn = (cur, k) => Array.isArray(cur[k]) ? cur[k] : (cur[k] = []);
+const deletedIn = cur => Array.isArray(cur._deleted) ? cur._deleted : [];
+const orderObj = cur => isObj(cur._order) ? cur._order : (cur._order = {});
+
+// ---------- ordering and tree ----------
+function byOrder(items, key, om) {
+  const o = (om || orderMap())[key];
+  if (!Array.isArray(o)) return items.slice();
+  const pos = new Map(o.map((id, i) => [id, i]));
+  const p = x => pos.has(x.id) ? pos.get(x.id) : Infinity;
+  return items.slice().sort((a, b) => p(a) < p(b) ? -1 : p(a) > p(b) ? 1 : 0);
+}
+const isNumberedCourse = c => /^\s*\d/.test(String(ovTitle(c.id, c.title)));
+const orderedCourses = () => byOrder(DATA.chapters, 'courses');
+const visSections = c => byOrder(c.sections.filter(s => !isDel(s.id)), c.id);
+const kidsAll = (c, s) => (c.subs || []).filter(u => u.parentId === s.id);
+const kidsOf = (c, s) => byOrder(kidsAll(c, s).filter(u => !isDel(u.id)), s.id);
+const flat = c => visSections(c).flatMap(s => [s, ...kidsOf(c, s)]);
+const hidden = (c, x) => isDel(c.id) || isDel(x.id) || !!(x.isSub && isDel(x.parentId));
+const shownCourses = () => orderedCourses().filter(c => !isDel(c.id));
+
+// Display numbers follow the order: course 2 > section 2.3 > subsection 2.3.1
+function buildNum() {
+  const out = {};
+  let k = 0;
+  shownCourses().forEach(c => {
+    if (!isNumberedCourse(c)) return;
+    const cn = String(++k); out[c.id] = cn;
+    visSections(c).forEach((s, i) => {
+      const sn = cn + '.' + (i + 1); out[s.id] = sn;
+      kidsOf(c, s).forEach((u, j) => { out[u.id] = sn + '.' + (j + 1); });
+    });
+  });
+  return out;
+}
+const num = id => (NUM || (NUM = buildNum()))[id];
+
+// ---------- titles (numbers always follow the current order, so they are recomputed for display) ----------
 const renum = (h, no) => no ? String(h).replace(/^(\s*)\d+(?:\.\d+)*(\.?)(?=\s)/, (m, sp, d) => sp + no + d) : h;
 const chTitle = c => renum(ovTitle(c.id, c.title), num(c.id));
 const chShort = c => renum(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, num(c.id));
 const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
 const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
-const firstImg = (c, secs) => { for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) { const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1]; } return null; };
-// Plain text of an HTML string; parsed in an inert document so pictures are not downloaded
-const textOf = h => clean(new DOMParser().parseFromString(String(h), 'text/html').body.textContent);
-// Re-read the saved edits into the page model
-const syncOverrides = () => { overrides = {...fileEdits}; plain = null; };
-const loadEdits = data => { fileEdits = data || {}; syncOverrides(); applyAdded(); };
+const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.?\s*/, '');
+const firstImg = (c, secs) => {
+  for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) {
+    const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1];
+  }
+  return null;
+};
 
-// ---------- scroll position (so re-rendering never throws you back to the top) ----------
-// Remembers which block of the page you are working in (the caret, else the first block on screen)
-// and how far from the top of the window it is, so it can be put back in the same place after a re-render.
+// ---------- finding items ----------
+function findItem(id) {
+  let m = String(id).match(/^c(\d+)-s\d+-u\d+$/);
+  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.subs.find(x => x.id === id)) || null; }
+  m = String(id).match(/^c(\d+)-s(\d+)$/);
+  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections[+m[2] - 1]) || null; }
+  m = String(id).match(/^c(\d+)$/);
+  return m ? (DATA.chapters[+m[1]] || null) : null;
+}
+const labelOf = id => { const it = findItem(id); return it ? textOf(/^c\d+$/.test(id) ? chTitle(it) : secTitle(it)) : ''; };
+const curId = () => location.hash.slice(1);
+
+// Rebuilds new courses, sections and subsections inside DATA from edits.json
+function applyAdded() {
+  if (!DATA) return;
+  DATA.chapters.length = Math.min(DATA.chapters.length, baseChapterCount);
+  DATA.chapters.forEach((c, i) => { if (baseCounts[i] !== undefined) c.sections.length = baseCounts[i]; c.subs = []; });
+  const safe = t => esc(String(t || '').slice(0, 160));
+  for (const k of listOf('_courses')) {
+    if (!k || k.id !== 'c' + DATA.chapters.length) continue;
+    const t = safe(k.title);
+    DATA.chapters.push({id: k.id, title: t, short: t, intro: '', sections: [], subs: []});
+  }
+  for (const a of addedList()) {
+    const c = a && DATA.chapters[a.chapter];
+    if (!c || a.id !== 'c' + a.chapter + '-s' + (c.sections.length + 1)) continue;
+    const t = safe(a.title);
+    c.sections.push({id: a.id, title: t, short: t, html: ''});
+  }
+  for (const u of listOf('_subs')) {
+    const c = u && DATA.chapters[u.chapter];
+    const par = c && c.sections.find(x => x.id === u.section);
+    if (!par || u.id !== par.id + '-u' + (kidsAll(c, par).length + 1)) continue;
+    const t = safe(u.title);
+    c.subs.push({id: u.id, title: t, short: t, html: '', parentId: par.id, isSub: true});
+  }
+  DATA.chapters.forEach((c, i) => { c.sections.forEach(s => { s.ci = i; }); c.subs.forEach(u => { u.ci = i; }); });
+  NUM = null;
+}
+
+
+/* ==========================================================================
+   6. SCROLL-POSITION HELPERS
+   Remember which block of the page you are working in (the caret, else the
+   first block on screen) and how far it is from the top, so re-rendering
+   never throws you back to the top.
+   ========================================================================== */
 function anchorInfo() {
   const root = $('docBody'), y = scrollY;
   if (!root) return {y};
@@ -210,33 +457,44 @@ function restoreScroll(info) {
 // Draw the current page again without moving the view
 const refresh = () => { const y = scrollY; route(); scrollTo(0, y); };
 
-// ---------- tests (multiple-choice + written) and progress ----------
-// Tests are written by the editor and saved in edits.json under  _quiz: { pageId: { m: [MCQ], w: [written] } }
-//   MCQ      { q: question, o: [options], a: index of the correct option, e: explanation }   1 mark
-//   written  { q: question, a: model answer, k: [key terms, "alt1|alt2" allowed] }            2 marks
-// A visitor's results are kept on their own device (localStorage). Course completion = average of the
-// best scores of all sections and subsections that have a test (a test not yet taken counts as 0).
-const PASS = 70, PKEY = 'mathProgress';
-let PROG = null;
+
+/* ==========================================================================
+   7. TESTS AND PROGRESS
+   Tests are written by the editor and saved in edits.json under
+     _quiz: { pageId: { m: [MCQ], w: [written] } }
+     MCQ      { q, o: [options], a: index of correct option, e: explanation }  1 mark
+     written  { q, a: model answer, k: [key terms, "alt1|alt2" allowed] }      2 marks
+   A visitor's results are kept on their own device (localStorage). Course
+   completion = average of the best scores of all sections and subsections
+   that have a test (a test not yet taken counts as 0).
+   ========================================================================== */
+
+// ---------- stored results ----------
 const prog = () => {
-  if (!PROG) { try { const j = JSON.parse(localStorage.getItem(PKEY) || '{}'); PROG = j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { PROG = {}; } }
+  if (!PROG) {
+    try { const j = JSON.parse(localStorage.getItem(PKEY) || '{}'); PROG = isObj(j) ? j : {}; } catch (e) { PROG = {}; }
+  }
   return PROG;
 };
 const saveProg = () => { try { localStorage.setItem(PKEY, JSON.stringify(PROG || {})); } catch (e) {} };
+const best = id => (prog()[id] && prog()[id].best) || 0;
 function record(id, pct, isNew) {
   const p = prog(), o = p[id] || {best: 0, last: 0, n: 0};
   p[id] = {best: Math.max(o.best, pct), last: pct, n: o.n + (isNew ? 1 : 0), at: Date.now()};
   saveProg();
 }
+
+// ---------- quiz data ----------
 function quizOf(id) {
-  const all = fileEdits._quiz, x = all && typeof all === 'object' && !Array.isArray(all) ? all[id] : null;
+  const all = fileEdits._quiz, x = isObj(all) ? all[id] : null;
   if (!x || typeof x !== 'object') return null;
   const m = (Array.isArray(x.m) ? x.m : []).filter(q => q && typeof q.q === 'string' && Array.isArray(q.o) && q.o.length >= 2 && Number.isInteger(q.a) && q.a >= 0 && q.a < q.o.length);
   const w = (Array.isArray(x.w) ? x.w : []).filter(q => q && typeof q.q === 'string');
   return m.length || w.length ? {m, w} : null;
 }
 const hasQuiz = id => !!quizOf(id);
-const best = id => (prog()[id] && prog()[id].best) || 0;
+
+// ---------- aggregate progress ----------
 function courseProg(c, fl = flat(c)) {
   const ids = fl.map(p => p.id).filter(hasQuiz);
   if (!ids.length) return null;
@@ -244,39 +502,29 @@ function courseProg(c, fl = flat(c)) {
   ids.forEach(id => { const b = best(id); sum += b; if (b >= PASS) passed++; });
   return {pct: Math.round(sum / ids.length), passed, total: ids.length};
 }
-const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
 function overallProg() {
-  const ids = orderedCourses().filter(c => !isDel(c.id)).flatMap(c => flat(c).map(p => p.id)).filter(hasQuiz);
+  const ids = shownCourses().flatMap(c => flat(c).map(p => p.id)).filter(hasQuiz);
   if (!ids.length) return {pct: 0, total: 0, passed: 0};
   const sum = ids.reduce((a, id) => a + best(id), 0);
   return {pct: Math.round(sum / ids.length), total: ids.length, passed: ids.filter(id => best(id) >= PASS).length};
 }
+
+// ---------- progress widgets ----------
+const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
 function overallRing() {
   const p = overallProg(), r = 39, circ = 2 * Math.PI * r, filled = p.pct / 100 * circ;
   return `<div class="overall-progress" aria-label="Overall performance: ${p.pct} percent" title="Overall performance: ${p.pct}%"><div class="overall-ring"><svg viewBox="0 0 100 100" role="img" aria-hidden="true"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div></div>`;
 }
-function dashCourse(c) {
-  const fl = flat(c);
-  const cover = firstImg(c, fl);
-  const coverHtml = cover
-    ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
-    : `<div class="dash-cover dash-cover-empty" aria-hidden="true"></div>`;
-  return `<a class="dash-card" href="#${c.id}" aria-label="Open course: ${esc(clean(chShort(c)))}">${coverHtml}<div class="dash-title">${esc(clean(chShort(c)))}</div></a>`;
-}
-
-function resumeTarget() {
-  try { const h = localStorage.getItem('mathResumePage'); if (h && /^c\d+(?:-s\d+(?:-u\d+)?)?$/.test(h)) return h; } catch(e) {}
-  const c = orderedCourses().find(x => !isDel(x.id)); return c ? c.id : 'home';
-}
-
-const RC = 2 * Math.PI * 8;
-// Progress ring: filled to the best score of the section's test, green tick once passed, dashed when the page has no test yet
+// Small ring: filled to the best score, green tick once passed, dashed when the page has no test yet
 const qpc = id => {
   if (!hasQuiz(id)) return '<span class="qring none" aria-hidden="true"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/></svg></span>';
   const has = !!prog()[id], b = best(id), ok = b >= PASS;
   const tip = has ? 'Best score: ' + b + '%' + (ok ? ' (passed)' : '') : 'Test not taken yet';
-  return `<span class="qring${ok ? ' ok' : ''}${has && !ok ? ' low' : ''}" role="img" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/>${b ? `<circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="${(b / 100 * RC).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 11 11)"/>` : ''}${ok ? '<path d="M7.5 11.2l2.4 2.4 4.6-5"/>' : ''}</svg></span>`;
+  const arc = b ? `<circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="${(b / 100 * RC).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 11 11)"/>` : '';
+  return `<span class="qring${ok ? ' ok' : ''}${has && !ok ? ' low' : ''}" role="img" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/>${arc}${ok ? '<path d="M7.5 11.2l2.4 2.4 4.6-5"/>' : ''}</svg></span>`;
 };
+
+// ---------- cards on the page ----------
 function quizCard(id) {
   const qz = quizOf(id);
   if (!qz && !canEdit) return '';
@@ -285,7 +533,6 @@ function quizCard(id) {
   const what = [qz.m.length ? qz.m.length + ' multiple-choice' : '', qz.w.length ? qz.w.length + ' written' : ''].filter(Boolean).join(' + ');
   return `<section class="qzcard" aria-label="Test"><div><b>Check your understanding</b><div class="qzmeta">${what} · pass mark ${PASS}%</div></div><div class="qzside">${b ? `<span class="qzbest">Best: ${b.best}%${b.best >= PASS ? ' ✓' : ''}</span>` : ''}<button class="btn pri" data-act="taketest" type="button">${b ? 'Retake test' : 'Take the test'}</button>${canEdit ? '<button class="btn" data-act="quizedit" type="button">Edit questions</button>' : ''}</div></section>`;
 }
-
 function courseProgBlock(c, fl) {
   const cp = courseProg(c, fl); if (!cp) return '';
   const started = fl.some(p => prog()[p.id]);
@@ -298,7 +545,8 @@ async function resetProgress() {
   saveProg(); refresh(); toast('Your results for this course were reset.');
 }
 
-// maths between $ signs in questions and answers is shown with the equation tool (needs temml.min.js)
+// ---------- rich text and marking helpers ----------
+// Maths between $ signs in questions and answers is shown with the equation tool (needs temml.min.js)
 function rich(s) {
   s = String(s ?? '');
   if (!window.temml || !s.includes('$')) return esc(s);
@@ -313,10 +561,12 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 const fmt = n => String(Math.round(n * 100) / 100);
 const normTxt = s => ' ' + String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
 // For every key term (alternatives separated by |): is it found as a whole word or phrase in the answer?
-const keyHits = (text, keys) => { const t = normTxt(text); return keys.map(g => String(g).split('|').map(a => a.trim()).filter(Boolean).some(a => { const n = normTxt(a); return n.trim() && t.includes(n); })); };
-const TA = 'width:100%;font:inherit;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;margin:4px 0';
+const keyHits = (text, keys) => {
+  const t = normTxt(text);
+  return keys.map(g => String(g).split('|').map(a => a.trim()).filter(Boolean).some(a => { const n = normTxt(a); return n.trim() && t.includes(n); }));
+};
 
-// Take a test
+// ---------- take a test ----------
 function takeTest(id) {
   const qz = quizOf(id); if (!qz) return;
   const title = labelOf(id), max = qz.m.length + 2 * qz.w.length;
@@ -326,23 +576,40 @@ function takeTest(id) {
   let submitted = false, warned = false, dirty = false;
   const total = () => pts.m.reduce((a, b) => a + b, 0) + pts.w.reduce((a, b) => a + b, 0);
   const pctNow = () => Math.round(100 * total() / max);
+
   const formHtml =
     qz.m.map((q, i) => `<div class="qi"><div class="qq"><b>${i + 1}.</b> ${rich(q.q)} <span class="qmk">(1 mark)</span></div>${orders[i].map(oi => `<label class="opt"><input type="radio" name="m${i}" value="${oi}"><span>${rich(q.o[oi])}</span></label>`).join('')}</div>`).join('') +
     qz.w.map((q, j) => `<div class="qi"><div class="qq"><b>${qz.m.length + j + 1}.</b> ${rich(q.q)} <span class="qmk">(2 marks)</span></div><textarea data-w="${j}" rows="4" placeholder="Write your answer…" style="${TA}"></textarea></div>`).join('') +
     '<div class="qwarn" role="alert"></div>';
+
   const d = modal(`<div role="dialog" aria-modal="true" class="qz" style="max-width:760px;width:100%;max-height:92vh;overflow:auto"><h4></h4><div class="qbody">${formHtml}</div><div class="qfoot"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="sub" type="button">Submit answers</button></div></div>`);
   const box = d.querySelector('.qz');
   d.querySelector('h4').textContent = 'Test: ' + title;
-  const summaryInner = () => { const p = pctNow(); return `<div class="qpct">${p}%</div><div>${fmt(total())} / ${max} marks · ${p >= PASS ? 'Passed ✓' : 'Below the pass mark (' + PASS + '%): review the section and try again'}</div>${pbar(p)}`; };
+
+  const summaryInner = () => {
+    const p = pctNow();
+    return `<div class="qpct">${p}%</div><div>${fmt(total())} / ${max} marks · ${p >= PASS ? 'Passed ✓' : 'Below the pass mark (' + PASS + '%): review the section and try again'}</div>${pbar(p)}`;
+  };
   const resultsHtml = () => {
     const mh = qz.m.map((q, i) => `<div class="qi"><div class="qq"><b>${i + 1}.</b> ${rich(q.q)} <b class="${pts.m[i] ? 'ok' : 'bad'}">${pts.m[i] ? '✓ Correct' : '✗ Incorrect'}</b></div><div>Your answer: ${picked[i] >= 0 ? rich(q.o[picked[i]]) : '<i>no answer</i>'}</div>${pts.m[i] ? '' : `<div class="ok">Correct answer: ${rich(q.o[q.a])}</div>`}${q.e ? `<div class="qex">${rich(q.e)}</div>` : ''}</div>`).join('');
-    const wh = qz.w.map((q, j) => `<div class="qi" data-w="${j}"><div class="qq"><b>${qz.m.length + j + 1}.</b> ${rich(q.q)} <span class="qmk got">(${fmt(pts.w[j])} / 2 marks)</span></div><div class="qyour"><b>Your answer:</b> ${answers[j].trim() ? esc(answers[j]) : '<i>blank</i>'}</div>${keys[j].length ? `<div style="margin-top:6px;font-size:14px">Key terms: ${keys[j].map((g, ki) => `<span class="${hits[j][ki] ? 'ok' : 'bad'}">${hits[j][ki] ? '✓' : '✗'} ${esc(String(g).split('|')[0].trim())}</span>`).join(' · ')}</div>` : '<div style="margin-top:6px;font-size:14px">Compare with the model answer and mark yourself: <button class="btn" data-sm="2" type="button">Correct</button> <button class="btn" data-sm="1" type="button">Partly</button> <button class="btn pri" data-sm="0" type="button">Not yet</button></div>'}${q.a ? `<div class="qmodel"><b>Model answer:</b> ${rich(q.a)}</div>` : ''}</div>`).join('');
+    const wh = qz.w.map((q, j) => {
+      const marking = keys[j].length
+        ? `<div style="margin-top:6px;font-size:14px">Key terms: ${keys[j].map((g, ki) => `<span class="${hits[j][ki] ? 'ok' : 'bad'}">${hits[j][ki] ? '✓' : '✗'} ${esc(String(g).split('|')[0].trim())}</span>`).join(' · ')}</div>`
+        : '<div style="margin-top:6px;font-size:14px">Compare with the model answer and mark yourself: <button class="btn" data-sm="2" type="button">Correct</button> <button class="btn" data-sm="1" type="button">Partly</button> <button class="btn pri" data-sm="0" type="button">Not yet</button></div>';
+      return `<div class="qi" data-w="${j}"><div class="qq"><b>${qz.m.length + j + 1}.</b> ${rich(q.q)} <span class="qmk got">(${fmt(pts.w[j])} / 2 marks)</span></div><div class="qyour"><b>Your answer:</b> ${answers[j].trim() ? esc(answers[j]) : '<i>blank</i>'}</div>${marking}${q.a ? `<div class="qmodel"><b>Model answer:</b> ${rich(q.a)}</div>` : ''}</div>`;
+    }).join('');
     return `<div class="qsum">${summaryInner()}</div>${mh}${wh}${qz.w.length ? '<div style="font-size:12px;opacity:.7">Written answers are marked by matching key terms, so use the model answer to judge your own understanding.</div>' : ''}`;
   };
+
   const close = () => { d.remove(); if (dirty) refresh(); };
   const submit = () => {
-    const open = qz.m.filter((_, i) => !d.querySelector(`input[name=m${i}]:checked`)).length + qz.w.filter((_, j) => !d.querySelector(`textarea[data-w="${j}"]`).value.trim()).length;
-    if (open && !warned) { warned = true; d.querySelector('.qwarn').textContent = `You left ${open} question${open > 1 ? 's' : ''} unanswered. Press “Submit answers” again to finish anyway.`; return; }
+    const open = qz.m.filter((_, i) => !d.querySelector(`input[name=m${i}]:checked`)).length
+               + qz.w.filter((_, j) => !d.querySelector(`textarea[data-w="${j}"]`).value.trim()).length;
+    if (open && !warned) {
+      warned = true;
+      d.querySelector('.qwarn').textContent = `You left ${open} question${open > 1 ? 's' : ''} unanswered. Press “Submit answers” again to finish anyway.`;
+      return;
+    }
     qz.m.forEach((q, i) => { const r = d.querySelector(`input[name=m${i}]:checked`); picked[i] = r ? +r.value : -1; pts.m[i] = picked[i] === q.a ? 1 : 0; });
     qz.w.forEach((q, j) => {
       answers[j] = d.querySelector(`textarea[data-w="${j}"]`).value;
@@ -356,6 +623,7 @@ function takeTest(id) {
     d.querySelector('.qfoot').innerHTML = '<button class="btn" data-a="re" type="button">Retake test</button><button class="btn pri" data-a="x" type="button">Close</button>';
     box.scrollTop = 0;
   };
+
   d.addEventListener('click', e => {
     const sm = e.target.closest('[data-sm]');
     if (sm) {   // self-marked written question
@@ -376,7 +644,7 @@ function takeTest(id) {
   d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 }
 
-// Write or change the test of a page (editors)
+// ---------- write or change the test of a page (editors) ----------
 function editTest(id) {
   if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
   const cur = quizOf(id) || {m: [], w: []};
@@ -388,6 +656,7 @@ function editTest(id) {
   d.querySelector('h4').textContent = 'Test for: ' + labelOf(id);
   const em = d.querySelector('.em'), ew = d.querySelector('.ew');
   let uid = 0;
+
   const renumber = () => [...d.querySelectorAll('.qi')].forEach((el, i) => { el.querySelector('.qn').textContent = 'Question ' + (i + 1); });
   const mcqCard = q => {
     const n = ++uid, el = document.createElement('div'); el.className = 'qi emq';
@@ -408,7 +677,11 @@ function editTest(id) {
     el.querySelector('.wq').value = q.q || ''; el.querySelector('.wm').value = q.a || ''; el.querySelector('.wk').value = (q.k || []).join(', ');
     return el;
   };
-  cur.m.forEach(q => em.appendChild(mcqCard(q))); cur.w.forEach(q => ew.appendChild(wCard(q))); renumber();
+  cur.m.forEach(q => em.appendChild(mcqCard(q)));
+  cur.w.forEach(q => ew.appendChild(wCard(q)));
+  renumber();
+
+  // Read the form; returns {m, w} or {err}
   const collect = () => {
     const m = [], w = [];
     for (const [i, el] of [...d.querySelectorAll('.emq')].entries()) {
@@ -430,13 +703,15 @@ function editTest(id) {
     }
     return {m, w};
   };
+
   const close = () => d.remove();
   const store = async (message, mutate, done) => {
     const btns = d.querySelectorAll('.qfoot .btn'); btns.forEach(b => { b.disabled = true; });
     try { await ghEdits(mutate, message + ' (by ' + gh.login + ')'); close(); refresh(); toast(done, 5000); }
     catch (err) { btns.forEach(b => { b.disabled = false; }); toast('Could not save the test: ' + (err.message || err), 6000); }
   };
-  const quizMap = c => (c._quiz && typeof c._quiz === 'object' && !Array.isArray(c._quiz)) ? c._quiz : (c._quiz = {});
+  const quizMap = c => isObj(c._quiz) ? c._quiz : (c._quiz = {});
+
   d.addEventListener('click', async e => {
     const a = e.target.dataset.a, card = e.target.closest('.qi');
     if (a === 'am') { em.appendChild(mcqCard({})); renumber(); }
@@ -457,38 +732,60 @@ function editTest(id) {
   d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 }
 
-// ---------- views ----------
+
+/* ==========================================================================
+   8. VIEWS AND ROUTING
+   ========================================================================== */
+
+// ---------- home ----------
+function dashCourse(c) {
+  const cover = firstImg(c, flat(c));
+  const coverHtml = cover
+    ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
+    : '<div class="dash-cover dash-cover-empty" aria-hidden="true"></div>';
+  return `<a class="dash-card" href="#${c.id}" aria-label="Open course: ${esc(clean(chShort(c)))}">${coverHtml}<div class="dash-title">${esc(clean(chShort(c)))}</div></a>`;
+}
+function resumeTarget() {
+  try { const h = localStorage.getItem('mathResumePage'); if (h && /^c\d+(?:-s\d+(?:-u\d+)?)?$/.test(h)) return h; } catch (e) {}
+  const c = shownCourses()[0]; return c ? c.id : 'home';
+}
 function home() {
   window.LiveFigures?.unmount();
   const s = DATA.site;
-  const shown = orderedCourses().filter(c => !isDel(c.id));
-  const hbar = canEdit ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], deletedIds().some(x => /^c\\d+$/.test(x)) ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>` : '';
-  app.innerHTML = `<section class="hero"><div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shown.map(c => dashCourse(c)).join('')}</div>${hbar}`;
+  const hasDeletedCourse = deletedIds().some(x => /^c\d+$/.test(x));
+  const hbar = canEdit
+    ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], hasDeletedCourse ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>`
+    : '';
+  app.innerHTML = `<section class="hero"><div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shownCourses().map(dashCourse).join('')}</div>${hbar}`;
 }
 
+// ---------- sidebar ----------
 function side(c, activeId, fl) {
   const on = id => activeId === id ? 'on' : '';
   const lv = id => window.LiveFigures?.has(id) ? '<span class="lv" title="Has an interactive figure"> </span>' : '';
   const links = `<a href="#${c.id}" class="${on(c.id)}">Overview</a>` + fl.map(s => `<a href="#${s.id}" class="${on(s.id)}"${s.isSub ? ' style="padding-left:26px;font-size:13px"' : ''}>${qpc(s.id)}${clean(secShort(s))}${lv(s.id)}</a>`).join('');
-  const others = orderedCourses().filter(x => x !== c && !isDel(x.id)).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
+  const others = shownCourses().filter(x => x !== c).map(x => `<a href="#${x.id}">${clean(chShort(x))}</a>`).join('');
   const cp = courseProg(c, fl);
   const cpHtml = cp ? `<div class="sbprog">${pbar(cp.pct)}<small>${cp.pct}% complete · ${cp.passed}/${cp.total} tests passed</small></div>` : '';
   return `<aside class="side"><button class="sbtog" data-act="sbtoggle" type="button" title="Hide sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button><h3>${clean(chShort(c))}</h3>${cpHtml}${links}<details><summary>Other courses</summary>${others}</details></aside>`;
 }
 
+// ---------- course or section page ----------
 function page(c, s) {
   const id = s ? s.id : c.id;
-  try { if (!editing) localStorage.setItem('mathResumePage', id); } catch(e) {}
+  try { if (!editing) localStorage.setItem('mathResumePage', id); } catch (e) {}
   const isEd = editing === id;
   const title = s ? secTitle(s) : chTitle(c);
   const body = s ? ovHtml(s.id, s.html) : ovHtml(c.id, c.intro);
   const fl = flat(c);
   const idx = s ? fl.indexOf(s) : -1;
-  const prev = s ? (idx > 0 ? fl[idx - 1] : null) : null;
+  const prev = s && idx > 0 ? fl[idx - 1] : null;
   const next = s ? fl[idx + 1] : fl[0];
   const par = s && s.isSub ? c.sections.find(x => x.id === s.parentId) : null;
-  const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span>${par ? `<a href="#${par.id}">${clean(secShort(par))}</a><span>›</span>` : ''}<span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
   const ci = DATA.chapters.indexOf(c);
+
+  const crumb = `<nav class="crumb"><a href="#home">Home</a><span>›</span>${s ? `<a href="#${c.id}">${clean(chShort(c))}</a><span>›</span>${par ? `<a href="#${par.id}">${clean(secShort(par))}</a><span>›</span>` : ''}<span>${clean(secShort(s))}</span>` : `<span>${clean(chShort(c))}</span>`}</nav>`;
+
   // everything an editor can do with this page sits in one hidden menu
   const gEdit = [['edit', '✎ Edit this page'], ['quizedit', '▤ Add / edit test questions']];
   const gStruct = [];
@@ -499,39 +796,63 @@ function page(c, s) {
   if (s) gDel.push(['delitem', s.isSub ? 'Delete this subsection' : 'Delete this section']);
   if (!s && ci >= baseChapterCount) gDel.push(['delitem', 'Delete this course']);
   if (!s && deletedIds().some(x => x.startsWith('c' + ci + '-s'))) gDel.push(['restore', 'Restore deleted…']);
-  const edBtn = canEdit && !isEd ? `<div class="edhover">${menuBox([gEdit, gStruct, gDel], ov(id) ? '<span class="note">This page has been edited.</span>' : '', true)}</div>` : '';
+  const edBtn = canEdit && !isEd
+    ? `<div class="edhover">${menuBox([gEdit, gStruct, gDel], ov(id) ? '<span class="note">This page has been edited.</span>' : '', true)}</div>`
+    : '';
+
   const tools = isEd ? toolbar(!!ov(id)) : '';
   const kids = !s ? visSections(c) : (s.isSub ? [] : kidsOf(c, s));
-  const list = kids.length ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${qpc(x.id)}${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>` : '';
+  const list = kids.length
+    ? `<ol class="list">${kids.map(x => { const t = clean(secShort(x)); return `<li><a href="#${x.id}"><b>${esc((t.match(/^[\d.]+/) || [''])[0])}</b><span>${qpc(x.id)}${t.replace(/^[\d.]+\s*/, '')}</span></a></li>`; }).join('')}</ol>`
+    : '';
   const content = isEd && srcMode
     ? `<textarea class="src" id="srcBox" spellcheck="false" aria-label="Page HTML">${esc(body)}</textarea>`
     : `<div class="doc" id="docBody"${isEd ? ' contenteditable="true"' : ''}>${body}</div>`;
   const extras = isEd ? '' : (quizCard(id) + (!s ? courseProgBlock(c, fl) : ''));
   const hide = sbHidden();
+
   app.innerHTML = `<div class="wrap${hide ? ' nosb' : ''}"><button class="sbtog fl" data-act="sbtoggle" type="button" title="Show sidebar" aria-label="Toggle sidebar" aria-expanded="${!hide}">☰</button>${side(c, id, fl)}<div>${crumb}${tools}<article class="paper${isEd ? ' editing' : ''}">${edBtn}
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
+
   sizeImgs(); wrapTables();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
 }
 
+// ---------- editor toolbar ----------
 function toolbar(hasEdit) {
   const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${t || label}" type="button">${label}</button>`;
+  const sep = '<span class="sep"></span>';
+  const visual = srcMode ? '' :
+    b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + sep +
+    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') +
+    b('eq', '∑ Equation', 'Insert an equation (LaTeX). Double-click an equation to edit it.') + sep +
+    b('img', '🖼 Insert picture', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
-    ${srcMode ? '' : b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + '<span class="sep"></span>' +
-    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') + b('eq', '∑ Equation', 'Insert an equation (LaTeX). Double-click an equation to edit it.') + '<span class="sep"></span>' +
-    b('img', '🖼 Insert picture', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + '<span class="sep"></span>'}
+    ${visual}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
     ${hasEdit ? b('reset', 'Restore original') : ''}
     <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button">Save</button></div>`;
 }
 
-function sizeImgs() { app.querySelectorAll('.doc img').forEach(i => { const k = i.getAttribute('src'), u = localPics[k]; if (u) { i.dataset.gh = k; i.src = u; } }); app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; }); }
-function wrapTables() { app.querySelectorAll('.doc table').forEach(t => { if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); } }); }
+// ---------- page post-processing ----------
+function sizeImgs() {
+  app.querySelectorAll('.doc img').forEach(i => { const k = i.getAttribute('src'), u = localPics[k]; if (u) { i.dataset.gh = k; i.src = u; } });
+  app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; });
+}
+function wrapTables() {
+  app.querySelectorAll('.doc table').forEach(t => {
+    if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); }
+  });
+}
 
+// ---------- search ----------
 function searchView(q) {
   window.LiveFigures?.unmount();
-  if (!plain) plain = orderedCourses().filter(c => !isDel(c.id)).flatMap(c => [{c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))}, ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))]);
+  if (!plain) plain = shownCourses().flatMap(c => [
+    {c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))},
+    ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))
+  ]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = plain.filter(p => { const hay = (p.t + ' ' + p.x).toLowerCase(); return terms.every(t => hay.includes(t)); }).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
@@ -540,6 +861,7 @@ function searchView(q) {
     <ul class="list">${hits.map(p => `<li class="hit"><a href="#${p.id}" style="display:block"><b style="display:block">${p.t}${p.s ? ' — <span style="color:#667">' + clean(chShort(p.c)) + '</span>' : ''}</b><p>${esc(snip(p))}</p></a></li>`).join('')}</ul></article></div>`;
 }
 
+// ---------- router ----------
 function route() {
   if (!DATA) return;
   NUM = null;
@@ -554,9 +876,11 @@ function route() {
   if (m && (c = DATA.chapters[+m[1]]) && !isDel(c.id)) { page(c, null); return; }
   home();
 }
-window.addEventListener('hashchange', () => { if (editing) toast('Your unsaved edits were discarded.'); editing = null; srcMode = false; route(); scrollTo(0, 0); });
-
-let qT; qEl.addEventListener('input', e => {
+window.addEventListener('hashchange', () => {
+  if (editing) toast('Your unsaved edits were discarded.');
+  editing = null; srcMode = false; route(); scrollTo(0, 0);
+});
+qEl.addEventListener('input', e => {
   clearTimeout(qT);
   qT = setTimeout(() => {
     if (e.target.value.trim()) { if (location.hash !== '#search') location.hash = 'search'; else route(); }
@@ -565,15 +889,20 @@ let qT; qEl.addEventListener('input', e => {
 });
 
 
-// ---------- Google search suggestions ----------
-// Skipped when the search box is not in index.html, so a missing element can never stop the whole site from loading
+/* ==========================================================================
+   9. GOOGLE SEARCH SUGGESTIONS
+   Skipped when the search box is not in index.html, so a missing element can
+   never stop the whole site from loading.
+   ========================================================================== */
 if ($('googleSearchBox') && $('googleQ') && $('googleResults')) {
   const box = $('googleSearchBox'), input = $('googleQ'), panel = $('googleResults');
   let timer = null, controller = null;
   const searchUrl = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
+  const link = (href, icon, text, cls = '', extra = '') => `<a${cls ? ` class="${cls}"` : ''}${extra} href="${href}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">${icon}</span><span>${text}</span></a>`;
+
   const render = (items, query) => {
-    const rows = items.map((item, i) => `<a role="option" href="${searchUrl(item)}" target="_blank" rel="noopener noreferrer" data-index="${i}"><span aria-hidden="true">⌕</span><span>${esc(item)}</span></a>`).join('');
-    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows}<a class="gfoot" href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+    const rows = items.map((item, i) => link(searchUrl(item), '⌕', esc(item), '', ` role="option" data-index="${i}"`)).join('');
+    panel.innerHTML = `<div class="ghead">Google suggestions</div>${rows}${link(searchUrl(query), '↗', `Search Google for “${esc(query)}”`, 'gfoot')}`;
     box.classList.add('open');
   };
   const load = async query => {
@@ -588,7 +917,7 @@ if ($('googleSearchBox') && $('googleQ') && $('googleResults')) {
       render(Array.isArray(data[1]) ? data[1].slice(0, 8) : [], query);
     } catch (error) {
       if (error.name !== 'AbortError' && input.value.trim() === query) {
-        panel.innerHTML = `<a href="${searchUrl(query)}" target="_blank" rel="noopener noreferrer"><span>↗</span><span>Search Google for “${esc(query)}”</span></a>`;
+        panel.innerHTML = link(searchUrl(query), '↗', `Search Google for “${esc(query)}”`);
         box.classList.add('open');
       }
     }
@@ -597,8 +926,7 @@ if ($('googleSearchBox') && $('googleQ') && $('googleResults')) {
     clearTimeout(timer);
     const query = input.value.trim();
     if (!query) { panel.innerHTML = ''; box.classList.remove('open'); return; }
-    // Show a working Google search link immediately; autocomplete is optional.
-    render([], query);
+    render([], query);   // show a working Google search link immediately; autocomplete is optional
     timer = setTimeout(() => load(query), 180);
   });
   input.addEventListener('keydown', event => {
@@ -609,21 +937,49 @@ if ($('googleSearchBox') && $('googleQ') && $('googleResults')) {
   box.addEventListener('mouseenter', () => { if (input.value.trim() && panel.innerHTML) box.classList.add('open'); });
 }
 
-// ---------- editing ----------
-let savedRange = null, selImg = null;
-const curId = () => location.hash.slice(1);
-const keepSel = () => { const s = getSelection(); if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
 
-function currentHtml() { return srcMode ? $('srcBox').value : $('docBody').innerHTML; }
+/* ==========================================================================
+   10. EDITING CORE
+   ========================================================================== */
+const keepSel = () => {
+  const s = getSelection();
+  if (s.rangeCount && app.querySelector('#docBody')?.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange();
+};
+const currentHtml = () => srcMode ? $('srcBox').value : $('docBody').innerHTML;
+function restore(r) {
+  const d = $('docBody'); if (!d) return;
+  d.focus();
+  if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+}
+
 function startEdit() { const info = anchorInfo(); editing = curId(); srcMode = false; route(); restoreScroll(info); }
 // Leaves edit mode and shows the page again at the same place (pass anchorInfo() taken before saving)
 function stopEdit(info) { closePop(); editing = null; srcMode = false; route(); if (info) restoreScroll(info); }
 
-// toolbar actions that only run a browser editing command
-const CMD = {bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
-async function linkAction() { const r = savedRange; const u = await ask('Link address', 'https://'); if (u && /^https:\/\//.test(u)) { restore(r); exec('createLink', u); } else if (u) toast('Use an address that starts with https://'); }
-function imgAction() { pickImage((url, path) => { restore(savedRange); exec('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`); sizeImgs(); }); }
+// Keep the draft while switching between visual and HTML modes: render once with the draft as a temporary override
+function overridesDraft(html, title) {
+  const id = editing, keep = overrides[id];
+  overrides[id] = {html, title}; route();
+  if (keep) overrides[id] = keep; else delete overrides[id];
+}
 function srcToggle() { const h = currentHtml(), t = $('ttl').innerHTML, y = scrollY; srcMode = !srcMode; overridesDraft(h, t); scrollTo(0, y); }
+
+// ---------- toolbar actions ----------
+// Actions that only run a browser editing command
+const CMD = {bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
+
+async function linkAction() {
+  const r = savedRange, u = await ask('Link address', 'https://');
+  if (u && /^https:\/\//.test(u)) { restore(r); exec('createLink', u); }
+  else if (u) toast('Use an address that starts with https://');
+}
+function imgAction() {
+  pickImage((url, path) => {
+    restore(savedRange);
+    exec('insertHTML', `<p><img src="${esc(url)}"${path ? ` data-gh="${esc(path)}"` : ''} data-w="5.5" alt=""></p>`);
+    sizeImgs();
+  });
+}
 async function resetPage() {
   if (!await confirmYes('Restore the original text and pictures from the document for this page? Type YES to confirm.')) return;
   try {
@@ -633,6 +989,24 @@ async function resetPage() {
     delete overrides[id]; plain = null; toast('Original restored.'); stopEdit(info);
   } catch (err) { toast('Could not restore: ' + (err.message || err)); }
 }
+async function save() {
+  if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+  const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
+  if (html === null || title === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  const info = anchorInfo();   // where you are on the page, so the page opens at the same spot after saving
+  const id = editing, btn = app.querySelector('[data-act=save]');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const val = {id, html, title, at: Date.now()};
+    if (backend === 'github') { val.by = gh.login; await ghEdits(cur => { cur[id] = val; }, `Edit ${id} (by ${gh.login})`); fileEdits[id] = val; }
+    else await db.doc('edits/' + id).set(val);
+    overrides[id] = val; plain = null;
+    toast(backend === 'github' ? 'Saved to GitHub. Visitors see it after the site refreshes (about 1–2 minutes).' : 'Saved. Everyone now sees the new version.', 5000);
+    stopEdit(info);
+  } catch (err) { btn.disabled = false; btn.textContent = 'Save'; toast('Could not save: ' + (err.message || err), 5000); }
+}
+
+// ---------- action table ----------
 const ACT = {
   sbtoggle: toggleSidebar, edit: startEdit, addsec: addSection, addsub: addSubsection, addcourse: addCourse, sortcourses: sortCourses,
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
@@ -640,7 +1014,6 @@ const ACT = {
   cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
   taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
-
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
   const btn = e.target.closest('[data-act]');
@@ -654,45 +1027,26 @@ app.addEventListener('click', e => {
   if (ACT[a]) return ACT[a]();
 });
 
-// keep the draft while switching between visual and HTML modes: render once with the draft as a temporary override
-function overridesDraft(html, title) { const id = editing, keep = overrides[id]; overrides[id] = {html, title}; route(); if (keep) overrides[id] = keep; else delete overrides[id]; }
-
-function restore(r) { const d = $('docBody'); if (!d) return; d.focus(); if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }
-
-async function save() {
-  if (!backend) { toast('Sign in as an editor to save changes.'); return; }
-  const html = sanitize(fixGh(currentHtml())), title = sanitize($('ttl').innerHTML);
-  if (html === null || title === null) { toast('The editor is still loading, try again in a moment.'); return; }
-  const info = anchorInfo();   // where you are on the page, so the page opens at the same spot after saving
-  const id = editing, btn = app.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
-  try {
-    const val = {id, html, title, at: Date.now()};
-    if (backend === 'github') { val.by = gh.login; await ghEdits(cur => { cur[id] = val; }, `Edit ${id} (by ${gh.login})`); fileEdits[id] = val; }
-    else await db.doc('edits/' + id).set(val);
-    overrides[id] = val; plain = null; toast(backend === 'github' ? 'Saved to GitHub. Visitors see it after the site refreshes (about 1–2 minutes).' : 'Saved. Everyone now sees the new version.', 5000); stopEdit(info); }
-  catch (err) { btn.disabled = false; btn.textContent = 'Save'; toast('Could not save: ' + (err.message || err), 5000); }
+// ---------- pictures ----------
+function pickImage(cb) {
+  if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; }
+  onPicked = cb; fileIn.value = ''; fileIn.click();
 }
-
-// pictures
-const fileIn = $('file');
-let onPicked = null;
-function pickImage(cb) { if (!assets && backend !== 'github') { toast('Picture uploads are only available to editors of this website.'); return; } onPicked = cb; fileIn.value = ''; fileIn.click(); }
 fileIn.addEventListener('change', async () => {
   const f = fileIn.files[0]; if (!f || !onPicked) return;
   toast('Uploading picture…');
   try {
     if (backend === 'github') { const path = await ghUpload(f); const url = URL.createObjectURL(f); localPics[path] = url; onPicked(url, path); }
     else { const r = await assets.upload(f); onPicked(r.url || '/_blob/' + r.id); }
-    toast('Picture added. Remember to Save.'); }
-  catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
+    toast('Picture added. Remember to Save.');
+  } catch (err) { toast('Upload failed: ' + (err.message || err), 5000); }
   onPicked = null;
 });
-let pop = null;
 function closePop() { pop?.remove(); pop = null; selImg?.classList.remove('sel'); selImg = null; }
 function imgPop(img) {
   closePop(); selImg = img; img.classList.add('sel');
   pop = document.createElement('div'); pop.className = 'pop';
-  pop.innerHTML = `<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>`;
+  pop.innerHTML = '<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>';
   document.body.appendChild(pop);
   const r = img.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
@@ -708,119 +1062,13 @@ function imgPop(img) {
   });
 }
 document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && !e.target.closest('.editing .doc img')) closePop(); });
-
-function ask(q, v) {
-  return new Promise(res => {
-    const d = modal(`<div role="dialog" aria-modal="true"><h4></h4><input type="text"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n">Cancel</button><button class="btn pri" data-a="y">OK</button></div></div>`);
-    d.querySelector('h4').textContent = q; const i = d.querySelector('input'); i.value = v; i.focus();
-    const done = r => { d.remove(); res(r); };
-    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(i.value.trim()); if (a === 'n' || e.target === d) done(null); });
-    i.addEventListener('keydown', e => { if (e.key === 'Enter') done(i.value.trim()); if (e.key === 'Escape') done(null); });
-  });
-}
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
 
-// ---------- dialog: add with position ----------
-function askAdd(heading, rows, placeholder) {
-  return new Promise(res => {
-    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Title<input type="text" class="at"></label><label style="display:block;font-size:14px">Position (a number)<input type="text" inputmode="numeric" class="ap"></label><div class="ax" style="max-height:150px;overflow:auto;font-size:13px;margin:0 0 12px;color:#445"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Add</button></div></div>');
-    d.querySelector('h4').textContent = heading;
-    const t = d.querySelector('.at'), p = d.querySelector('.ap'), ex = d.querySelector('.ax');
-    p.placeholder = placeholder;
-    if (rows.length) { const lead = document.createElement('div'); lead.style.fontWeight = 'bold'; lead.textContent = 'Existing (the new one takes the position you type and the rest move down):'; ex.appendChild(lead); }
-    rows.forEach(r => { const row = document.createElement('div'); row.textContent = r; ex.appendChild(row); });
-    const done = ok => { const n = parseInt(p.value, 10); d.remove(); res(ok ? {text: t.value.trim(), pos: n >= 1 ? n : null} : null); };
-    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
-    d.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
-    t.focus();
-  });
-}
-// ---------- end dialog ----------
 
-// ---------- add / delete / move / restore pages from the website ----------
-// Everything is saved in edits.json under these keys:
-//   _courses  new courses     _added  new sections     _subs  new subsections
-//   _deleted  ids of hidden pages (can be restored)
-//   _order    display order: {courses:[ids], "c1":[section ids], "c1-s2":[subsection ids]}
-//   _quiz     tests: {pageId: {m: [...], w: [...]}}
-// Page ids never change, so links, interactive figures and old edits keep working.
-const listOf = k => Array.isArray(fileEdits[k]) ? fileEdits[k] : [];
-const addedList = () => listOf('_added');
-const deletedIds = () => listOf('_deleted');
-const isDel = id => deletedIds().includes(id);
-// The list stored under key k in an edits object (created when missing)
-const listIn = (cur, k) => Array.isArray(cur[k]) ? cur[k] : (cur[k] = []);
-const deletedIn = cur => Array.isArray(cur._deleted) ? cur._deleted : [];
-const orderMap = () => (fileEdits._order && typeof fileEdits._order === 'object' && !Array.isArray(fileEdits._order)) ? fileEdits._order : {};
-const orderObj = cur => (cur._order && typeof cur._order === 'object' && !Array.isArray(cur._order)) ? cur._order : (cur._order = {});
-function byOrder(items, key, om) {
-  const o = (om || orderMap())[key];
-  if (!Array.isArray(o)) return items.slice();
-  const pos = new Map(o.map((id, i) => [id, i]));
-  const p = x => pos.has(x.id) ? pos.get(x.id) : Infinity;
-  return items.slice().sort((a, b) => p(a) < p(b) ? -1 : p(a) > p(b) ? 1 : 0);
-}
-const isNumberedCourse = c => /^\s*\d/.test(String(ovTitle(c.id, c.title)));
-const orderedCourses = () => byOrder(DATA.chapters, 'courses');
-const visSections = c => byOrder(c.sections.filter(s => !isDel(s.id)), c.id);
-const kidsAll = (c, s) => (c.subs || []).filter(u => u.parentId === s.id);
-const kidsOf = (c, s) => byOrder(kidsAll(c, s).filter(u => !isDel(u.id)), s.id);
-const flat = c => visSections(c).flatMap(s => [s, ...kidsOf(c, s)]);
-const hidden = (c, x) => isDel(c.id) || isDel(x.id) || !!(x.isSub && isDel(x.parentId));
-
-// Display numbers follow the order: course 2 > section 2.3 > subsection 2.3.1
-function buildNum() {
-  const out = {};
-  let k = 0;
-  orderedCourses().filter(c => !isDel(c.id)).forEach(c => {
-    if (!isNumberedCourse(c)) return;
-    const cn = String(++k); out[c.id] = cn;
-    visSections(c).forEach((s, i) => {
-      const sn = cn + '.' + (i + 1); out[s.id] = sn;
-      kidsOf(c, s).forEach((u, j) => { out[u.id] = sn + '.' + (j + 1); });
-    });
-  });
-  return out;
-}
-const num = id => (NUM || (NUM = buildNum()))[id];
-
-// Rebuilds new courses, sections and subsections inside DATA from edits.json
-function applyAdded() {
-  if (!DATA) return;
-  DATA.chapters.length = Math.min(DATA.chapters.length, baseChapterCount);
-  DATA.chapters.forEach((c, i) => { if (baseCounts[i] !== undefined) c.sections.length = baseCounts[i]; c.subs = []; });
-  for (const k of listOf('_courses')) {
-    if (!k || k.id !== 'c' + DATA.chapters.length) continue;
-    const t = esc(String(k.title || '').slice(0, 160));
-    DATA.chapters.push({id: k.id, title: t, short: t, intro: '', sections: [], subs: []});
-  }
-  for (const a of addedList()) {
-    const c = a && DATA.chapters[a.chapter];
-    if (!c || a.id !== 'c' + a.chapter + '-s' + (c.sections.length + 1)) continue;
-    const t = esc(String(a.title || '').slice(0, 160));
-    c.sections.push({id: a.id, title: t, short: t, html: ''});
-  }
-  for (const u of listOf('_subs')) {
-    const c = u && DATA.chapters[u.chapter];
-    const par = c && c.sections.find(x => x.id === u.section);
-    if (!par || u.id !== par.id + '-u' + (kidsAll(c, par).length + 1)) continue;
-    const t = esc(String(u.title || '').slice(0, 160));
-    c.subs.push({id: u.id, title: t, short: t, html: '', parentId: par.id, isSub: true});
-  }
-  DATA.chapters.forEach((c, i) => { c.sections.forEach(s => { s.ci = i; }); c.subs.forEach(u => { u.ci = i; }); });
-  NUM = null;
-}
-
-function findItem(id) {
-  let m = String(id).match(/^c(\d+)-s\d+-u\d+$/);
-  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.subs.find(x => x.id === id)) || null; }
-  m = String(id).match(/^c(\d+)-s(\d+)$/);
-  if (m) { const c = DATA.chapters[+m[1]]; return (c && c.sections[+m[2] - 1]) || null; }
-  m = String(id).match(/^c(\d+)$/);
-  return m ? (DATA.chapters[+m[1]] || null) : null;
-}
-const labelOf = id => { const it = findItem(id); return it ? textOf(/^c\d+$/.test(id) ? chTitle(it) : secTitle(it)) : ''; };
-const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.?\s*/, '');
+/* ==========================================================================
+   11. COURSE STRUCTURE: add / delete / move / restore
+   Delete = hide from the website (can be restored later).
+   ========================================================================== */
 
 // Put newId at position pos (1 = first) among the visible siblings; no pos = at the end
 function insertInto(cur, items, key, keep, newId, pos) {
@@ -845,12 +1093,20 @@ function moveIn(cur, x, id, dir) {
   om[x.key] = all;
   return true;
 }
+// Where an item lives: the sibling list, its order key and which siblings take part in ordering
 function ctxOf(id) {
   const it = findItem(id); if (!it) return null;
   if (/^c\d+$/.test(id)) return {it, items: DATA.chapters, key: 'courses', keep: isNumberedCourse};
   const c = DATA.chapters[it.ci];
   if (it.isSub) return {it, items: kidsAll(c, c.sections.find(x => x.id === it.parentId)), key: it.parentId, keep: () => true};
   return {it, items: c.sections, key: c.id, keep: () => true};
+}
+
+function afterAdd(newId, message) {
+  syncOverrides(); applyAdded();
+  toast(message, 5000);
+  location.hash = newId;
+  setTimeout(() => { if (curId() === newId) startEdit(); }, 80);
 }
 
 // ＋ Add section (you choose the position)
@@ -902,12 +1158,11 @@ async function addSubsection() {
 // ＋ Add course (alphabetical place unless you type a position)
 async function addCourse() {
   if (backend !== 'github') { toast('Sign in as an editor first.'); return; }
-  const numbered = orderedCourses().filter(x => !isDel(x.id) && isNumberedCourse(x));
+  const numbered = shownCourses().filter(isNumberedCourse);
   const r = await askAdd('New course', numbered.map(x => textOf(chTitle(x))), 'Empty = alphabetical place');
   if (!r || !clean(r.text)) return;
   const text = clean(r.text).slice(0, 120);
-  let pos = r.pos;
-  if (!pos) pos = numbered.filter(x => plainTitle(x).localeCompare(text, undefined, {sensitivity: 'base'}) < 0).length + 1;
+  const pos = r.pos || numbered.filter(x => plainTitle(x).localeCompare(text, undefined, {sensitivity: 'base'}) < 0).length + 1;
   let newId = '';
   try {
     await ghEdits(cur => {
@@ -950,14 +1205,6 @@ async function moveItem(dir) {
   } catch (err) { toast('Could not move: ' + (err.message || err), 6000); }
 }
 
-function afterAdd(newId, message) {
-  syncOverrides(); applyAdded();
-  toast(message, 5000);
-  location.hash = newId;
-  setTimeout(() => { if (curId() === newId) startEdit(); }, 80);
-}
-
-// Delete = hide from the website (can be restored later)
 async function deleteItem() {
   const id = curId(), it = backend === 'github' && findItem(id);
   if (!it) return;
@@ -980,7 +1227,9 @@ async function restoreItem(id) {
 }
 
 function restoreDialog(scope) {
-  const rows = deletedIds().filter(id => scope === 'courses' ? /^c\d+$/.test(id) : id.startsWith('c' + scope + '-s')).map(id => ({id, label: labelOf(id)})).filter(r => r.label);
+  const rows = deletedIds()
+    .filter(id => scope === 'courses' ? /^c\d+$/.test(id) : id.startsWith('c' + scope + '-s'))
+    .map(id => ({id, label: labelOf(id)})).filter(r => r.label);
   if (!rows.length) { toast('Nothing to restore.'); return; }
   const d = modal('<div role="dialog" aria-modal="true"><h4>Restore deleted pages</h4><div class="rs"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-a="n" type="button">Close</button></div></div>');
   const box = d.querySelector('.rs');
@@ -997,293 +1246,166 @@ function restoreDialog(scope) {
   });
 }
 
-// ---------- equations: type LaTeX, saved as real MathML (needs temml.min.js) ----------
 
-// ---------- equations: expanded MathType-style symbol and template library ----------
+/* ==========================================================================
+   12. EQUATIONS
+   Type LaTeX, saved as real MathML (needs temml.min.js).
+   ========================================================================== */
+
+// MathType-style symbol and template library: [category, [[button label, LaTeX], ...]]
 const EQ_GROUPS = [
-
   ['Basic', [
-    ['+','+'], ['−','-'], ['×','\\times'], ['÷','\\div'],
-    ['=','='], ['≠','\\ne'], ['±','\\pm'], ['∓','\\mp'],
-    ['·','\\cdot'], ['∘','\\circ'], ['%','\\%'],
-    ['∞','\\infty'], ['!','!'], ['∝','\\propto'],
-    ['∴','\\therefore'], ['∵','\\because'],
-    ['…','\\ldots'], ['⋯','\\cdots'], ['′','\\prime']
+    ['+', '+'], ['−', '-'], ['×', '\\times'], ['÷', '\\div'], ['=', '='], ['≠', '\\ne'], ['±', '\\pm'], ['∓', '\\mp'],
+    ['·', '\\cdot'], ['∘', '\\circ'], ['%', '\\%'], ['∞', '\\infty'], ['!', '!'], ['∝', '\\propto'],
+    ['∴', '\\therefore'], ['∵', '\\because'], ['…', '\\ldots'], ['⋯', '\\cdots'], ['′', '\\prime']
   ]],
-
   ['Greek', [
-    ['α','\\alpha'], ['β','\\beta'], ['γ','\\gamma'],
-    ['δ','\\delta'], ['ε','\\varepsilon'], ['ζ','\\zeta'],
-    ['η','\\eta'], ['θ','\\theta'], ['ι','\\iota'],
-    ['κ','\\kappa'], ['λ','\\lambda'], ['μ','\\mu'],
-    ['ν','\\nu'], ['ξ','\\xi'], ['ο','o'],
-    ['π','\\pi'], ['ρ','\\rho'], ['σ','\\sigma'],
-    ['τ','\\tau'], ['υ','\\upsilon'], ['φ','\\varphi'],
-    ['χ','\\chi'], ['ψ','\\psi'], ['ω','\\omega'],
-    ['Γ','\\Gamma'], ['Δ','\\Delta'], ['Θ','\\Theta'],
-    ['Λ','\\Lambda'], ['Ξ','\\Xi'], ['Π','\\Pi'],
-    ['Σ','\\Sigma'], ['Υ','\\Upsilon'], ['Φ','\\Phi'],
-    ['Ψ','\\Psi'], ['Ω','\\Omega']
+    ['α', '\\alpha'], ['β', '\\beta'], ['γ', '\\gamma'], ['δ', '\\delta'], ['ε', '\\varepsilon'], ['ζ', '\\zeta'],
+    ['η', '\\eta'], ['θ', '\\theta'], ['ι', '\\iota'], ['κ', '\\kappa'], ['λ', '\\lambda'], ['μ', '\\mu'],
+    ['ν', '\\nu'], ['ξ', '\\xi'], ['ο', 'o'], ['π', '\\pi'], ['ρ', '\\rho'], ['σ', '\\sigma'],
+    ['τ', '\\tau'], ['υ', '\\upsilon'], ['φ', '\\varphi'], ['χ', '\\chi'], ['ψ', '\\psi'], ['ω', '\\omega'],
+    ['Γ', '\\Gamma'], ['Δ', '\\Delta'], ['Θ', '\\Theta'], ['Λ', '\\Lambda'], ['Ξ', '\\Xi'], ['Π', '\\Pi'],
+    ['Σ', '\\Sigma'], ['Υ', '\\Upsilon'], ['Φ', '\\Phi'], ['Ψ', '\\Psi'], ['Ω', '\\Omega']
   ]],
-
   ['Relations', [
-    ['<','<'], ['>','>'], ['≤','\\leq'], ['≥','\\geq'],
-    ['≪','\\ll'], ['≫','\\gg'], ['≈','\\approx'],
-    ['≃','\\simeq'], ['≅','\\cong'], ['≡','\\equiv'],
-    ['∼','\\sim'], ['≍','\\asymp'], ['∝','\\propto'],
-    ['⊥','\\perp'], ['∥','\\parallel'], ['∣','\\mid'],
-    ['∤','\\nmid'], ['≺','\\prec'], ['≻','\\succ'],
-    ['≼','\\preceq'], ['≽','\\succeq'], ['≔','\\coloneqq']
+    ['<', '<'], ['>', '>'], ['≤', '\\leq'], ['≥', '\\geq'], ['≪', '\\ll'], ['≫', '\\gg'], ['≈', '\\approx'],
+    ['≃', '\\simeq'], ['≅', '\\cong'], ['≡', '\\equiv'], ['∼', '\\sim'], ['≍', '\\asymp'], ['∝', '\\propto'],
+    ['⊥', '\\perp'], ['∥', '\\parallel'], ['∣', '\\mid'], ['∤', '\\nmid'], ['≺', '\\prec'], ['≻', '\\succ'],
+    ['≼', '\\preceq'], ['≽', '\\succeq'], ['≔', '\\coloneqq']
   ]],
-
   ['Sets and Logic', [
-    ['∈','\\in'], ['∉','\\notin'], ['∋','\\ni'],
-    ['⊂','\\subset'], ['⊃','\\supset'],
-    ['⊆','\\subseteq'], ['⊇','\\supseteq'],
-    ['⊄','\\not\\subset'], ['∪','\\cup'],
-    ['∩','\\cap'], ['∖','\\setminus'],
-    ['∅','\\emptyset'], ['∀','\\forall'],
-    ['∃','\\exists'], ['∄','\\nexists'],
-    ['¬','\\neg'], ['∧','\\land'], ['∨','\\lor'],
-    ['⇒','\\Rightarrow'], ['⇔','\\Leftrightarrow'],
-    ['⊕','\\oplus'], ['⊗','\\otimes'],
-    ['⊙','\\odot'], ['△','\\triangle']
+    ['∈', '\\in'], ['∉', '\\notin'], ['∋', '\\ni'], ['⊂', '\\subset'], ['⊃', '\\supset'],
+    ['⊆', '\\subseteq'], ['⊇', '\\supseteq'], ['⊄', '\\not\\subset'], ['∪', '\\cup'], ['∩', '\\cap'], ['∖', '\\setminus'],
+    ['∅', '\\emptyset'], ['∀', '\\forall'], ['∃', '\\exists'], ['∄', '\\nexists'],
+    ['¬', '\\neg'], ['∧', '\\land'], ['∨', '\\lor'], ['⇒', '\\Rightarrow'], ['⇔', '\\Leftrightarrow'],
+    ['⊕', '\\oplus'], ['⊗', '\\otimes'], ['⊙', '\\odot'], ['△', '\\triangle']
   ]],
-
   ['Arrows', [
-    ['→','\\rightarrow'], ['←','\\leftarrow'],
-    ['↔','\\leftrightarrow'], ['↑','\\uparrow'],
-    ['↓','\\downarrow'], ['↕','\\updownarrow'],
-    ['⇒','\\Rightarrow'], ['⇐','\\Leftarrow'],
-    ['⇔','\\Leftrightarrow'], ['↦','\\mapsto'],
-    ['⟶','\\longrightarrow'], ['⟵','\\longleftarrow'],
-    ['⟷','\\longleftrightarrow'],
-    ['⟹','\\Longrightarrow'],
-    ['⟺','\\Longleftrightarrow'],
-    ['↗','\\nearrow'], ['↘','\\searrow'],
-    ['↙','\\swarrow'], ['↖','\\nwarrow']
+    ['→', '\\rightarrow'], ['←', '\\leftarrow'], ['↔', '\\leftrightarrow'], ['↑', '\\uparrow'], ['↓', '\\downarrow'], ['↕', '\\updownarrow'],
+    ['⇒', '\\Rightarrow'], ['⇐', '\\Leftarrow'], ['⇔', '\\Leftrightarrow'], ['↦', '\\mapsto'],
+    ['⟶', '\\longrightarrow'], ['⟵', '\\longleftarrow'], ['⟷', '\\longleftrightarrow'],
+    ['⟹', '\\Longrightarrow'], ['⟺', '\\Longleftrightarrow'],
+    ['↗', '\\nearrow'], ['↘', '\\searrow'], ['↙', '\\swarrow'], ['↖', '\\nwarrow']
   ]],
-
   ['Fractions and Roots', [
-    ['a/b','\\frac{a}{b}'],
-    ['dfrac','\\dfrac{a}{b}'],
-    ['tfrac','\\tfrac{a}{b}'],
-    ['√x','\\sqrt{x}'],
-    ['ⁿ√x','\\sqrt[n]{x}'],
-    ['Mixed','a+\\frac{b}{c}'],
-    ['Complex fraction','\\frac{\\frac{a}{b}}{\\frac{c}{d}}'],
-    ['Partial fraction','\\frac{A}{x-a}+\\frac{B}{x-b}'],
-    ['Rational','\\frac{P(x)}{Q(x)}'],
-    ['Absolute','\\left|x\\right|'],
-    ['Norm','\\left\\|x\\right\\|'],
-    ['Floor','\\lfloor x\\rfloor'],
-    ['Ceiling','\\lceil x\\rceil']
+    ['a/b', '\\frac{a}{b}'], ['dfrac', '\\dfrac{a}{b}'], ['tfrac', '\\tfrac{a}{b}'],
+    ['√x', '\\sqrt{x}'], ['ⁿ√x', '\\sqrt[n]{x}'], ['Mixed', 'a+\\frac{b}{c}'],
+    ['Complex fraction', '\\frac{\\frac{a}{b}}{\\frac{c}{d}}'],
+    ['Partial fraction', '\\frac{A}{x-a}+\\frac{B}{x-b}'],
+    ['Rational', '\\frac{P(x)}{Q(x)}'],
+    ['Absolute', '\\left|x\\right|'], ['Norm', '\\left\\|x\\right\\|'],
+    ['Floor', '\\lfloor x\\rfloor'], ['Ceiling', '\\lceil x\\rceil']
   ]],
-
   ['Scripts', [
-    ['x²','x^{2}'], ['xⁿ','x^{n}'],
-    ['x₁','x_{1}'], ['xᵢ','x_{i}'],
-    ['xᵢ²','x_{i}^{2}'],
-    ['x_i^n','x_{i}^{n}'],
-    ['a^b_c','a_{c}^{b}'],
-    ['e^x','e^{x}'],
-    ['10ⁿ','10^{n}'],
-    ['a_{n+1}','a_{n+1}'],
-    ['x_{ij}','x_{ij}'],
-    ['x^{(n)}','x^{(n)}']
+    ['x²', 'x^{2}'], ['xⁿ', 'x^{n}'], ['x₁', 'x_{1}'], ['xᵢ', 'x_{i}'], ['xᵢ²', 'x_{i}^{2}'],
+    ['x_i^n', 'x_{i}^{n}'], ['a^b_c', 'a_{c}^{b}'], ['e^x', 'e^{x}'], ['10ⁿ', '10^{n}'],
+    ['a_{n+1}', 'a_{n+1}'], ['x_{ij}', 'x_{ij}'], ['x^{(n)}', 'x^{(n)}']
   ]],
-
   ['Brackets', [
-    ['( )','\\left(x\\right)'],
-    ['[ ]','\\left[x\\right]'],
-    ['{ }','\\left\\{x\\right\\}'],
-    ['| |','\\left|x\\right|'],
-    ['‖ ‖','\\left\\|x\\right\\|'],
-    ['⟨ ⟩','\\left\\langle x,y\\right\\rangle'],
-    ['⌊ ⌋','\\left\\lfloor x\\right\\rfloor'],
-    ['⌈ ⌉','\\left\\lceil x\\right\\rceil'],
-    ['Big parentheses','\\Bigl( x \\Bigr)'],
-    ['Cases bracket','\\begin{cases}a,&x>0\\\\b,&x\\leq0\\end{cases}']
+    ['( )', '\\left(x\\right)'], ['[ ]', '\\left[x\\right]'], ['{ }', '\\left\\{x\\right\\}'],
+    ['| |', '\\left|x\\right|'], ['‖ ‖', '\\left\\|x\\right\\|'],
+    ['⟨ ⟩', '\\left\\langle x,y\\right\\rangle'], ['⌊ ⌋', '\\left\\lfloor x\\right\\rfloor'], ['⌈ ⌉', '\\left\\lceil x\\right\\rceil'],
+    ['Big parentheses', '\\Bigl( x \\Bigr)'],
+    ['Cases bracket', '\\begin{cases}a,&x>0\\\\b,&x\\leq0\\end{cases}']
   ]],
-
   ['Accents', [
-    ['x̄','\\overline{x}'],
-    ['x̂','\\hat{x}'],
-    ['x̃','\\tilde{x}'],
-    ['x⃗','\\vec{x}'],
-    ['ẋ','\\dot{x}'],
-    ['ẍ','\\ddot{x}'],
-    ['x⃛','\\dddot{x}'],
-    ['x̆','\\breve{x}'],
-    ['x̌','\\check{x}'],
-    ['x⃛','\\dddot{x}'],
-    ['AB̅','\\overline{AB}'],
-    ['AB̂','\\widehat{AB}'],
-    ['AB̃','\\widetilde{AB}'],
-    ['Underbar','\\underline{x}'],
-    ['Overbrace','\\overbrace{a+b}^{n}'],
-    ['Underbrace','\\underbrace{a+b}_{n}']
+    ['x̄', '\\overline{x}'], ['x̂', '\\hat{x}'], ['x̃', '\\tilde{x}'], ['x⃗', '\\vec{x}'],
+    ['ẋ', '\\dot{x}'], ['ẍ', '\\ddot{x}'], ['x⃛', '\\dddot{x}'], ['x̆', '\\breve{x}'], ['x̌', '\\check{x}'],
+    ['AB̅', '\\overline{AB}'], ['AB̂', '\\widehat{AB}'], ['AB̃', '\\widetilde{AB}'],
+    ['Underbar', '\\underline{x}'], ['Overbrace', '\\overbrace{a+b}^{n}'], ['Underbrace', '\\underbrace{a+b}_{n}']
   ]],
-
   ['Sums and Products', [
-    ['Σ','\\sum_{i=1}^{n} a_i'],
-    ['Σ∞','\\sum_{n=1}^{\\infty} a_n'],
-    ['Π','\\prod_{i=1}^{n} a_i'],
-    ['Coprod','\\coprod_{i=1}^{n} a_i'],
-    ['Union','\\bigcup_{i=1}^{n} A_i'],
-    ['Intersection','\\bigcap_{i=1}^{n} A_i'],
-    ['Big union','\\bigcup_{i\\in I} A_i'],
-    ['Big intersection','\\bigcap_{i\\in I} A_i'],
-    ['Limit sum','\\lim_{n\\to\\infty}\\sum_{i=1}^{n}a_i']
+    ['Σ', '\\sum_{i=1}^{n} a_i'], ['Σ∞', '\\sum_{n=1}^{\\infty} a_n'],
+    ['Π', '\\prod_{i=1}^{n} a_i'], ['Coprod', '\\coprod_{i=1}^{n} a_i'],
+    ['Union', '\\bigcup_{i=1}^{n} A_i'], ['Intersection', '\\bigcap_{i=1}^{n} A_i'],
+    ['Big union', '\\bigcup_{i\\in I} A_i'], ['Big intersection', '\\bigcap_{i\\in I} A_i'],
+    ['Limit sum', '\\lim_{n\\to\\infty}\\sum_{i=1}^{n}a_i']
   ]],
-
   ['Integrals', [
-    ['∫','\\int f(x)\\,dx'],
-    ['Definite','\\int_{a}^{b} f(x)\\,dx'],
-    ['Double','\\iint_D f(x,y)\\,dA'],
-    ['Triple','\\iiint_V f(x,y,z)\\,dV'],
-    ['Contour','\\oint_C f(z)\\,dz'],
-    ['Closed double','\\oiint_S f\\,dS'],
-    ['∫∞','\\int_{0}^{\\infty} f(x)\\,dx'],
-    ['∫∫','\\int_{a}^{b}\\int_{c}^{d}f(x,y)\\,dy\\,dx'],
-    ['Average','\\frac{1}{b-a}\\int_a^b f(x)\\,dx']
+    ['∫', '\\int f(x)\\,dx'], ['Definite', '\\int_{a}^{b} f(x)\\,dx'],
+    ['Double', '\\iint_D f(x,y)\\,dA'], ['Triple', '\\iiint_V f(x,y,z)\\,dV'],
+    ['Contour', '\\oint_C f(z)\\,dz'], ['Closed double', '\\oiint_S f\\,dS'],
+    ['∫∞', '\\int_{0}^{\\infty} f(x)\\,dx'], ['∫∫', '\\int_{a}^{b}\\int_{c}^{d}f(x,y)\\,dy\\,dx'],
+    ['Average', '\\frac{1}{b-a}\\int_a^b f(x)\\,dx']
   ]],
-
   ['Limits and Calculus', [
-    ['lim','\\lim_{x\\to a}f(x)'],
-    ['lim+','\\lim_{x\\to a^{+}}f(x)'],
-    ['lim−','\\lim_{x\\to a^{-}}f(x)'],
-    ['lim∞','\\lim_{x\\to\\infty}f(x)'],
-    ['dy/dx','\\frac{dy}{dx}'],
-    ['d/dx','\\frac{d}{dx}f(x)'],
-    ['d²y/dx²','\\frac{d^{2}y}{dx^{2}}'],
-    ['Partial','\\frac{\\partial f}{\\partial x}'],
-    ['Partial²','\\frac{\\partial^{2}f}{\\partial x^{2}}'],
-    ['Mixed partial','\\frac{\\partial^{2}f}{\\partial x\\partial y}'],
-    ['Gradient','\\nabla f'],
-    ['Divergence','\\nabla\\cdot\\mathbf{F}'],
-    ['Curl','\\nabla\\times\\mathbf{F}'],
-    ['Laplacian','\\nabla^{2}f'],
-    ['Jacobian','\\frac{\\partial(u,v)}{\\partial(x,y)}'],
-    ['Taylor','\\sum_{n=0}^{\\infty}\\frac{f^{(n)}(a)}{n!}(x-a)^n']
+    ['lim', '\\lim_{x\\to a}f(x)'], ['lim+', '\\lim_{x\\to a^{+}}f(x)'], ['lim−', '\\lim_{x\\to a^{-}}f(x)'], ['lim∞', '\\lim_{x\\to\\infty}f(x)'],
+    ['dy/dx', '\\frac{dy}{dx}'], ['d/dx', '\\frac{d}{dx}f(x)'], ['d²y/dx²', '\\frac{d^{2}y}{dx^{2}}'],
+    ['Partial', '\\frac{\\partial f}{\\partial x}'], ['Partial²', '\\frac{\\partial^{2}f}{\\partial x^{2}}'],
+    ['Mixed partial', '\\frac{\\partial^{2}f}{\\partial x\\partial y}'],
+    ['Gradient', '\\nabla f'], ['Divergence', '\\nabla\\cdot\\mathbf{F}'], ['Curl', '\\nabla\\times\\mathbf{F}'],
+    ['Laplacian', '\\nabla^{2}f'], ['Jacobian', '\\frac{\\partial(u,v)}{\\partial(x,y)}'],
+    ['Taylor', '\\sum_{n=0}^{\\infty}\\frac{f^{(n)}(a)}{n!}(x-a)^n']
   ]],
-
   ['Functions', [
-    ['sin','\\sin x'], ['cos','\\cos x'],
-    ['tan','\\tan x'], ['cot','\\cot x'],
-    ['sec','\\sec x'], ['csc','\\csc x'],
-    ['arcsin','\\arcsin x'], ['arccos','\\arccos x'],
-    ['arctan','\\arctan x'],
-    ['sinh','\\sinh x'], ['cosh','\\cosh x'],
-    ['tanh','\\tanh x'],
-    ['ln','\\ln x'], ['log','\\log x'],
-    ['logₐ','\\log_a x'],
-    ['exp','\\exp(x)'],
-    ['max','\\max_{x\\in A}f(x)'],
-    ['min','\\min_{x\\in A}f(x)'],
-    ['sup','\\sup_{x\\in A}f(x)'],
-    ['inf','\\inf_{x\\in A}f(x)'],
-    ['argmax','\\operatorname*{arg\\,max}_x f(x)'],
-    ['argmin','\\operatorname*{arg\\,min}_x f(x)']
+    ['sin', '\\sin x'], ['cos', '\\cos x'], ['tan', '\\tan x'], ['cot', '\\cot x'], ['sec', '\\sec x'], ['csc', '\\csc x'],
+    ['arcsin', '\\arcsin x'], ['arccos', '\\arccos x'], ['arctan', '\\arctan x'],
+    ['sinh', '\\sinh x'], ['cosh', '\\cosh x'], ['tanh', '\\tanh x'],
+    ['ln', '\\ln x'], ['log', '\\log x'], ['logₐ', '\\log_a x'], ['exp', '\\exp(x)'],
+    ['max', '\\max_{x\\in A}f(x)'], ['min', '\\min_{x\\in A}f(x)'],
+    ['sup', '\\sup_{x\\in A}f(x)'], ['inf', '\\inf_{x\\in A}f(x)'],
+    ['argmax', '\\operatorname*{arg\\,max}_x f(x)'], ['argmin', '\\operatorname*{arg\\,min}_x f(x)']
   ]],
-
   ['Matrices', [
-    ['2×2','\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'],
-    ['3×3','\\begin{pmatrix}a&b&c\\\\d&e&f\\\\g&h&i\\end{pmatrix}'],
-    ['4×4','\\begin{pmatrix}a&b&c&d\\\\e&f&g&h\\\\i&j&k&l\\\\m&n&o&p\\end{pmatrix}'],
-    ['Matrix [ ]','\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}'],
-    ['Matrix | |','\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
-    ['Matrix ‖ ‖','\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}'],
-    ['Determinant','\\det(A)=\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
-    ['Identity','\\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}'],
-    ['Zero matrix','\\begin{pmatrix}0&0\\\\0&0\\end{pmatrix}'],
-    ['Row matrix','\\begin{pmatrix}a&b&c\\end{pmatrix}'],
-    ['Column matrix','\\begin{pmatrix}a\\\\b\\\\c\\end{pmatrix}'],
-    ['Augmented','\\left[\\begin{array}{cc|c}a&b&c\\\\d&e&f\\end{array}\\right]']
+    ['2×2', '\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'],
+    ['3×3', '\\begin{pmatrix}a&b&c\\\\d&e&f\\\\g&h&i\\end{pmatrix}'],
+    ['4×4', '\\begin{pmatrix}a&b&c&d\\\\e&f&g&h\\\\i&j&k&l\\\\m&n&o&p\\end{pmatrix}'],
+    ['Matrix [ ]', '\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}'],
+    ['Matrix | |', '\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
+    ['Matrix ‖ ‖', '\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}'],
+    ['Determinant', '\\det(A)=\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
+    ['Identity', '\\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}'],
+    ['Zero matrix', '\\begin{pmatrix}0&0\\\\0&0\\end{pmatrix}'],
+    ['Row matrix', '\\begin{pmatrix}a&b&c\\end{pmatrix}'],
+    ['Column matrix', '\\begin{pmatrix}a\\\\b\\\\c\\end{pmatrix}'],
+    ['Augmented', '\\left[\\begin{array}{cc|c}a&b&c\\\\d&e&f\\end{array}\\right]']
   ]],
-
   ['Systems and Arrays', [
-    ['Cases','\\begin{cases}x,&x\\geq0\\\\-x,&x<0\\end{cases}'],
-    ['Two equations','\\begin{cases}ax+by=c\\\\dx+ey=f\\end{cases}'],
-    ['Three equations','\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\\\a_3x+b_3y+c_3z=d_3\\end{cases}'],
-    ['Aligned','\\begin{aligned}a&=b+c\\\\d&=e+f\\end{aligned}'],
-    ['Equation array','\\begin{array}{rcl}a&=&b+c\\\\d&=&e+f\\end{array}'],
-    ['Piecewise','f(x)=\\begin{cases}x^2,&x<0\\\\x+1,&x\\geq0\\end{cases}'],
-    ['Binomial','\\binom{n}{k}'],
-    ['Multinomial','\\binom{n}{k_1,k_2,\\ldots,k_r}']
+    ['Cases', '\\begin{cases}x,&x\\geq0\\\\-x,&x<0\\end{cases}'],
+    ['Two equations', '\\begin{cases}ax+by=c\\\\dx+ey=f\\end{cases}'],
+    ['Three equations', '\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\\\a_3x+b_3y+c_3z=d_3\\end{cases}'],
+    ['Aligned', '\\begin{aligned}a&=b+c\\\\d&=e+f\\end{aligned}'],
+    ['Equation array', '\\begin{array}{rcl}a&=&b+c\\\\d&=&e+f\\end{array}'],
+    ['Piecewise', 'f(x)=\\begin{cases}x^2,&x<0\\\\x+1,&x\\geq0\\end{cases}'],
+    ['Binomial', '\\binom{n}{k}'],
+    ['Multinomial', '\\binom{n}{k_1,k_2,\\ldots,k_r}']
   ]],
-
   ['Probability and Statistics', [
-    ['P(A)','P(A)'],
-    ['P(A|B)','P(A\\mid B)'],
-    ['P(A∩B)','P(A\\cap B)'],
-    ['P(A∪B)','P(A\\cup B)'],
-    ['E(X)','\\mathbb{E}[X]'],
-    ['Var(X)','\\operatorname{Var}(X)'],
-    ['Cov','\\operatorname{Cov}(X,Y)'],
-    ['μ','\\mu'],
-    ['σ','\\sigma'],
-    ['σ²','\\sigma^{2}'],
-    ['N(μ,σ²)','X\\sim N(\\mu,\\sigma^{2})'],
-    ['x̄','\\overline{x}'],
-    ['s²','s^{2}'],
-    ['Correlation','\\rho_{XY}'],
-    ['Normal density','\\frac{1}{\\sqrt{2\\pi\\sigma^2}}e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}']
+    ['P(A)', 'P(A)'], ['P(A|B)', 'P(A\\mid B)'], ['P(A∩B)', 'P(A\\cap B)'], ['P(A∪B)', 'P(A\\cup B)'],
+    ['E(X)', '\\mathbb{E}[X]'], ['Var(X)', '\\operatorname{Var}(X)'], ['Cov', '\\operatorname{Cov}(X,Y)'],
+    ['μ', '\\mu'], ['σ', '\\sigma'], ['σ²', '\\sigma^{2}'], ['N(μ,σ²)', 'X\\sim N(\\mu,\\sigma^{2})'],
+    ['x̄', '\\overline{x}'], ['s²', 's^{2}'], ['Correlation', '\\rho_{XY}'],
+    ['Normal density', '\\frac{1}{\\sqrt{2\\pi\\sigma^2}}e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}']
   ]],
-
   ['Number Sets', [
-    ['ℕ','\\mathbb{N}'], ['ℤ','\\mathbb{Z}'],
-    ['ℚ','\\mathbb{Q}'], ['ℝ','\\mathbb{R}'],
-    ['ℂ','\\mathbb{C}'],
-    ['ℙ','\\mathbb{P}'],
-    ['ℍ','\\mathbb{H}'],
-    ['ℵ₀','\\aleph_0'],
-    ['℘','\\wp'],
-    ['Mod','a\\equiv b\\pmod n']
+    ['ℕ', '\\mathbb{N}'], ['ℤ', '\\mathbb{Z}'], ['ℚ', '\\mathbb{Q}'], ['ℝ', '\\mathbb{R}'], ['ℂ', '\\mathbb{C}'],
+    ['ℙ', '\\mathbb{P}'], ['ℍ', '\\mathbb{H}'], ['ℵ₀', '\\aleph_0'], ['℘', '\\wp'], ['Mod', 'a\\equiv b\\pmod n']
   ]],
-
   ['Geometry', [
-    ['∠','\\angle ABC'],
-    ['∡','\\measuredangle ABC'],
-    ['°','90^{\\circ}'],
-    ['△','\\triangle ABC'],
-    ['□','\\square'],
-    ['⊙','\\odot'],
-    ['∥','AB\\parallel CD'],
-    ['⊥','AB\\perp CD'],
-    ['Congruent','\\triangle ABC\\cong\\triangle DEF'],
-    ['Similar','\\triangle ABC\\sim\\triangle DEF'],
-    ['π','\\pi'],
-    ['Pythagoras','a^2+b^2=c^2']
+    ['∠', '\\angle ABC'], ['∡', '\\measuredangle ABC'], ['°', '90^{\\circ}'], ['△', '\\triangle ABC'],
+    ['□', '\\square'], ['⊙', '\\odot'], ['∥', 'AB\\parallel CD'], ['⊥', 'AB\\perp CD'],
+    ['Congruent', '\\triangle ABC\\cong\\triangle DEF'], ['Similar', '\\triangle ABC\\sim\\triangle DEF'],
+    ['π', '\\pi'], ['Pythagoras', 'a^2+b^2=c^2']
   ]],
-
   ['Optimization', [
-    ['argmin','\\operatorname*{arg\\,min}_{x\\in X}f(x)'],
-    ['argmax','\\operatorname*{arg\\,max}_{x\\in X}f(x)'],
-    ['minimize','\\begin{aligned}\\min_x\\quad&f(x)\\\\\\text{s.t.}\\quad&g(x)\\leq0\\end{aligned}'],
-    ['maximize','\\begin{aligned}\\max_x\\quad&f(x)\\\\\\text{s.t.}\\quad&h(x)=0\\end{aligned}'],
-    ['Lagrangian','L(x,\\lambda)=f(x)+\\lambda g(x)'],
-    ['KKT stationarity','\\nabla f(x)+\\lambda\\nabla g(x)=0'],
-    ['Gradient','\\nabla f(x)'],
-    ['Hessian','\\nabla^2 f(x)'],
-    ['Constraint','g_i(x)\\leq0'],
-    ['Complementarity','\\lambda_i g_i(x)=0'],
-    ['Vector','\\mathbf{x}'],
-    ['Transpose','A^{\\mathsf{T}}'],
-    ['Inverse','A^{-1}'],
-    ['Norm','\\|x\\|_2']
+    ['argmin', '\\operatorname*{arg\\,min}_{x\\in X}f(x)'], ['argmax', '\\operatorname*{arg\\,max}_{x\\in X}f(x)'],
+    ['minimize', '\\begin{aligned}\\min_x\\quad&f(x)\\\\\\text{s.t.}\\quad&g(x)\\leq0\\end{aligned}'],
+    ['maximize', '\\begin{aligned}\\max_x\\quad&f(x)\\\\\\text{s.t.}\\quad&h(x)=0\\end{aligned}'],
+    ['Lagrangian', 'L(x,\\lambda)=f(x)+\\lambda g(x)'], ['KKT stationarity', '\\nabla f(x)+\\lambda\\nabla g(x)=0'],
+    ['Gradient', '\\nabla f(x)'], ['Hessian', '\\nabla^2 f(x)'],
+    ['Constraint', 'g_i(x)\\leq0'], ['Complementarity', '\\lambda_i g_i(x)=0'],
+    ['Vector', '\\mathbf{x}'], ['Transpose', 'A^{\\mathsf{T}}'], ['Inverse', 'A^{-1}'], ['Norm', '\\|x\\|_2']
   ]]
-
 ];
 
-  
+// LaTeX -> sanitized-ready MathML string (keeps the LaTeX in data-tex so it can be edited again)
 function texToMath(tex, display) {
   const out = temml.renderToString(tex, {displayMode: !!display, throwOnError: true});
   const m = new DOMParser().parseFromString(out, 'text/html').body.querySelector('math');
   if (!m) throw new Error('This formula could not be shown.');
   m.querySelectorAll('annotation, annotation-xml').forEach(a => a.remove());
   m.querySelectorAll('semantics').forEach(x => x.replaceWith(...Array.from(x.childNodes)));
-  m.setAttribute('data-tex', tex);   // keeps the LaTeX so the equation can be edited again
+  m.setAttribute('data-tex', tex);
   m.style.fontSize = '1em';
   m.style.fontFamily = 'inherit';
   m.style.color = 'inherit';
@@ -1291,319 +1413,149 @@ function texToMath(tex, display) {
   return m.outerHTML;
 }
 
-
-let activeEquationDialogClose = null;
-
+// The equation dialog. Resolves {html, display}, {remove:true} or null
 function equationDialog(existing) {
   return new Promise(res => {
     if (!window.temml) {
       toast('The equation tool is not installed yet: upload temml.min.js and add it to index.html (see the instructions).', 8000);
-      res(null);
-      return;
+      res(null); return;
     }
-
     const d = modal(
       '<div role="dialog" aria-modal="true" style="max-width:680px;width:94vw;max-height:85vh;overflow:auto;box-sizing:border-box;padding:14px;background:#fff;border-radius:12px">' +
-
         '<div class="eqtop" style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
           '<button class="btn eqmove" type="button" title="Drag to move" aria-label="Move equation dialog" style="cursor:move;touch-action:none;min-width:36px;padding:5px 10px">⠿</button>' +
           '<button class="btn pri" data-a="y" type="button"></button>' +
           '<button class="btn" data-a="n" type="button" aria-label="Close equation dialog" title="Close" style="font-size:20px;line-height:1;padding:4px 11px">×</button>' +
           '<div class="eqlive" style="flex:1;min-width:40px;overflow-x:auto;white-space:nowrap;font-size:18px;padding:4px 8px;color:#111"></div>' +
           '<select class="eqm" aria-label="Equation format" style="width:auto;min-height:34px;padding:4px 8px;border:1px solid #bbb;border-radius:7px;background:#fff;color:#111">' +
-            '<option value="inline">Inline</option>' +
-            '<option value="display">Display</option>' +
+            '<option value="inline">Inline</option><option value="display">Display</option>' +
           '</select>' +
           '<button class="btn rm" data-a="rm" type="button">Remove</button>' +
         '</div>' +
-
         '<div class="eqnote" style="font-size:12px;color:#667;margin:0 0 8px"></div>' +
         '<div class="eqpal" style="max-height:48vh;overflow-y:auto;overflow-x:hidden"></div>' +
-
-        '<input class="eqsrc" type="text" spellcheck="false" autocomplete="off" ' +
-          'placeholder="Type LaTeX, e.g. \\frac{a}{b} or \\sum_{n=1}^{\\infty} a_n" ' +
+        '<input class="eqsrc" type="text" spellcheck="false" autocomplete="off" placeholder="Type LaTeX, e.g. \\frac{a}{b} or \\sum_{n=1}^{\\infty} a_n" ' +
           'style="display:block;width:100%;box-sizing:border-box;margin-top:12px;font:15px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff">' +
-
       '</div>'
     );
+    const eqBox = d.querySelector('[role="dialog"]'), moveHandle = d.querySelector('.eqmove');
+    const pal = d.querySelector('.eqpal'), src = d.querySelector('.eqsrc');
+    const note = d.querySelector('.eqnote'), live = d.querySelector('.eqlive'), modeSelect = d.querySelector('.eqm');
 
-    const eqBox = d.querySelector('[role="dialog"]');
-    const moveHandle = d.querySelector('.eqmove');
-    const pal = d.querySelector('.eqpal');
-    const src = d.querySelector('.eqsrc');
-    const note = d.querySelector('.eqnote');
-    const live = d.querySelector('.eqlive');
-    const modeSelect = d.querySelector('.eqm');
-
-    // Position the dialog in the centre initially.
-    eqBox.style.position = 'fixed';
-    eqBox.style.left = '50%';
-    eqBox.style.top = '50%';
-    eqBox.style.transform = 'translate(-50%, -50%)';
-    eqBox.style.margin = '0';
-    eqBox.style.zIndex = '10001';
-
-    // Make the dialog movable using the handle.
-    let dragging = false;
-    let dragX = 0;
-    let dragY = 0;
-
+    // Centered at first, then movable with the handle
+    Object.assign(eqBox.style, {position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', margin: '0', zIndex: '10001'});
+    let dragging = false, dragX = 0, dragY = 0;
     moveHandle.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
-
       dragging = true;
-
       const r = eqBox.getBoundingClientRect();
-
-      eqBox.style.left = r.left + 'px';
-      eqBox.style.top = r.top + 'px';
-      eqBox.style.transform = 'none';
-
-      dragX = e.clientX - r.left;
-      dragY = e.clientY - r.top;
-
+      eqBox.style.left = r.left + 'px'; eqBox.style.top = r.top + 'px'; eqBox.style.transform = 'none';
+      dragX = e.clientX - r.left; dragY = e.clientY - r.top;
       moveHandle.style.cursor = 'grabbing';
       moveHandle.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
-
     moveHandle.addEventListener('pointermove', e => {
       if (!dragging) return;
-
-      const maxX = Math.max(0, window.innerWidth - eqBox.offsetWidth);
-      const maxY = Math.max(0, window.innerHeight - eqBox.offsetHeight);
-
-      eqBox.style.left =
-        Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
-
-      eqBox.style.top =
-        Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
+      const maxX = Math.max(0, innerWidth - eqBox.offsetWidth), maxY = Math.max(0, innerHeight - eqBox.offsetHeight);
+      eqBox.style.left = Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
+      eqBox.style.top = Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
     });
-
-    const stopDragging = () => {
-      dragging = false;
-      moveHandle.style.cursor = 'move';
-    };
-
+    const stopDragging = () => { dragging = false; moveHandle.style.cursor = 'move'; };
     moveHandle.addEventListener('pointerup', stopDragging);
     moveHandle.addEventListener('pointercancel', stopDragging);
 
-    // Inline or display equation.
     const mode = () => modeSelect.value === 'display';
+    const setNote = (color, text) => { note.style.color = color; note.textContent = text; };
 
-    // Validate and render the equation live.
+    // Validate and render the equation live
     const preview = () => {
       const tex = src.value.trim();
-
-      if (!tex) {
-        live.innerHTML = '';
-        note.style.color = '#667';
-        note.textContent = 'Type LaTeX to see the live equation preview.';
-        return null;
-      }
-
+      if (!tex) { live.innerHTML = ''; setNote('#667', 'Type LaTeX to see the live equation preview.'); return null; }
       try {
-        const html = texToMath(tex, mode());
-        const s = sanitize(html);
-
+        const html = texToMath(tex, mode()), s = sanitize(html);
         live.innerHTML = s === null ? '' : s;
-
-        note.style.color = '#16803c';
-        note.textContent = 'Equation is ready to save.';
-
+        setNote('#16803c', 'Equation is ready to save.');
         return html;
       } catch (err) {
         live.textContent = 'Invalid equation';
-        note.style.color = '#b42318';
-        note.textContent =
-          'Check the formula: ' +
-          String(err.message || err).slice(0, 170);
-
+        setNote('#b42318', 'Check the formula: ' + String(err.message || err).slice(0, 170));
         return null;
       }
     };
-
-    // Insert a symbol or template at the cursor position.
+    // Insert a symbol or template at the cursor position
     const ins = t => {
-      const a = src.selectionStart;
-      const b = src.selectionEnd;
-
+      const a = src.selectionStart, b = src.selectionEnd;
       src.value = src.value.slice(0, a) + t + src.value.slice(b);
-      src.focus();
-      src.setSelectionRange(a + t.length, a + t.length);
-
+      src.focus(); src.setSelectionRange(a + t.length, a + t.length);
       preview();
     };
 
-    // Category names in one horizontal row.
+    // Category tabs in one row, symbols of the chosen category in another
     const categoryBar = document.createElement('div');
-    categoryBar.style.cssText =
-      'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
-
-    // Symbols of the selected category.
+    categoryBar.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
     const symbolPanel = document.createElement('div');
-    symbolPanel.style.cssText =
-      'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
-
-    // Display only the selected category's symbols.
+    symbolPanel.style.cssText = 'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
     const showCategory = index => {
-      categoryBar.innerHTML = '';
-      symbolPanel.innerHTML = '';
-
+      categoryBar.innerHTML = ''; symbolPanel.innerHTML = '';
       EQ_GROUPS.forEach(([name], i) => {
         const tab = document.createElement('button');
-
-        tab.type = 'button';
-        tab.className = 'btn';
-        tab.textContent = name;
-
-        tab.style.cssText =
-          'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' +
-          (i === index
-            ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;'
-            : '');
-
+        tab.type = 'button'; tab.className = 'btn'; tab.textContent = name;
+        tab.style.cssText = 'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' + (i === index ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;' : '');
         tab.addEventListener('click', () => showCategory(i));
-
         categoryBar.appendChild(tab);
       });
-
-      const items = EQ_GROUPS[index][1];
-
-      items.forEach(([label, tex]) => {
+      EQ_GROUPS[index][1].forEach(([label, tex]) => {
         const b = document.createElement('button');
-
-        b.type = 'button';
-        b.className = 'btn';
-        b.textContent = label;
-        b.title = tex;
-
-        b.style.cssText =
-          'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
-
+        b.type = 'button'; b.className = 'btn'; b.textContent = label; b.title = tex;
+        b.style.cssText = 'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
         b.addEventListener('click', () => ins(tex));
-
         symbolPanel.appendChild(b);
       });
     };
-
     pal.append(categoryBar, symbolPanel);
     showCategory(0);
 
-    // Preserve the existing inline/display setting.
-    modeSelect.value =
-      existing && existing.getAttribute('display') === 'block'
-        ? 'display'
-        : 'inline';
-
-    // Save or update button.
-    d.querySelector('[data-a="y"]').textContent =
-      existing ? 'Update' : 'Save';
-
-    if (!existing) {
-      d.querySelector('.rm').remove();
-    } else {
+    // Preserve the existing inline/display setting, and label the main button
+    modeSelect.value = existing && existing.getAttribute('display') === 'block' ? 'display' : 'inline';
+    d.querySelector('[data-a="y"]').textContent = existing ? 'Update' : 'Save';
+    if (!existing) d.querySelector('.rm').remove();
+    else {
       src.value = existing.getAttribute('data-tex') || '';
-
-      if (!src.value) {
-        note.textContent =
-          'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
-      }
+      if (!src.value) note.textContent = 'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
     }
 
-    // Close dialog and return result.
+    // Close dialog and return result
     let closed = false;
-
     const close = v => {
       if (closed) return;
       closed = true;
-
-      if (activeEquationDialogClose === close) {
-        activeEquationDialogClose = null;
-      }
-
-      d.remove();
-      res(v);
+      if (activeEquationDialogClose === close) activeEquationDialogClose = null;
+      d.remove(); res(v);
     };
-
     activeEquationDialogClose = close;
+    const accept = () => { const html = preview(); if (html) close({html, display: mode()}); };
 
-    // Save the equation.
-    const accept = () => {
-      const html = preview();
-
-      if (html) {
-        close({
-          html,
-          display: mode()
-        });
-      }
-    };
-
-    // Only the actual buttons close or save the dialog.
-    // Clicking outside the dialog does nothing.
+    // Only the actual buttons close or save the dialog; clicking outside does nothing
     d.addEventListener('click', e => {
-      const button = e.target.closest('[data-a]');
-      if (!button) return;
-
+      const button = e.target.closest('[data-a]'); if (!button) return;
       const action = button.dataset.a;
-
-      if (action === 'y') {
-        accept();
-      } else if (action === 'rm') {
-        close({ remove: true });
-      } else if (action === 'n') {
-        close(null);
-      }
+      if (action === 'y') accept();
+      else if (action === 'rm') close({remove: true});
+      else if (action === 'n') close(null);
     });
-
-    // Update preview when format or LaTeX changes.
     modeSelect.addEventListener('change', preview);
     src.addEventListener('input', preview);
-
-    // Keyboard controls inside the dialog.
     d.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close(null);
-      }
-
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        accept();
-      }
+      if (e.key === 'Escape') { e.preventDefault(); close(null); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); accept(); }
     });
 
     src.focus();
-    if (src.value) preview();
-    else {
-      note.style.color = '#667';
-      note.textContent = 'Type LaTeX to see the live equation preview.';
-    }
+    if (src.value) preview(); else setNote('#667', 'Type LaTeX to see the live equation preview.');
   });
 }
 
-// Ctrl + Shift + E: open or close the equation dialog.
-document.addEventListener('keydown', e => {
-  if (
-    e.ctrlKey &&
-    e.shiftKey &&
-    e.key.toLowerCase() === 'e' &&
-    editing &&
-    !srcMode
-  ) {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (activeEquationDialogClose) {
-      activeEquationDialogClose(null);
-    } else {
-      insertEquation();
-    }
-  }
-}, true);
-
-  
 async function insertEquation() {
   const r = savedRange, y = scrollY;
   const out = await equationDialog(null);
@@ -1615,6 +1567,15 @@ async function insertEquation() {
   else if (root) root.insertAdjacentHTML('beforeend', html);
   scrollTo(0, y);   // closing the dialog and refocusing the page must not move the view
 }
+
+// Ctrl + Shift + E: open or close the equation dialog
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'e' && editing && !srcMode) {
+    e.preventDefault(); e.stopPropagation();
+    if (activeEquationDialogClose) activeEquationDialogClose(null); else insertEquation();
+  }
+}, true);
+
 // Double-click an equation while editing to change or remove it
 app.addEventListener('dblclick', async e => {
   const root = $('docBody');
@@ -1624,7 +1585,11 @@ app.addEventListener('dblclick', async e => {
   const y = scrollY;
   const out = await equationDialog(m);
   if (!out) return;
-  if (out.remove) { const p = m.parentElement; m.remove(); if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove(); scrollTo(0, y); return; }
+  if (out.remove) {
+    const p = m.parentElement; m.remove();
+    if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove();
+    scrollTo(0, y); return;
+  }
   const tmp = document.createElement('div'); tmp.innerHTML = out.html;
   const fresh = tmp.firstElementChild;
   if (fresh) {
@@ -1635,10 +1600,13 @@ app.addEventListener('dblclick', async e => {
   scrollTo(0, y);
 });
 
-// ---------- yellow highlight pen ----------
-// Select text on a page while signed in as editor: a pop-up offers "Highlight" and "Remove highlight".
-// The highlight is saved into that page's text (as <mark class="hl">) and shows for every visitor.
-const normWs = s => String(s).replace(/\s+/g, ' ').trim();
+
+/* ==========================================================================
+   13. HIGHLIGHT PEN
+   Select text on a page while signed in as editor: a pop-up offers
+   "Highlight" and "Remove highlight". The highlight is saved into that
+   page's text (as <mark class="hl">) and shows for every visitor.
+   ========================================================================== */
 function textNodesOf(root) {
   const out = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => {
@@ -1689,8 +1657,8 @@ function unwrapRange(root, start, end) {
   marks.forEach(m => { m.replaceWith(...Array.from(m.childNodes)); });
   root.normalize();
 }
+const applyHl = (root, mode, sel) => mode === 'add' ? wrapRange(root, sel.start, sel.end) : unwrapRange(root, sel.start, sel.end);
 
-let hlSel = null, hlPop = null, hlT = null, hlKeep = false;
 function hideHlPop() { if (hlPop) { hlPop.remove(); hlPop = null; } }
 function showHlPop(rect) {
   if (!hlPop) {
@@ -1732,7 +1700,7 @@ async function doHighlight(mode) {
   const root = $('docBody');
   if (editing) {   // in edit mode the change is part of the page until you press Save
     if (!root || editing !== sel.id) return;
-    if (mode === 'add') wrapRange(root, sel.start, sel.end); else unwrapRange(root, sel.start, sel.end);
+    applyHl(root, mode, sel);
     getSelection().removeAllRanges();
     toast('Press Save to keep this change.');
     return;
@@ -1742,99 +1710,159 @@ async function doHighlight(mode) {
   work.innerHTML = ovHtml(sel.id, /^c\d+$/.test(sel.id) ? it.intro : it.html);
   const all = textNodesOf(work).map(n => n.nodeValue).join('');
   if (normWs(all.slice(sel.start, sel.end)) !== normWs(sel.text)) { toast('Could not highlight this selection. Select plain text, not an interactive figure.', 6000); return; }
-  if (mode === 'add') wrapRange(work, sel.start, sel.end); else unwrapRange(work, sel.start, sel.end);
+  applyHl(work, mode, sel);
   const html = sanitize(work.innerHTML);
   if (html === null) { toast('The editor is still loading, try again in a moment.'); return; }
   try {
     await ghEdits(cur => {
-      const o = cur[sel.id] && typeof cur[sel.id] === 'object' ? cur[sel.id] : {};
+      const o = isObj(cur[sel.id]) ? cur[sel.id] : {};
       cur[sel.id] = {...o, id: sel.id, html, at: Date.now(), by: gh.login};
     }, (mode === 'add' ? 'Highlight' : 'Remove highlight') + ' in ' + sel.id + ' (by ' + gh.login + ')');
     overrides[sel.id] = fileEdits[sel.id]; plain = null;
     const live = $('docBody');   // update the page on screen without reloading it
-    if (live && curId() === sel.id) { if (mode === 'add') wrapRange(live, sel.start, sel.end); else unwrapRange(live, sel.start, sel.end); }
+    if (live && curId() === sel.id) applyHl(live, mode, sel);
     getSelection().removeAllRanges();
   } catch (err) { toast('Could not save the highlight: ' + (err.message || err), 6000); }
 }
 
-// ---------- Secure Cloudflare editor backend ----------
-const WORKER = 'https://mathematics-editor-api.rakibahmed1415.workers.dev';
-const SESSION_KEY = 'mathEditorSession';
-let gh = null;
+
+/* ==========================================================================
+   14. SECURE CLOUDFLARE EDITOR BACKEND
+   ========================================================================== */
 const tok = {
-  get(){try{return localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY);}catch(e){return null;}},
-  set(t,keep){try{this.clear();(keep?localStorage:sessionStorage).setItem(SESSION_KEY,t);}catch(e){}},
-  clear(){try{localStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem('ghTok');sessionStorage.removeItem('ghTok');}catch(e){}}
+  get() { try { return localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY); } catch (e) { return null; } },
+  set(t, keep) { try { this.clear(); (keep ? localStorage : sessionStorage).setItem(SESSION_KEY, t); } catch (e) {} },
+  clear() {
+    try {
+      [localStorage, sessionStorage].forEach(s => { s.removeItem(SESSION_KEY); s.removeItem('ghTok'); });
+    } catch (e) {}
+  }
 };
-const b64 = bytes => {let s='';for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s);};
-const fixGh = h => {const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('img[data-gh]').forEach(i=>{i.setAttribute('src',i.dataset.gh);i.removeAttribute('data-gh');});return d.innerHTML;};
-async function workerRequest(path,options={}){
-  const headers={'Content-Type':'application/json',...(options.headers||{})};
-  if(gh?.token && path!=='/api/login') headers.Authorization='Bearer '+gh.token;
-  const r=await fetch(WORKER+path,{...options,headers,cache:'no-store'});
-  let data={};try{data=await r.json();}catch(e){}
-  if(!r.ok)throw new Error(data.error||'Editor service error ('+r.status+').');
+const b64 = bytes => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+// Turns temporary picture addresses back into their repository paths before saving
+const fixGh = h => {
+  const d = document.createElement('div'); d.innerHTML = h;
+  d.querySelectorAll('img[data-gh]').forEach(i => { i.setAttribute('src', i.dataset.gh); i.removeAttribute('data-gh'); });
+  return d.innerHTML;
+};
+
+async function workerRequest(path, options = {}) {
+  const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
+  if (gh?.token && path !== '/api/login') headers.Authorization = 'Bearer ' + gh.token;
+  const r = await fetch(WORKER + path, {...options, headers, cache: 'no-store'});
+  let data = {}; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || 'Editor service error (' + r.status + ').');
   return data;
 }
 const ghReadEdits = () => workerRequest('/api/edits');
-async function ghEdits(mutate,message){
-  for(let n=0;n<3;n++){
-    const latest=await ghReadEdits(),data=latest.data&&typeof latest.data==='object'?latest.data:{};
+
+// Read-modify-write of edits.json with up to 3 attempts when someone else saves at the same moment
+async function ghEdits(mutate, message) {
+  for (let n = 0; n < 3; n++) {
+    const latest = await ghReadEdits(), data = latest.data && typeof latest.data === 'object' ? latest.data : {};
     mutate(data);
-    try{await workerRequest('/api/edits',{method:'PUT',body:JSON.stringify({data,sha:latest.sha||null,message})});fileEdits=data;NUM=null;return data;}
-    catch(e){if(!/retry|changed|conflict/i.test(e.message)||n===2)throw e;}
+    try {
+      await workerRequest('/api/edits', {method: 'PUT', body: JSON.stringify({data, sha: latest.sha || null, message})});
+      fileEdits = data; NUM = null;
+      return data;
+    } catch (e) { if (!/retry|changed|conflict/i.test(e.message) || n === 2) throw e; }
   }
   throw new Error('Someone else saved at the same moment. Please try again.');
 }
-async function ghUpload(file){
-  if(file.size>20*1024*1024)throw new Error('Please use a picture smaller than 20 MB.');
-  const filename=file.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-').replace(/^-+/,'').slice(-60)||'picture';
-  return (await workerRequest('/api/upload',{method:'POST',body:JSON.stringify({filename,content:b64(new Uint8Array(await file.arrayBuffer()))})})).path;
+async function ghUpload(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Please use a picture smaller than 20 MB.');
+  const filename = file.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+/, '').slice(-60) || 'picture';
+  const content = b64(new Uint8Array(await file.arrayBuffer()));
+  return (await workerRequest('/api/upload', {method: 'POST', body: JSON.stringify({filename, content})})).path;
 }
-async function ghLogin(password,keep,quiet){
-  try{
-    const result=await workerRequest('/api/login',{method:'POST',body:JSON.stringify({password})});
-    if(!result.token)throw new Error('The editor service did not return a session.');
-    gh={token:result.token,login:result.login||'Editor'};backend='github';canEdit=true;tok.set(result.token,keep);
+
+// ---------- login / logout ----------
+async function ghLogin(password, keep, quiet) {
+  try {
+    const result = await workerRequest('/api/login', {method: 'POST', body: JSON.stringify({password})});
+    if (!result.token) throw new Error('The editor service did not return a session.');
+    gh = {token: result.token, login: result.login || 'Editor'}; backend = 'github'; canEdit = true; tok.set(result.token, keep);
     loadEdits((await ghReadEdits()).data);
-    setLoginUi();if(!editing)route();
-    if(!quiet)toast('Signed in. You can now edit and save website content.',4500);
+    setLoginUi(); if (!editing) route();
+    if (!quiet) toast('Signed in. You can now edit and save website content.', 4500);
     return true;
-  }catch(err){if(!quiet)toast(err.message||String(err),7000);else tok.clear();return false;}
+  } catch (err) {
+    if (!quiet) toast(err.message || String(err), 7000); else tok.clear();
+    return false;
+  }
 }
-function ghLogout(){gh=null;backend=null;canEdit=false;editing=null;srcMode=false;tok.clear();setLoginUi();route();toast('Signed out.');}
-function setLoginUi(){
-  const b=$('loginBtn');b.classList.remove('hide');
-  const lock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 '+(gh?'7.5-2':'8 0v4')+'"/></svg>';
-  b.innerHTML=lock;const t=gh?'Sign out ('+gh.login+')':'Editor login';b.title=t;b.setAttribute('aria-label',t);b.classList.toggle('on',!!gh);
-  $('edBadge').classList.toggle('hide',!canEdit);
+function ghLogout() {
+  gh = null; backend = null; canEdit = false; editing = null; srcMode = false;
+  tok.clear(); setLoginUi(); route(); toast('Signed out.');
 }
-$('loginBtn').addEventListener('click',()=>{if(gh)ghLogout();else loginDialog();});
-function loginDialog(){
-  const d=modal(`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
+function setLoginUi() {
+  const b = $('loginBtn'); b.classList.remove('hide');
+  const lock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 ' + (gh ? '7.5-2' : '8 0v4') + '"/></svg>';
+  const t = gh ? 'Sign out (' + gh.login + ')' : 'Editor login';
+  b.innerHTML = lock; b.title = t; b.setAttribute('aria-label', t); b.classList.toggle('on', !!gh);
+  $('edBadge').classList.toggle('hide', !canEdit);
+}
+function loginDialog() {
+  const d = modal(`<div role="dialog" aria-modal="true" aria-labelledby="lgT" class="lg"><h4 id="lgT">Editor login</h4>
     <input type="password" id="lgPassword" placeholder="Enter your editor password" autocomplete="current-password" aria-label="Editor password">
     <label><input type="checkbox" id="lgKeep"> Keep me signed in on this device</label>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">Sign in</button></div></div>`);
-  const i=d.querySelector('#lgPassword');i.focus();
-  const go=async()=>{const p=i.value;if(!p)return;const b=d.querySelector('[data-a=y]');b.disabled=true;b.textContent='Checking…';if(await ghLogin(p,d.querySelector('#lgKeep').checked,false))d.remove();else{b.disabled=false;b.textContent='Sign in';}};
-  d.addEventListener('click',e=>{const x=e.target.dataset.a;if(x==='y')go();if(x==='n'||e.target===d)d.remove();});
-  i.addEventListener('keydown',e=>{if(e.key==='Enter')go();if(e.key==='Escape')d.remove();});
+  const i = d.querySelector('#lgPassword'); i.focus();
+  const go = async () => {
+    const p = i.value; if (!p) return;
+    const b = d.querySelector('[data-a=y]'); b.disabled = true; b.textContent = 'Checking…';
+    if (await ghLogin(p, d.querySelector('#lgKeep').checked, false)) d.remove();
+    else { b.disabled = false; b.textContent = 'Sign in'; }
+  };
+  d.addEventListener('click', e => { const x = e.target.dataset.a; if (x === 'y') go(); if (x === 'n' || e.target === d) d.remove(); });
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') d.remove(); });
 }
+$('loginBtn').addEventListener('click', () => { if (gh) ghLogout(); else loginDialog(); });
 
-// ---------- load ----------
+
+/* ==========================================================================
+   15. START-UP
+   ========================================================================== */
 (async () => {
+  // 1) notes
   try {
-    const r = await fetch('content.json');
-    DATA = await r.json();
+    DATA = await (await fetch('content.json')).json();
     baseChapterCount = DATA.chapters.length;
     baseCounts = DATA.chapters.map(c => c.sections.length);
     DATA.chapters.forEach(c => { c.subs = []; });
-    window.__secImgs = {}; for (const c of DATA.chapters) for (const x of [{id: c.id, html: c.intro}, ...c.sections]) window.__secImgs[x.id] = [...(x.html || '').matchAll(/src="media\/([^"]+)"/g)].map(m => m[1]);
+    window.__secImgs = {};
+    for (const c of DATA.chapters) for (const x of [{id: c.id, html: c.intro}, ...c.sections]) {
+      window.__secImgs[x.id] = [...(x.html || '').matchAll(/src="media\/([^"]+)"/g)].map(m => m[1]);
+    }
   } catch (err) { app.innerHTML = '<p style="padding:40px">Could not load the notes. Please reload the page.</p>'; return; }
-  try { const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'}); if (e.ok) { const j = await e.json(); if (j && typeof j === 'object' && !Array.isArray(j)) { fileEdits = j; overrides = {...j}; } } } catch (e) {}
+
+  // 2) saved edits
+  try {
+    const e = await fetch('edits.json?v=' + Date.now(), {cache: 'no-store'});
+    if (e.ok) { const j = await e.json(); if (isObj(j)) { fileEdits = j; overrides = {...j}; } }
+  } catch (e) {}
   applyAdded();
   route();
-  if (!window.claude?.use) { if (window.top !== window.self) return; setLoginUi(); const t = tok.get(); if (t) { gh={token:t,login:'Editor'}; workerRequest('/api/edits').then(({data})=>{loadEdits(data);canEdit=true;backend='github';setLoginUi();if(!editing)route();}).catch(()=>{tok.clear();gh=null;setLoginUi();}); } return; }
+
+  // 3) plain website: restore a saved editor session, then stop
+  if (!window.claude?.use) {
+    if (window.top !== window.self) return;
+    setLoginUi();
+    const t = tok.get();
+    if (t) {
+      gh = {token: t, login: 'Editor'};
+      workerRequest('/api/edits')
+        .then(({data}) => { loadEdits(data); canEdit = true; backend = 'github'; setLoginUi(); if (!editing) route(); })
+        .catch(() => { tok.clear(); gh = null; setLoginUi(); });
+    }
+    return;
+  }
+
+  // 4) hosted inside Claude: use its user, assets and database services
   try {
     const user = await claude.use('user');
     canEdit = !!(user && ((await user.isOwner()) || (await user.canEdit())));
@@ -1847,11 +1875,12 @@ function loginDialog(){
     db.collection('edits').onSnapshot(snap => {
       clearTimeout(timer);
       const next = {};
-      snap.docs.forEach(d => { const v = d.data(); const id = v.id || d.id; if (id) next[id] = v; });
+      snap.docs.forEach(d => { const v = d.data(), id = v.id || d.id; if (id) next[id] = v; });
       overrides = {...fileEdits, ...next}; plain = null;
       if (!editing) route();
     }, () => clearTimeout(timer));
   }
   if (canEdit && !editing) route();
 })();
+
 }
