@@ -1128,30 +1128,56 @@ function equationDialog(existing) {
     };
 
     // Keep category headings and make each category row scroll horizontally.
-    EQ_GROUPS.forEach(([name, items]) => {
-      const h = document.createElement('div');
-      h.textContent = name;
-      h.style.cssText =
-        'font-size:12px;font-weight:700;color:#667;margin:9px 0 5px;text-transform:uppercase;letter-spacing:.04em';
+      
+let activeCategory = 0;
 
-      const row = document.createElement('div');
-      row.style.cssText =
-        'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;overflow-y:hidden;padding:2px 0 7px;white-space:nowrap;scrollbar-width:thin';
+const categoryBar = document.createElement('div');
+categoryBar.style.cssText =
+  'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
 
-      items.forEach(([label, tex]) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'btn';
-        b.style.cssText =
-          'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:15px;white-space:nowrap';
-        b.textContent = label;
-        b.title = tex;
-        b.addEventListener('click', () => ins(tex));
-        row.appendChild(b);
-      });
+const symbolPanel = document.createElement('div');
+symbolPanel.style.cssText =
+  'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
 
-      pal.append(h, row);
-    });
+const showCategory = index => {
+  activeCategory = index;
+  categoryBar.innerHTML = '';
+  symbolPanel.innerHTML = '';
+
+  EQ_GROUPS.forEach(([name], i) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'btn';
+    tab.textContent = name;
+    tab.style.cssText =
+      'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' +
+      (i === index
+        ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;'
+        : '');
+
+    tab.addEventListener('click', () => showCategory(i));
+    categoryBar.appendChild(tab);
+  });
+
+  const items = EQ_GROUPS[index][1];
+
+  items.forEach(([label, tex]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = label;
+    b.title = tex;
+    b.style.cssText =
+      'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
+
+    b.addEventListener('click', () => ins(tex));
+    symbolPanel.appendChild(b);
+  });
+};
+
+pal.append(categoryBar, symbolPanel);
+showCategory(0);
+
 
     // Preserve the existing inline/display setting.
     modeSelect.value = existing && existing.getAttribute('display') === 'block'
