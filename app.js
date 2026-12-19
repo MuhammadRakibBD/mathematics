@@ -1008,6 +1008,66 @@ function equationDialog(existing) {
       '<div class="eqprev" style="min-height:56px;margin:8px 0;padding:8px;border:1px dashed #bbb;border-radius:8px;overflow-x:auto;background:#fafafa;font-size:18px"></div>' +
       '<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px;font-size:14px;flex-wrap:wrap"><label><input type="radio" name="eqm" value="inline" checked style="width:auto;min-height:0;margin:0 5px 0 0"> Inline (inside a sentence)</label><label><input type="radio" name="eqm" value="display" style="width:auto;min-height:0;margin:0 5px 0 0"> Display (on its own line)</label></div>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn rm" data-a="rm" type="button">Remove equation</button><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button"></button></div></div>');
+    
+    // Make the equation dialog draggable
+const eqBox = d.querySelector('[role="dialog"]');
+const eqTitle = eqBox.querySelector('h4');
+
+eqBox.style.position = 'fixed';
+eqBox.style.left = '50%';
+eqBox.style.top = '50%';
+eqBox.style.transform = 'translate(-50%, -50%)';
+eqBox.style.margin = '0';
+eqBox.style.maxWidth = 'min(680px, 94vw)';
+eqBox.style.width = '100%';
+eqBox.style.boxSizing = 'border-box';
+
+eqTitle.style.cursor = 'grab';
+eqTitle.style.userSelect = 'none';
+eqTitle.style.touchAction = 'none';
+
+let dragging = false;
+let dragX = 0;
+let dragY = 0;
+
+eqTitle.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+
+  dragging = true;
+  const r = eqBox.getBoundingClientRect();
+
+  eqBox.style.left = r.left + 'px';
+  eqBox.style.top = r.top + 'px';
+  eqBox.style.transform = 'none';
+
+  dragX = e.clientX - r.left;
+  dragY = e.clientY - r.top;
+
+  eqTitle.style.cursor = 'grabbing';
+  eqTitle.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+
+eqTitle.addEventListener('pointermove', e => {
+  if (!dragging) return;
+
+  const maxX = window.innerWidth - eqBox.offsetWidth;
+  const maxY = window.innerHeight - eqBox.offsetHeight;
+
+  eqBox.style.left = Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
+  eqBox.style.top = Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
+});
+
+eqTitle.addEventListener('pointerup', () => {
+  dragging = false;
+  eqTitle.style.cursor = 'grab';
+});
+
+eqTitle.addEventListener('pointercancel', () => {
+  dragging = false;
+  eqTitle.style.cursor = 'grab';
+});
+    
     const pal = d.querySelector('.eqpal'), src = d.querySelector('.eqsrc'), prev = d.querySelector('.eqprev'), note = d.querySelector('.eqnote');
     const mode = () => d.querySelector('input[name=eqm]:checked').value === 'display';
     const preview = () => {
