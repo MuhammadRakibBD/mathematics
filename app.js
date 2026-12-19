@@ -114,6 +114,21 @@ const confirmYes = async q => String(await ask(q, '') || '').toUpperCase() === '
   '.dash-cover{width:100%;height:148px;overflow:hidden;border-radius:13px;background:rgba(120,130,150,.10)}.dash-cover img{display:block;width:100%;height:100%;object-fit:cover}.dash-cover-empty{background:linear-gradient(135deg,rgba(30,90,150,.13),rgba(31,157,85,.10))}' +
   '.dash-title{font-size:17px;font-weight:750;line-height:1.3}.dash-sub{font-size:12px;opacity:.7;margin-top:4px}' +
   '.dash-sections{display:flex;flex-wrap:wrap;gap:7px}.dash-sec{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;background:rgba(120,130,150,.09);font-size:12px;text-decoration:none;color:inherit}.dash-sec.done{background:rgba(31,157,85,.12);color:#168345}.dash-sec .tick{font-weight:900}.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}'
+  '.dash-link{margin-top:auto;font-size:13px;font-weight:700;text-decoration:none;color:#1f9d55}' +
+
+  '#docBody math{' +
+  'font-family:inherit;font-size:1em;color:inherit;line-height:inherit;vertical-align:middle;' +
+  '}' +
+  '#docBody math[display="block"]{' +
+  'display:block;text-align:center;margin:1em 0;overflow-x:auto;overflow-y:hidden;max-width:100%;' +
+  '}' +
+  '#docBody math:not([display="block"]){' +
+  'display:inline math;' +
+  '}' +
+  '#docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{' +
+  'font-size:inherit;' +
+  '}' +
+
   document.head.appendChild(st); }
 
 // ---------- collapsible sidebar ----------
@@ -1269,6 +1284,9 @@ function texToMath(tex, display) {
   m.querySelectorAll('annotation, annotation-xml').forEach(a => a.remove());
   m.querySelectorAll('semantics').forEach(x => x.replaceWith(...Array.from(x.childNodes)));
   m.setAttribute('data-tex', tex);   // keeps the LaTeX so the equation can be edited again
+  m.style.fontSize = '1em';
+  m.style.fontFamily = 'inherit';
+  m.style.color = 'inherit';
   if (display) m.setAttribute('display', 'block'); else m.removeAttribute('display');
   return m.outerHTML;
 }
