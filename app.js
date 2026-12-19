@@ -1000,110 +1000,251 @@ function texToMath(tex, display) {
   if (display) m.setAttribute('display', 'block'); else m.removeAttribute('display');
   return m.outerHTML;
 }
+
+let activeEquationDialogClose = null;
+
 function equationDialog(existing) {
   return new Promise(res => {
-    if (!window.temml) { toast('The equation tool is not installed yet: upload temml.min.js and add it to index.html (see the instructions).', 8000); res(null); return; }
-    const d = modal('<div role="dialog" aria-modal="true" style="max-width:680px;max-height:92vh;overflow:auto"><h4>Equation</h4><div class="eqnote" style="font-size:13px;color:#445;margin:0 0 6px"></div><div class="eqpal"></div>' +
-      '<textarea class="eqsrc" rows="3" spellcheck="false" placeholder="Type LaTeX, for example  \\frac{a}{b}  or  \\sum_{n=1}^{\\infty} a_n" style="width:100%;margin-top:10px;font:15px/1.4 ui-monospace,Consolas,monospace;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff"></textarea>' +
-      '<div class="eqprev" style="min-height:56px;margin:8px 0;padding:8px;border:1px dashed #bbb;border-radius:8px;overflow-x:auto;background:#fafafa;font-size:18px"></div>' +
-      '<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px;font-size:14px;flex-wrap:wrap"><label><input type="radio" name="eqm" value="inline" checked style="width:auto;min-height:0;margin:0 5px 0 0"> Inline (inside a sentence)</label><label><input type="radio" name="eqm" value="display" style="width:auto;min-height:0;margin:0 5px 0 0"> Display (on its own line)</label></div>' +
-      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn rm" data-a="rm" type="button">Remove equation</button><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button"></button></div></div>');
-    
-    // Make the equation dialog draggable
-const eqBox = d.querySelector('[role="dialog"]');
-const eqTitle = eqBox.querySelector('h4');
+    if (!window.temml) {
+      toast('The equation tool is not installed yet: upload temml.min.js and add it to index.html (see the instructions).', 8000);
+      res(null);
+      return;
+    }
 
-eqBox.style.position = 'fixed';
-eqBox.style.left = '50%';
-eqBox.style.top = '50%';
-eqBox.style.transform = 'translate(-50%, -50%)';
-eqBox.style.margin = '0';
-eqBox.style.maxWidth = 'min(680px, 94vw)';
-eqBox.style.width = '100%';
-eqBox.style.boxSizing = 'border-box';
+    const d = modal(
+      '<div role="dialog" aria-modal="true" style="max-width:680px;width:94vw;max-height:85vh;overflow:auto;box-sizing:border-box;padding:14px;background:#fff;border-radius:12px">' +
 
-eqTitle.style.cursor = 'grab';
-eqTitle.style.userSelect = 'none';
-eqTitle.style.touchAction = 'none';
+        '<div class="eqtop" style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
+          '<button class="btn eqmove" type="button" title="Drag to move" aria-label="Move equation dialog" style="cursor:move;touch-action:none;min-width:36px;padding:5px 10px">⠿</button>' +
+          '<button class="btn pri" data-a="y" type="button"></button>' +
+          '<button class="btn" data-a="n" type="button" aria-label="Close equation dialog" title="Close" style="font-size:20px;line-height:1;padding:4px 11px">×</button>' +
+          '<span style="flex:1"></span>' +
+          '<select class="eqm" aria-label="Equation format" style="width:auto;min-height:34px;padding:4px 8px;border:1px solid #bbb;border-radius:7px;background:#fff;color:#111">' +
+            '<option value="inline">Inline</option>' +
+            '<option value="display">Display</option>' +
+          '</select>' +
+          '<button class="btn rm" data-a="rm" type="button">Remove</button>' +
+        '</div>' +
 
-let dragging = false;
-let dragX = 0;
-let dragY = 0;
+        '<div class="eqnote" style="font-size:12px;color:#667;margin:0 0 8px"></div>' +
+        '<div class="eqpal" style="max-height:48vh;overflow-y:auto;overflow-x:hidden"></div>' +
 
-eqTitle.addEventListener('pointerdown', e => {
-  if (e.button !== 0) return;
+        '<input class="eqsrc" type="text" spellcheck="false" autocomplete="off" ' +
+          'placeholder="Type LaTeX, e.g. \\frac{a}{b} or \\sum_{n=1}^{\\infty} a_n" ' +
+          'style="display:block;width:100%;box-sizing:border-box;margin-top:12px;font:15px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff">' +
 
-  dragging = true;
-  const r = eqBox.getBoundingClientRect();
+      '</div>'
+    );
 
-  eqBox.style.left = r.left + 'px';
-  eqBox.style.top = r.top + 'px';
-  eqBox.style.transform = 'none';
+    const eqBox = d.querySelector('[role="dialog"]');
+    const moveHandle = d.querySelector('.eqmove');
+    const pal = d.querySelector('.eqpal');
+    const src = d.querySelector('.eqsrc');
+    const note = d.querySelector('.eqnote');
+    const modeSelect = d.querySelector('.eqm');
 
-  dragX = e.clientX - r.left;
-  dragY = e.clientY - r.top;
+    // Position the dialog in the centre initially.
+    eqBox.style.position = 'fixed';
+    eqBox.style.left = '50%';
+    eqBox.style.top = '50%';
+    eqBox.style.transform = 'translate(-50%, -50%)';
+    eqBox.style.margin = '0';
+    eqBox.style.zIndex = '10001';
 
-  eqTitle.style.cursor = 'grabbing';
-  eqTitle.setPointerCapture(e.pointerId);
-  e.preventDefault();
-});
+    // Make the dialog movable using the handle.
+    let dragging = false;
+    let dragX = 0;
+    let dragY = 0;
 
-eqTitle.addEventListener('pointermove', e => {
-  if (!dragging) return;
+    moveHandle.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
 
-  const maxX = window.innerWidth - eqBox.offsetWidth;
-  const maxY = window.innerHeight - eqBox.offsetHeight;
+      dragging = true;
 
-  eqBox.style.left = Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
-  eqBox.style.top = Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
-});
+      const r = eqBox.getBoundingClientRect();
+      eqBox.style.left = r.left + 'px';
+      eqBox.style.top = r.top + 'px';
+      eqBox.style.transform = 'none';
 
-eqTitle.addEventListener('pointerup', () => {
-  dragging = false;
-  eqTitle.style.cursor = 'grab';
-});
+      dragX = e.clientX - r.left;
+      dragY = e.clientY - r.top;
 
-eqTitle.addEventListener('pointercancel', () => {
-  dragging = false;
-  eqTitle.style.cursor = 'grab';
-});
-    
-    const pal = d.querySelector('.eqpal'), src = d.querySelector('.eqsrc'), prev = d.querySelector('.eqprev'), note = d.querySelector('.eqnote');
-    const mode = () => d.querySelector('input[name=eqm]:checked').value === 'display';
+      moveHandle.style.cursor = 'grabbing';
+      moveHandle.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+
+    moveHandle.addEventListener('pointermove', e => {
+      if (!dragging) return;
+
+      const maxX = Math.max(0, window.innerWidth - eqBox.offsetWidth);
+      const maxY = Math.max(0, window.innerHeight - eqBox.offsetHeight);
+
+      eqBox.style.left = Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
+      eqBox.style.top = Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
+    });
+
+    const stopDragging = () => {
+      dragging = false;
+      moveHandle.style.cursor = 'move';
+    };
+
+    moveHandle.addEventListener('pointerup', stopDragging);
+    moveHandle.addEventListener('pointercancel', stopDragging);
+
+    const mode = () => modeSelect.value === 'display';
+
+    // Validate and generate the equation HTML.
     const preview = () => {
       const tex = src.value.trim();
-      if (!tex) { prev.style.color = '#667'; prev.textContent = 'The preview appears here.'; return null; }
-      try { const html = texToMath(tex, mode()); const s = sanitize(html); prev.style.color = '#111'; prev.innerHTML = s === null ? '' : s; return html; }
-      catch (err) { prev.style.color = '#b42318'; prev.textContent = 'Check the formula: ' + String(err.message || err).slice(0, 170); return null; }
+
+      if (!tex) {
+        note.style.color = '#667';
+        note.textContent = 'Choose a symbol or enter a LaTeX expression below.';
+        return null;
+      }
+
+      try {
+        const html = texToMath(tex, mode());
+        note.style.color = '#16803c';
+        note.textContent = 'Equation is ready to save.';
+        return html;
+      } catch (err) {
+        note.style.color = '#b42318';
+        note.textContent = 'Check the formula: ' + String(err.message || err).slice(0, 170);
+        return null;
+      }
     };
-    const ins = t => { const a = src.selectionStart, b = src.selectionEnd; src.value = src.value.slice(0, a) + t + src.value.slice(b); src.focus(); src.selectionStart = src.selectionEnd = a + t.length; preview(); };
+
+    // Insert a symbol or template at the cursor position.
+    const ins = t => {
+      const a = src.selectionStart;
+      const b = src.selectionEnd;
+
+      src.value = src.value.slice(0, a) + t + src.value.slice(b);
+      src.focus();
+      src.setSelectionRange(a + t.length, a + t.length);
+      preview();
+    };
+
+    // Keep category headings and make each category row scroll horizontally.
     EQ_GROUPS.forEach(([name, items]) => {
-      const h = document.createElement('div'); h.textContent = name; h.style.cssText = 'font-size:12px;color:#667;margin:8px 0 3px;text-transform:uppercase;letter-spacing:.04em';
-      const row = document.createElement('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
-      items.forEach(([label, tex]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.style.cssText = 'min-height:34px;padding:0 9px;font-size:15px'; b.textContent = label; b.title = tex; b.addEventListener('click', () => ins(tex)); row.appendChild(b); });
+      const h = document.createElement('div');
+      h.textContent = name;
+      h.style.cssText =
+        'font-size:12px;font-weight:700;color:#667;margin:9px 0 5px;text-transform:uppercase;letter-spacing:.04em';
+
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;overflow-y:hidden;padding:2px 0 7px;white-space:nowrap;scrollbar-width:thin';
+
+      items.forEach(([label, tex]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn';
+        b.style.cssText =
+          'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:15px;white-space:nowrap';
+        b.textContent = label;
+        b.title = tex;
+        b.addEventListener('click', () => ins(tex));
+        row.appendChild(b);
+      });
+
       pal.append(h, row);
     });
-    d.querySelector('[data-a=y]').textContent = existing ? 'Update' : 'Insert';
-    if (!existing) d.querySelector('.rm').remove();
-    if (existing) {
+
+    // Preserve the existing inline/display setting.
+    modeSelect.value = existing && existing.getAttribute('display') === 'block'
+      ? 'display'
+      : 'inline';
+
+    d.querySelector('[data-a="y"]').textContent = existing ? 'Update' : 'Save';
+
+    if (!existing) {
+      d.querySelector('.rm').remove();
+    } else {
       src.value = existing.getAttribute('data-tex') || '';
-      d.querySelector('input[value=' + (existing.getAttribute('display') === 'block' ? 'display' : 'inline') + ']').checked = true;
-      if (!src.value) note.textContent = 'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
-    } else note.textContent = 'Click a symbol or template, or type LaTeX. The result is saved as a real, selectable equation.';
-    const close = v => { d.remove(); res(v); };
-    const accept = () => { const html = preview(); if (html) close({html, display: mode()}); };
+
+      if (!src.value) {
+        note.textContent =
+          'This equation came from the original notes and cannot be opened as LaTeX. Type a new one to replace it.';
+      }
+    }
+
+    let closed = false;
+
+    const close = v => {
+      if (closed) return;
+      closed = true;
+
+      if (activeEquationDialogClose === close) {
+        activeEquationDialogClose = null;
+      }
+
+      d.remove();
+      res(v);
+    };
+
+    activeEquationDialogClose = close;
+
+    const accept = () => {
+      const html = preview();
+      if (html) {
+        close({ html, display: mode() });
+      }
+    };
+
+    // Only the actual buttons close or save the dialog.
+    // Clicking the surrounding area does nothing.
     d.addEventListener('click', e => {
-      const a = e.target.dataset.a;
-      if (a === 'y') accept();
-      else if (a === 'rm') close({remove: true});
-      else if (a === 'n' || e.target === d) close(null);
+      const button = e.target.closest('[data-a]');
+      if (!button) return;
+
+      const action = button.dataset.a;
+
+      if (action === 'y') accept();
+      else if (action === 'rm') close({ remove: true });
+      else if (action === 'n') close(null);
     });
-    d.addEventListener('change', e => { if (e.target.name === 'eqm') preview(); });
+
+    modeSelect.addEventListener('change', preview);
     src.addEventListener('input', preview);
-    d.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) accept(); });
-    src.focus(); preview();
+
+    d.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(null);
+      }
+
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        accept();
+      }
+    });
+
+    src.focus();
+    if (src.value) preview();
   });
 }
+document.addEventListener('keydown', e => {
+  if (
+    e.ctrlKey &&
+    e.shiftKey &&
+    e.key.toLowerCase() === 'e' &&
+    editing &&
+    !srcMode
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (activeEquationDialogClose) {
+      activeEquationDialogClose(null);
+    } else {
+      insertEquation();
+    }
+  }
+}, true);
+  
 async function insertEquation() {
   const r = savedRange, y = scrollY;
   const out = await equationDialog(null);
