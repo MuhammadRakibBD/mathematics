@@ -983,13 +983,285 @@ function restoreDialog(scope) {
 }
 
 // ---------- equations: type LaTeX, saved as real MathML (needs temml.min.js) ----------
+
+// ---------- equations: expanded MathType-style symbol and template library ----------
 const EQ_GROUPS = [
-  ['Greek', [['α','\\alpha'],['β','\\beta'],['γ','\\gamma'],['δ','\\delta'],['ε','\\varepsilon'],['ζ','\\zeta'],['η','\\eta'],['θ','\\theta'],['λ','\\lambda'],['μ','\\mu'],['ν','\\nu'],['ξ','\\xi'],['π','\\pi'],['ρ','\\rho'],['σ','\\sigma'],['τ','\\tau'],['φ','\\varphi'],['χ','\\chi'],['ψ','\\psi'],['ω','\\omega'],['Γ','\\Gamma'],['Δ','\\Delta'],['Θ','\\Theta'],['Λ','\\Lambda'],['Ξ','\\Xi'],['Π','\\Pi'],['Σ','\\Sigma'],['Φ','\\Phi'],['Ψ','\\Psi'],['Ω','\\Omega']]],
-  ['Operators', [['±','\\pm'],['∓','\\mp'],['×','\\times'],['÷','\\div'],['·','\\cdot'],['∘','\\circ'],['∞','\\infty'],['∂','\\partial'],['∇','\\nabla'],['′','\\prime'],['…','\\ldots'],['⋯','\\cdots'],['∴','\\therefore'],['∵','\\because']]],
-  ['Relations and logic', [['≤','\\le'],['≥','\\ge'],['≠','\\ne'],['≈','\\approx'],['≡','\\equiv'],['∼','\\sim'],['≅','\\cong'],['∝','\\propto'],['≪','\\ll'],['≫','\\gg'],['∈','\\in'],['∉','\\notin'],['⊂','\\subset'],['⊆','\\subseteq'],['⊃','\\supset'],['⊇','\\supseteq'],['∪','\\cup'],['∩','\\cap'],['∅','\\emptyset'],['∀','\\forall'],['∃','\\exists'],['¬','\\neg'],['∧','\\wedge'],['∨','\\vee']]],
-  ['Arrows and sets', [['→','\\to'],['←','\\leftarrow'],['↔','\\leftrightarrow'],['⇒','\\Rightarrow'],['⇐','\\Leftarrow'],['⇔','\\Leftrightarrow'],['↦','\\mapsto'],['ℝ','\\mathbb{R}'],['ℕ','\\mathbb{N}'],['ℤ','\\mathbb{Z}'],['ℚ','\\mathbb{Q}'],['ℂ','\\mathbb{C}']]],
-  ['Templates', [['a/b','\\frac{a}{b}'],['x²','x^{2}'],['xₙ','x_{n}'],['√x','\\sqrt{x}'],['ⁿ√x','\\sqrt[n]{x}'],['Σ','\\sum_{n=1}^{\\infty} a_n'],['Π','\\prod_{i=1}^{n} a_i'],['∫','\\int_{a}^{b} f(x)\\,dx'],['lim','\\lim_{x \\to a} f(x)'],['sup','\\sup_{x \\in A} x'],['inf','\\inf_{x \\in A} x'],['|x|','\\left| x \\right|'],['( )','\\left( x \\right)'],['x̄','\\overline{x}'],['v⃗','\\vec{v}'],['(n k)','\\binom{n}{k}'],['matrix','\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}'],['cases','\\begin{cases} x & x \\ge 0 \\\\ -x & x < 0 \\end{cases}']]]
+
+  ['Basic', [
+    ['+','+'], ['−','-'], ['×','\\times'], ['÷','\\div'],
+    ['=','='], ['≠','\\ne'], ['±','\\pm'], ['∓','\\mp'],
+    ['·','\\cdot'], ['∘','\\circ'], ['%','\\%'],
+    ['∞','\\infty'], ['!','!'], ['∝','\\propto'],
+    ['∴','\\therefore'], ['∵','\\because'],
+    ['…','\\ldots'], ['⋯','\\cdots'], ['′','\\prime']
+  ]],
+
+  ['Greek', [
+    ['α','\\alpha'], ['β','\\beta'], ['γ','\\gamma'],
+    ['δ','\\delta'], ['ε','\\varepsilon'], ['ζ','\\zeta'],
+    ['η','\\eta'], ['θ','\\theta'], ['ι','\\iota'],
+    ['κ','\\kappa'], ['λ','\\lambda'], ['μ','\\mu'],
+    ['ν','\\nu'], ['ξ','\\xi'], ['ο','o'],
+    ['π','\\pi'], ['ρ','\\rho'], ['σ','\\sigma'],
+    ['τ','\\tau'], ['υ','\\upsilon'], ['φ','\\varphi'],
+    ['χ','\\chi'], ['ψ','\\psi'], ['ω','\\omega'],
+    ['Γ','\\Gamma'], ['Δ','\\Delta'], ['Θ','\\Theta'],
+    ['Λ','\\Lambda'], ['Ξ','\\Xi'], ['Π','\\Pi'],
+    ['Σ','\\Sigma'], ['Υ','\\Upsilon'], ['Φ','\\Phi'],
+    ['Ψ','\\Psi'], ['Ω','\\Omega']
+  ]],
+
+  ['Relations', [
+    ['<','<'], ['>','>'], ['≤','\\leq'], ['≥','\\geq'],
+    ['≪','\\ll'], ['≫','\\gg'], ['≈','\\approx'],
+    ['≃','\\simeq'], ['≅','\\cong'], ['≡','\\equiv'],
+    ['∼','\\sim'], ['≍','\\asymp'], ['∝','\\propto'],
+    ['⊥','\\perp'], ['∥','\\parallel'], ['∣','\\mid'],
+    ['∤','\\nmid'], ['≺','\\prec'], ['≻','\\succ'],
+    ['≼','\\preceq'], ['≽','\\succeq'], ['≔','\\coloneqq']
+  ]],
+
+  ['Sets and Logic', [
+    ['∈','\\in'], ['∉','\\notin'], ['∋','\\ni'],
+    ['⊂','\\subset'], ['⊃','\\supset'],
+    ['⊆','\\subseteq'], ['⊇','\\supseteq'],
+    ['⊄','\\not\\subset'], ['∪','\\cup'],
+    ['∩','\\cap'], ['∖','\\setminus'],
+    ['∅','\\emptyset'], ['∀','\\forall'],
+    ['∃','\\exists'], ['∄','\\nexists'],
+    ['¬','\\neg'], ['∧','\\land'], ['∨','\\lor'],
+    ['⇒','\\Rightarrow'], ['⇔','\\Leftrightarrow'],
+    ['⊕','\\oplus'], ['⊗','\\otimes'],
+    ['⊙','\\odot'], ['△','\\triangle']
+  ]],
+
+  ['Arrows', [
+    ['→','\\rightarrow'], ['←','\\leftarrow'],
+    ['↔','\\leftrightarrow'], ['↑','\\uparrow'],
+    ['↓','\\downarrow'], ['↕','\\updownarrow'],
+    ['⇒','\\Rightarrow'], ['⇐','\\Leftarrow'],
+    ['⇔','\\Leftrightarrow'], ['↦','\\mapsto'],
+    ['⟶','\\longrightarrow'], ['⟵','\\longleftarrow'],
+    ['⟷','\\longleftrightarrow'],
+    ['⟹','\\Longrightarrow'],
+    ['⟺','\\Longleftrightarrow'],
+    ['↗','\\nearrow'], ['↘','\\searrow'],
+    ['↙','\\swarrow'], ['↖','\\nwarrow']
+  ]],
+
+  ['Fractions and Roots', [
+    ['a/b','\\frac{a}{b}'],
+    ['dfrac','\\dfrac{a}{b}'],
+    ['tfrac','\\tfrac{a}{b}'],
+    ['√x','\\sqrt{x}'],
+    ['ⁿ√x','\\sqrt[n]{x}'],
+    ['Mixed','a+\\frac{b}{c}'],
+    ['Complex fraction','\\frac{\\frac{a}{b}}{\\frac{c}{d}}'],
+    ['Partial fraction','\\frac{A}{x-a}+\\frac{B}{x-b}'],
+    ['Rational','\\frac{P(x)}{Q(x)}'],
+    ['Absolute','\\left|x\\right|'],
+    ['Norm','\\left\\|x\\right\\|'],
+    ['Floor','\\lfloor x\\rfloor'],
+    ['Ceiling','\\lceil x\\rceil']
+  ]],
+
+  ['Scripts', [
+    ['x²','x^{2}'], ['xⁿ','x^{n}'],
+    ['x₁','x_{1}'], ['xᵢ','x_{i}'],
+    ['xᵢ²','x_{i}^{2}'],
+    ['x_i^n','x_{i}^{n}'],
+    ['a^b_c','a_{c}^{b}'],
+    ['e^x','e^{x}'],
+    ['10ⁿ','10^{n}'],
+    ['a_{n+1}','a_{n+1}'],
+    ['x_{ij}','x_{ij}'],
+    ['x^{(n)}','x^{(n)}']
+  ]],
+
+  ['Brackets', [
+    ['( )','\\left(x\\right)'],
+    ['[ ]','\\left[x\\right]'],
+    ['{ }','\\left\\{x\\right\\}'],
+    ['| |','\\left|x\\right|'],
+    ['‖ ‖','\\left\\|x\\right\\|'],
+    ['⟨ ⟩','\\left\\langle x,y\\right\\rangle'],
+    ['⌊ ⌋','\\left\\lfloor x\\right\\rfloor'],
+    ['⌈ ⌉','\\left\\lceil x\\right\\rceil'],
+    ['Big parentheses','\\Bigl( x \\Bigr)'],
+    ['Cases bracket','\\begin{cases}a,&x>0\\\\b,&x\\leq0\\end{cases}']
+  ]],
+
+  ['Accents', [
+    ['x̄','\\overline{x}'],
+    ['x̂','\\hat{x}'],
+    ['x̃','\\tilde{x}'],
+    ['x⃗','\\vec{x}'],
+    ['ẋ','\\dot{x}'],
+    ['ẍ','\\ddot{x}'],
+    ['x⃛','\\dddot{x}'],
+    ['x̆','\\breve{x}'],
+    ['x̌','\\check{x}'],
+    ['x⃛','\\dddot{x}'],
+    ['AB̅','\\overline{AB}'],
+    ['AB̂','\\widehat{AB}'],
+    ['AB̃','\\widetilde{AB}'],
+    ['Underbar','\\underline{x}'],
+    ['Overbrace','\\overbrace{a+b}^{n}'],
+    ['Underbrace','\\underbrace{a+b}_{n}']
+  ]],
+
+  ['Sums and Products', [
+    ['Σ','\\sum_{i=1}^{n} a_i'],
+    ['Σ∞','\\sum_{n=1}^{\\infty} a_n'],
+    ['Π','\\prod_{i=1}^{n} a_i'],
+    ['Coprod','\\coprod_{i=1}^{n} a_i'],
+    ['Union','\\bigcup_{i=1}^{n} A_i'],
+    ['Intersection','\\bigcap_{i=1}^{n} A_i'],
+    ['Big union','\\bigcup_{i\\in I} A_i'],
+    ['Big intersection','\\bigcap_{i\\in I} A_i'],
+    ['Limit sum','\\lim_{n\\to\\infty}\\sum_{i=1}^{n}a_i']
+  ]],
+
+  ['Integrals', [
+    ['∫','\\int f(x)\\,dx'],
+    ['Definite','\\int_{a}^{b} f(x)\\,dx'],
+    ['Double','\\iint_D f(x,y)\\,dA'],
+    ['Triple','\\iiint_V f(x,y,z)\\,dV'],
+    ['Contour','\\oint_C f(z)\\,dz'],
+    ['Closed double','\\oiint_S f\\,dS'],
+    ['∫∞','\\int_{0}^{\\infty} f(x)\\,dx'],
+    ['∫∫','\\int_{a}^{b}\\int_{c}^{d}f(x,y)\\,dy\\,dx'],
+    ['Average','\\frac{1}{b-a}\\int_a^b f(x)\\,dx']
+  ]],
+
+  ['Limits and Calculus', [
+    ['lim','\\lim_{x\\to a}f(x)'],
+    ['lim+','\\lim_{x\\to a^{+}}f(x)'],
+    ['lim−','\\lim_{x\\to a^{-}}f(x)'],
+    ['lim∞','\\lim_{x\\to\\infty}f(x)'],
+    ['dy/dx','\\frac{dy}{dx}'],
+    ['d/dx','\\frac{d}{dx}f(x)'],
+    ['d²y/dx²','\\frac{d^{2}y}{dx^{2}}'],
+    ['Partial','\\frac{\\partial f}{\\partial x}'],
+    ['Partial²','\\frac{\\partial^{2}f}{\\partial x^{2}}'],
+    ['Mixed partial','\\frac{\\partial^{2}f}{\\partial x\\partial y}'],
+    ['Gradient','\\nabla f'],
+    ['Divergence','\\nabla\\cdot\\mathbf{F}'],
+    ['Curl','\\nabla\\times\\mathbf{F}'],
+    ['Laplacian','\\nabla^{2}f'],
+    ['Jacobian','\\frac{\\partial(u,v)}{\\partial(x,y)}'],
+    ['Taylor','\\sum_{n=0}^{\\infty}\\frac{f^{(n)}(a)}{n!}(x-a)^n']
+  ]],
+
+  ['Functions', [
+    ['sin','\\sin x'], ['cos','\\cos x'],
+    ['tan','\\tan x'], ['cot','\\cot x'],
+    ['sec','\\sec x'], ['csc','\\csc x'],
+    ['arcsin','\\arcsin x'], ['arccos','\\arccos x'],
+    ['arctan','\\arctan x'],
+    ['sinh','\\sinh x'], ['cosh','\\cosh x'],
+    ['tanh','\\tanh x'],
+    ['ln','\\ln x'], ['log','\\log x'],
+    ['logₐ','\\log_a x'],
+    ['exp','\\exp(x)'],
+    ['max','\\max_{x\\in A}f(x)'],
+    ['min','\\min_{x\\in A}f(x)'],
+    ['sup','\\sup_{x\\in A}f(x)'],
+    ['inf','\\inf_{x\\in A}f(x)'],
+    ['argmax','\\operatorname*{arg\\,max}_x f(x)'],
+    ['argmin','\\operatorname*{arg\\,min}_x f(x)']
+  ]],
+
+  ['Matrices', [
+    ['2×2','\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'],
+    ['3×3','\\begin{pmatrix}a&b&c\\\\d&e&f\\\\g&h&i\\end{pmatrix}'],
+    ['4×4','\\begin{pmatrix}a&b&c&d\\\\e&f&g&h\\\\i&j&k&l\\\\m&n&o&p\\end{pmatrix}'],
+    ['Matrix [ ]','\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}'],
+    ['Matrix | |','\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
+    ['Matrix ‖ ‖','\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}'],
+    ['Determinant','\\det(A)=\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'],
+    ['Identity','\\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}'],
+    ['Zero matrix','\\begin{pmatrix}0&0\\\\0&0\\end{pmatrix}'],
+    ['Row matrix','\\begin{pmatrix}a&b&c\\end{pmatrix}'],
+    ['Column matrix','\\begin{pmatrix}a\\\\b\\\\c\\end{pmatrix}'],
+    ['Augmented','\\left[\\begin{array}{cc|c}a&b&c\\\\d&e&f\\end{array}\\right]']
+  ]],
+
+  ['Systems and Arrays', [
+    ['Cases','\\begin{cases}x,&x\\geq0\\\\-x,&x<0\\end{cases}'],
+    ['Two equations','\\begin{cases}ax+by=c\\\\dx+ey=f\\end{cases}'],
+    ['Three equations','\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\\\a_3x+b_3y+c_3z=d_3\\end{cases}'],
+    ['Aligned','\\begin{aligned}a&=b+c\\\\d&=e+f\\end{aligned}'],
+    ['Equation array','\\begin{array}{rcl}a&=&b+c\\\\d&=&e+f\\end{array}'],
+    ['Piecewise','f(x)=\\begin{cases}x^2,&x<0\\\\x+1,&x\\geq0\\end{cases}'],
+    ['Binomial','\\binom{n}{k}'],
+    ['Multinomial','\\binom{n}{k_1,k_2,\\ldots,k_r}']
+  ]],
+
+  ['Probability and Statistics', [
+    ['P(A)','P(A)'],
+    ['P(A|B)','P(A\\mid B)'],
+    ['P(A∩B)','P(A\\cap B)'],
+    ['P(A∪B)','P(A\\cup B)'],
+    ['E(X)','\\mathbb{E}[X]'],
+    ['Var(X)','\\operatorname{Var}(X)'],
+    ['Cov','\\operatorname{Cov}(X,Y)'],
+    ['μ','\\mu'],
+    ['σ','\\sigma'],
+    ['σ²','\\sigma^{2}'],
+    ['N(μ,σ²)','X\\sim N(\\mu,\\sigma^{2})'],
+    ['x̄','\\overline{x}'],
+    ['s²','s^{2}'],
+    ['Correlation','\\rho_{XY}'],
+    ['Normal density','\\frac{1}{\\sqrt{2\\pi\\sigma^2}}e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}']
+  ]],
+
+  ['Number Sets', [
+    ['ℕ','\\mathbb{N}'], ['ℤ','\\mathbb{Z}'],
+    ['ℚ','\\mathbb{Q}'], ['ℝ','\\mathbb{R}'],
+    ['ℂ','\\mathbb{C}'],
+    ['ℙ','\\mathbb{P}'],
+    ['ℍ','\\mathbb{H}'],
+    ['ℵ₀','\\aleph_0'],
+    ['℘','\\wp'],
+    ['Mod','a\\equiv b\\pmod n']
+  ]],
+
+  ['Geometry', [
+    ['∠','\\angle ABC'],
+    ['∡','\\measuredangle ABC'],
+    ['°','90^{\\circ}'],
+    ['△','\\triangle ABC'],
+    ['□','\\square'],
+    ['⊙','\\odot'],
+    ['∥','AB\\parallel CD'],
+    ['⊥','AB\\perp CD'],
+    ['Congruent','\\triangle ABC\\cong\\triangle DEF'],
+    ['Similar','\\triangle ABC\\sim\\triangle DEF'],
+    ['π','\\pi'],
+    ['Pythagoras','a^2+b^2=c^2']
+  ]],
+
+  ['Optimization', [
+    ['argmin','\\operatorname*{arg\\,min}_{x\\in X}f(x)'],
+    ['argmax','\\operatorname*{arg\\,max}_{x\\in X}f(x)'],
+    ['minimize','\\begin{aligned}\\min_x\\quad&f(x)\\\\\\text{s.t.}\\quad&g(x)\\leq0\\end{aligned}'],
+    ['maximize','\\begin{aligned}\\max_x\\quad&f(x)\\\\\\text{s.t.}\\quad&h(x)=0\\end{aligned}'],
+    ['Lagrangian','L(x,\\lambda)=f(x)+\\lambda g(x)'],
+    ['KKT stationarity','\\nabla f(x)+\\lambda\\nabla g(x)=0'],
+    ['Gradient','\\nabla f(x)'],
+    ['Hessian','\\nabla^2 f(x)'],
+    ['Constraint','g_i(x)\\leq0'],
+    ['Complementarity','\\lambda_i g_i(x)=0'],
+    ['Vector','\\mathbf{x}'],
+    ['Transpose','A^{\\mathsf{T}}'],
+    ['Inverse','A^{-1}'],
+    ['Norm','\\|x\\|_2']
+  ]]
+
 ];
+
+  
 function texToMath(tex, display) {
   const out = temml.renderToString(tex, {displayMode: !!display, throwOnError: true});
   const m = new DOMParser().parseFromString(out, 'text/html').body.querySelector('math');
