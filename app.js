@@ -17,7 +17,9 @@
    12. Equations (LaTeX -> MathML)
    13. Highlight pen
    14. Secure Cloudflare editor backend
-   15. Start-up
+   15. Page zoom (zooms only the page, never the header)
+   16. Whiteboard (floating, draggable, corner-resizable)
+   17. Start-up
    ========================================================================== */
 {
 
@@ -257,8 +259,8 @@ function askAdd(heading, rows, placeholder) {
 #docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{font-size:inherit}
 
 /* editor toolbar: one compact line that always stays fully visible */
-.tools{display:flex !important;flex-wrap:nowrap !important;align-items:center;gap:4px !important;padding:6px 8px !important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;z-index:40}
-.tools .btn{flex:0 1 auto;min-width:0;height:32px;min-height:32px !important;padding:0 8px !important;font-size:13px !important;line-height:1;white-space:nowrap}
+.tools{display:flex !important;flex-wrap:nowrap !important;align-items:center;gap:4px !important;padding:6px 8px !important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;z-index:40;font-size:var(--tfs,13px)}
+.tools .btn{flex:none;width:auto !important;height:auto;min-height:28px !important;padding:3px .55em !important;font-size:var(--tfs,13px) !important;line-height:1.15;white-space:nowrap;overflow:visible}
 .tools .sep{flex:none;height:22px}
 
 /* pictures: alignment chosen in the picture pop-up */
@@ -293,6 +295,7 @@ function toggleSidebar() {
   w.classList.toggle('nosb', hide);
   app.querySelectorAll('.sbtog').forEach(b => { b.setAttribute('aria-expanded', String(!hide)); b.title = hide ? 'Show sidebar' : 'Hide sidebar'; });
   try { localStorage.setItem(SB_KEY, hide ? '1' : '0'); } catch (e) {}
+  fitTools();
 }
 
 // ---------- hidden editor menu ----------
@@ -832,7 +835,7 @@ function page(c, s) {
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
 
-  sizeImgs(); wrapTables(); fitTools();
+  sizeImgs(); wrapTables(); fitTools(); applyZoom();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
 }
 
@@ -842,13 +845,13 @@ function toolbar(hasEdit) {
   const sep = '<span class="sep"></span>';
   const visual = srcMode ? '' :
     b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + sep +
-    b('h3', 'Subheading') + b('p', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', 'Link') +
-    b('eq', '∑ Equation', 'Insert an equation (LaTeX). Double-click an equation to edit it.') + sep +
-    b('img', '🖼 Insert picture', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
+    b('h3', 'H₃', 'Subheading') + b('p', '¶', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', '🔗', 'Link') +
+    b('eq', '∑', 'Insert an equation, table or link (LaTeX; Ctrl+Shift+E). Double-click an equation to edit it.') + sep +
+    b('img', '🖼', 'Insert a picture at the cursor') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
     ${visual}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
-    ${hasEdit ? b('reset', 'Restore original') : ''}
+    ${hasEdit ? b('reset', '⟲ Original', 'Restore original') : ''}
     <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button">Save</button></div>`;
 }
 
@@ -869,6 +872,10 @@ function fitTools() {
   }
   t.style.position = 'sticky';
   t.style.top = Math.max(0, Math.round(top)) + 'px';
+  // shrink the text step by step until every button fits on the one line
+  let fs = 13;
+  t.style.setProperty('--tfs', fs + 'px');
+  while (t.scrollWidth > t.clientWidth + 1 && fs > 8) { fs -= 0.5; t.style.setProperty('--tfs', fs + 'px'); }
 }
 window.addEventListener('resize', fitTools);
 function wrapTables() {
@@ -890,6 +897,7 @@ function searchView(q) {
   app.innerHTML = `<div class="wrap" style="grid-template-columns:minmax(0,1fr);max-width:960px"><article class="paper"><div class="ttl h1">Search: ${esc(q)}</div>
     <p class="note">${hits.length} result${hits.length === 1 ? '' : 's'}</p>
     <ul class="list">${hits.map(p => `<li class="hit"><a href="#${p.id}" style="display:block"><b style="display:block">${p.t}${p.s ? ' — <span style="color:#667">' + clean(chShort(p.c)) + '</span>' : ''}</b><p>${esc(snip(p))}</p></a></li>`).join('')}</ul></article></div>`;
+  applyZoom();
 }
 
 // ---------- router ----------
@@ -1938,7 +1946,303 @@ $('loginBtn').addEventListener('click', () => { if (gh) ghLogout(); else loginDi
 
 
 /* ==========================================================================
-   15. START-UP
+   15. PAGE ZOOM
+   Ctrl + mouse wheel (or pinch, or Ctrl + / - / 0) zooms only the page text
+   area. The header, search boxes, sidebar and editing toolbar keep their size.
+   ========================================================================== */
+const ZKEY = 'mathPageZoom';
+let pageZoom = (() => { try { const z = parseFloat(localStorage.getItem(ZKEY)); if (z >= 0.5 && z <= 3) return z; } catch (e) {} return 1; })();
+let zoomTimer = null, zoomBadge = null;
+
+function applyZoom() {
+  app.querySelectorAll('.paper').forEach(p => { p.style.zoom = pageZoom === 1 ? '' : String(pageZoom); });
+}
+function setZoom(z) {
+  pageZoom = Math.min(3, Math.max(0.5, Math.round(z * 100) / 100));
+  try { localStorage.setItem(ZKEY, String(pageZoom)); } catch (e) {}
+  applyZoom();
+  if (!zoomBadge) {
+    zoomBadge = document.createElement('div');
+    zoomBadge.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:80;padding:7px 14px;border-radius:99px;background:rgba(28,38,51,.92);color:#fff;font-size:14px;pointer-events:none';
+    document.body.appendChild(zoomBadge);
+  }
+  zoomBadge.textContent = 'Page zoom ' + Math.round(pageZoom * 100) + '%  ·  Ctrl+0 to reset';
+  zoomBadge.hidden = false;
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => { zoomBadge.hidden = true; }, 1400);
+}
+window.addEventListener('wheel', e => {
+  if (!e.ctrlKey || (e.target.closest && e.target.closest('.dlg'))) return;
+  e.preventDefault();   // stops the browser from zooming the whole window
+  setZoom(pageZoom * Math.exp(-e.deltaY * 0.0015));
+}, {passive: false});
+window.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target.closest && e.target.closest('.dlg'))) return;
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(pageZoom * 1.1); }
+  else if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoom(pageZoom / 1.1); }
+  else if (e.key === '0') { e.preventDefault(); setZoom(1); }
+});
+
+
+/* ==========================================================================
+   16. WHITEBOARD
+   A floating drawing window (✏️ button, bottom right). It hovers over the
+   page, so it is not a new page and does not fill the screen: drag it by its
+   title bar and resize it from the corner grip. Works with mouse, touch and
+   pen / graphics tablet (pressure sensitive). The drawing is kept while you
+   move between pages.
+   ========================================================================== */
+const WB_KEY = 'mathWhiteboardBox';
+let wb = null, wbFab = null;
+
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.wbfab{position:fixed;right:18px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#204f7a;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.wbfab:hover{background:#2a649a}
+.wbfab.on{background:#1f9d55}
+.wbwin{position:fixed;z-index:75;display:flex;flex-direction:column;min-width:300px;min-height:200px;background:#fff;color:#1c2633;border:1px solid #9fb0c6;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);overflow:hidden;user-select:none;-webkit-user-select:none;outline:none}
+.wbwin[hidden]{display:none}
+.wbbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:#204f7a;color:#fff;cursor:move;touch-action:none}
+.wbttl{font-weight:700;font-size:14px;margin-right:4px;white-space:nowrap}
+.wbtools{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:1;cursor:default}
+.wbbar button{min-width:30px;width:auto !important;height:30px;min-height:0 !important;padding:0 7px !important;border:0;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-size:15px;line-height:1;cursor:pointer}
+.wbbar button:hover{background:rgba(255,255,255,.3)}
+.wbbar button.on{background:#ffeb3b;color:#222}
+.wbbar input{min-height:0 !important;margin:0 !important}
+.wbbar input[type=color]{width:32px !important;height:30px;padding:0 !important;border:0;border-radius:7px;background:none;cursor:pointer}
+.wbbar input[type=range]{width:80px !important;padding:0 !important}
+.wbbody{position:relative;flex:1;min-height:0;background:#fff}
+.wbbody.dark{background:#1c2633}
+.wbbody.grid{background-color:#fff;background-image:linear-gradient(#d7e0ec 1px,transparent 1px),linear-gradient(90deg,#d7e0ec 1px,transparent 1px);background-size:24px 24px}
+.wbbody canvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
+.wbgrip{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;z-index:2;background:linear-gradient(135deg,transparent 0 50%,#6f86a3 50% 58%,transparent 58% 70%,#6f86a3 70% 78%,transparent 78%)}
+.wbwin.min .wbbody,.wbwin.min .wbgrip,.wbwin.min .wbtools{display:none}
+.wbwin.min{min-height:0;height:auto !important}
+@media (pointer:coarse){.wbgrip{width:34px;height:34px}}
+`;
+  document.head.appendChild(st);
+}
+
+function buildWhiteboard() {
+  const TOOLS = ['pen', 'hl', 'erase', 'line', 'rect', 'oval'];
+  const tb = (t, label, title) => `<button type="button" data-t="${t}" title="${title}" aria-label="${title}">${label}</button>`;
+  const el = document.createElement('div');
+  el.className = 'wbwin'; el.tabIndex = -1;
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Whiteboard');
+  el.innerHTML =
+    '<div class="wbbar"><span class="wbttl">✏️ Whiteboard</span><span class="wbtools">' +
+      tb('pen', '✎', 'Pen (pressure sensitive with a graphics tablet)') + tb('hl', '🖍', 'Highlighter') + tb('erase', '⌫', 'Eraser') +
+      tb('line', '╱', 'Straight line') + tb('rect', '▭', 'Rectangle') + tb('oval', '◯', 'Ellipse') +
+      '<input type="color" value="#111111" title="Colour" aria-label="Colour">' +
+      '<input type="range" min="1" max="30" value="3" title="Thickness" aria-label="Thickness">' +
+      tb('undo', '↶', 'Undo (Ctrl+Z)') + tb('redo', '↷', 'Redo (Ctrl+Y)') + tb('bg', '▦', 'Background: white / grid / dark') +
+      tb('clear', '🗑', 'Clear the board') + tb('save', '⭳', 'Save as a PNG picture') +
+    '</span>' + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
+    '<div class="wbbody"><canvas></canvas></div><div class="wbgrip" title="Drag to resize" aria-label="Resize whiteboard"></div>';
+  document.body.appendChild(el);
+
+  const bar = el.querySelector('.wbbar'), body = el.querySelector('.wbbody'), cv = el.querySelector('canvas'), grip = el.querySelector('.wbgrip');
+  const colorIn = el.querySelector('input[type=color]'), sizeIn = el.querySelector('input[type=range]');
+  const ctx = cv.getContext('2d');
+  const S = {tool: 'pen', color: '#111111', size: 3, bg: 'white', strokes: [], redo: [], cur: null};
+  el.querySelector('[data-t=pen]').classList.add('on');
+
+  // ---------- drawing ----------
+  const setStyle = s => {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
+    if (s.t === 'erase') ctx.globalCompositeOperation = 'destination-out';
+    if (s.t === 'hl') ctx.globalAlpha = 0.35;
+  };
+  // one small piece of a pen / eraser stroke (width follows pen pressure)
+  const seg = (s, i) => {
+    const p = s.pts[i], q = s.pts[i - 1] || p;
+    ctx.lineWidth = (s.t === 'erase' ? s.w * 4 : s.w * (0.35 + 1.3 * p.p));
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x + (i === 0 ? 0.01 : 0), p.y); ctx.stroke();
+  };
+  const drawStroke = s => {
+    ctx.save();
+    if (s.t === 'clear') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore(); return; }
+    setStyle(s);
+    const pts = s.pts, a = pts[0], b = pts[pts.length - 1];
+    if (s.t === 'line' || s.t === 'rect' || s.t === 'oval') {
+      ctx.lineWidth = s.w; ctx.beginPath();
+      if (s.t === 'line') { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+      else if (s.t === 'rect') ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+      else ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (s.t === 'hl') {   // one path, so overlaps do not get darker
+      ctx.lineWidth = s.w * 4; ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      if (pts.length === 1) ctx.lineTo(a.x + 0.01, a.y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    } else for (let i = 0; i < pts.length; i++) seg(s, i);
+    ctx.restore();
+  };
+  const render = () => {
+    const r = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+    S.strokes.forEach(drawStroke);
+    if (S.cur) drawStroke(S.cur);
+  };
+  // keep the canvas sharp and the same size as its window; strokes are stored as vectors, so nothing is lost
+  const fit = () => {
+    const w = body.clientWidth, h = body.clientHeight, r = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+    render();
+  };
+  new ResizeObserver(fit).observe(body);
+
+  const pos = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, p: e.pointerType === 'pen' ? (e.pressure || 0.5) : 0.5}; };
+  cv.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault(); el.focus({preventScroll: true});
+    cv.setPointerCapture(e.pointerId);
+    const tool = e.pointerType === 'pen' && (e.buttons & 32) ? 'erase' : S.tool;   // the pen's eraser end
+    S.cur = {t: tool, c: S.color, w: S.size, pts: [pos(e)]};
+    S.redo = [];
+    if (tool === 'pen' || tool === 'erase') { ctx.save(); setStyle(S.cur); seg(S.cur, 0); ctx.restore(); } else render();
+  });
+  cv.addEventListener('pointermove', e => {
+    const s = S.cur; if (!s) return;
+    if (s.t === 'line' || s.t === 'rect' || s.t === 'oval') { s.pts[1] = pos(e); render(); return; }
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    (evs.length ? evs : [e]).forEach(ev => {
+      s.pts.push(pos(ev));
+      if (s.t !== 'hl') { ctx.save(); setStyle(s); seg(s, s.pts.length - 1); ctx.restore(); }
+    });
+    if (s.t === 'hl') render();
+  });
+  const endStroke = () => {
+    const s = S.cur; if (!s) return;
+    S.cur = null;
+    if ((s.t === 'line' || s.t === 'rect' || s.t === 'oval') && s.pts.length < 2) { render(); return; }
+    S.strokes.push(s);
+    if (s.t === 'hl' || s.t === 'line' || s.t === 'rect' || s.t === 'oval') render();
+  };
+  cv.addEventListener('pointerup', endStroke);
+  cv.addEventListener('pointercancel', endStroke);
+
+  // ---------- actions ----------
+  const undo = () => { const s = S.strokes.pop(); if (s) { S.redo.push(s); render(); } };
+  const redo = () => { const s = S.redo.pop(); if (s) { S.strokes.push(s); render(); } };
+  const swapColor = (from, to) => { if (S.color.toLowerCase() === from) { S.color = to; colorIn.value = to; } };
+  const cycleBg = () => {
+    const order = ['white', 'grid', 'dark'], next = order[(order.indexOf(S.bg) + 1) % 3];
+    if (next === 'dark') swapColor('#111111', '#ffffff'); else if (S.bg === 'dark') swapColor('#ffffff', '#111111');
+    S.bg = next; body.classList.toggle('grid', next === 'grid'); body.classList.toggle('dark', next === 'dark');
+  };
+  const savePng = () => {
+    const out = document.createElement('canvas'), r = window.devicePixelRatio || 1;
+    out.width = cv.width; out.height = cv.height;
+    const o = out.getContext('2d');
+    o.fillStyle = S.bg === 'dark' ? '#1c2633' : '#ffffff'; o.fillRect(0, 0, out.width, out.height);
+    if (S.bg === 'grid') {
+      o.strokeStyle = '#d7e0ec'; o.lineWidth = 1; o.beginPath();
+      for (let x = 0; x <= out.width; x += 24 * r) { o.moveTo(Math.round(x) + 0.5, 0); o.lineTo(Math.round(x) + 0.5, out.height); }
+      for (let y = 0; y <= out.height; y += 24 * r) { o.moveTo(0, Math.round(y) + 0.5); o.lineTo(out.width, Math.round(y) + 0.5); }
+      o.stroke();
+    }
+    o.drawImage(cv, 0, 0);
+    out.toBlob(b => {
+      if (!b) { toast('Could not save the picture.'); return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'whiteboard.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  };
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const t = b.dataset.t;
+    if (TOOLS.includes(t)) { S.tool = t; el.querySelectorAll('[data-t]').forEach(x => { if (TOOLS.includes(x.dataset.t)) x.classList.toggle('on', x.dataset.t === t); }); }
+    else if (t === 'undo') undo();
+    else if (t === 'redo') redo();
+    else if (t === 'bg') cycleBg();
+    else if (t === 'clear') { if (S.strokes.length) { S.strokes.push({t: 'clear'}); S.redo = []; render(); } }
+    else if (t === 'save') savePng();
+    else if (t === 'min') { el.classList.toggle('min'); b.textContent = el.classList.contains('min') ? '▢' : '–'; b.title = el.classList.contains('min') ? 'Restore' : 'Minimise'; clampBox(); }
+    else if (t === 'close') closeWhiteboard();
+  });
+  colorIn.addEventListener('input', () => { S.color = colorIn.value; });
+  sizeIn.addEventListener('input', () => { S.size = +sizeIn.value; });
+  el.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (k === 'y') { e.preventDefault(); redo(); }
+  });
+
+  // ---------- position and size (remembered on this device) ----------
+  const saveBox = () => {
+    try { localStorage.setItem(WB_KEY, JSON.stringify({l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.classList.contains('min') ? (parseFloat(el.dataset.h) || 360) : el.offsetHeight})); } catch (e) {}
+  };
+  function clampBox() {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(-(w - 90), Math.min(innerWidth - 90, el.offsetLeft)) + 'px';
+    el.style.top = Math.max(0, Math.min(innerHeight - 40, el.offsetTop)) + 'px';
+    if (!el.classList.contains('min')) {
+      el.style.width = Math.min(w, innerWidth) + 'px';
+      el.style.height = Math.min(h, innerHeight) + 'px';
+    }
+  }
+  let box = null;
+  try { box = JSON.parse(localStorage.getItem(WB_KEY) || 'null'); } catch (e) {}
+  const w0 = Math.min(box && box.w > 300 ? box.w : 580, innerWidth - 16), h0 = Math.min(box && box.h > 200 ? box.h : 380, innerHeight - 16);
+  el.style.width = w0 + 'px'; el.style.height = h0 + 'px'; el.dataset.h = String(h0);
+  el.style.left = (box ? box.l : Math.max(8, innerWidth - w0 - 24)) + 'px';
+  el.style.top = (box ? box.t : Math.max(8, innerHeight - h0 - 84)) + 'px';
+  clampBox();
+  window.addEventListener('resize', () => { if (!el.hidden) clampBox(); });
+
+  // drag the window by its title bar
+  bar.addEventListener('pointerdown', e => {
+    if (e.target.closest('button,input')) return;
+    e.preventDefault();
+    const dx = e.clientX - el.offsetLeft, dy = e.clientY - el.offsetTop;
+    bar.setPointerCapture(e.pointerId);
+    const move = ev => {
+      el.style.left = Math.max(-(el.offsetWidth - 90), Math.min(innerWidth - 90, ev.clientX - dx)) + 'px';
+      el.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px';
+    };
+    const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); saveBox(); };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  });
+  // resize from the bottom-right corner
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+    const sx = e.clientX, sy = e.clientY, w = el.offsetWidth, h = el.offsetHeight, l = el.offsetLeft, t = el.offsetTop;
+    const move = ev => {
+      const nw = Math.max(300, Math.min(innerWidth - l, w + ev.clientX - sx)), nh = Math.max(200, Math.min(innerHeight - t, h + ev.clientY - sy));
+      el.style.width = nw + 'px'; el.style.height = nh + 'px'; el.dataset.h = String(nh);
+    };
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); saveBox(); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+
+  wb = {el, fit};
+  fit();
+}
+
+function closeWhiteboard() { if (wb) wb.el.hidden = true; wbFab?.classList.remove('on'); }
+function toggleWhiteboard() {
+  if (!wb) buildWhiteboard();
+  else wb.el.hidden = !wb.el.hidden;
+  wbFab.classList.toggle('on', !wb.el.hidden);
+  if (!wb.el.hidden) wb.fit();
+}
+wbFab = document.createElement('button');
+wbFab.type = 'button'; wbFab.className = 'wbfab'; wbFab.textContent = '✏️';
+wbFab.title = 'Whiteboard: draw with mouse, touch or a graphics tablet'; wbFab.setAttribute('aria-label', 'Open or close the whiteboard');
+wbFab.addEventListener('click', toggleWhiteboard);
+document.body.appendChild(wbFab);
+
+
+/* ==========================================================================
+   17. START-UP
    ========================================================================== */
 (async () => {
   // 1) notes
