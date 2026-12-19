@@ -1001,6 +1001,7 @@ function texToMath(tex, display) {
   return m.outerHTML;
 }
 
+
 let activeEquationDialogClose = null;
 
 function equationDialog(existing) {
@@ -1041,6 +1042,7 @@ function equationDialog(existing) {
     const pal = d.querySelector('.eqpal');
     const src = d.querySelector('.eqsrc');
     const note = d.querySelector('.eqnote');
+    const live = d.querySelector('.eqlive');
     const modeSelect = d.querySelector('.eqm');
 
     // Position the dialog in the centre initially.
@@ -1062,6 +1064,7 @@ function equationDialog(existing) {
       dragging = true;
 
       const r = eqBox.getBoundingClientRect();
+
       eqBox.style.left = r.left + 'px';
       eqBox.style.top = r.top + 'px';
       eqBox.style.transform = 'none';
@@ -1080,8 +1083,11 @@ function equationDialog(existing) {
       const maxX = Math.max(0, window.innerWidth - eqBox.offsetWidth);
       const maxY = Math.max(0, window.innerHeight - eqBox.offsetHeight);
 
-      eqBox.style.left = Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
-      eqBox.style.top = Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
+      eqBox.style.left =
+        Math.max(0, Math.min(maxX, e.clientX - dragX)) + 'px';
+
+      eqBox.style.top =
+        Math.max(0, Math.min(maxY, e.clientY - dragY)) + 'px';
     });
 
     const stopDragging = () => {
@@ -1092,26 +1098,37 @@ function equationDialog(existing) {
     moveHandle.addEventListener('pointerup', stopDragging);
     moveHandle.addEventListener('pointercancel', stopDragging);
 
+    // Inline or display equation.
     const mode = () => modeSelect.value === 'display';
 
-    // Validate and generate the equation HTML.
+    // Validate and render the equation live.
     const preview = () => {
       const tex = src.value.trim();
 
       if (!tex) {
+        live.innerHTML = '';
         note.style.color = '#667';
-        note.textContent = 'Choose a symbol or enter a LaTeX expression below.';
+        note.textContent = 'Type LaTeX to see the live equation preview.';
         return null;
       }
 
       try {
         const html = texToMath(tex, mode());
+        const s = sanitize(html);
+
+        live.innerHTML = s === null ? '' : s;
+
         note.style.color = '#16803c';
         note.textContent = 'Equation is ready to save.';
+
         return html;
       } catch (err) {
+        live.textContent = 'Invalid equation';
         note.style.color = '#b42318';
-        note.textContent = 'Check the formula: ' + String(err.message || err).slice(0, 170);
+        note.textContent =
+          'Check the formula: ' +
+          String(err.message || err).slice(0, 170);
+
         return null;
       }
     };
@@ -1124,96 +1141,74 @@ function equationDialog(existing) {
       src.value = src.value.slice(0, a) + t + src.value.slice(b);
       src.focus();
       src.setSelectionRange(a + t.length, a + t.length);
-      const live = d.querySelector('.eqlive');
 
-const preview = () => {
-  const tex = src.value.trim();
-
-  if (!tex) {
-    live.innerHTML = '';
-    note.style.color = '#667';
-    note.textContent = 'Type LaTeX to see the live equation preview.';
-    return null;
-  }
-
-  try {
-    const html = texToMath(tex, mode());
-    const s = sanitize(html);
-
-    live.innerHTML = s === null ? '' : s;
-    note.style.color = '#16803c';
-    note.textContent = 'Equation is ready to save.';
-
-    return html;
-  } catch (err) {
-    live.textContent = 'Invalid equation';
-    note.style.color = '#b42318';
-    note.textContent = 'Check the formula: ' +
-      String(err.message || err).slice(0, 170);
-
-    return null;
-  }
-};
+      preview();
     };
 
-    // Keep category headings and make each category row scroll horizontally.
-      
-let activeCategory = 0;
+    // Category names in one horizontal row.
+    const categoryBar = document.createElement('div');
+    categoryBar.style.cssText =
+      'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
 
-const categoryBar = document.createElement('div');
-categoryBar.style.cssText =
-  'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin';
+    // Symbols of the selected category.
+    const symbolPanel = document.createElement('div');
+    symbolPanel.style.cssText =
+      'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
 
-const symbolPanel = document.createElement('div');
-symbolPanel.style.cssText =
-  'display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;padding:3px 0 8px;scrollbar-width:thin;min-height:40px';
+    // Display only the selected category's symbols.
+    const showCategory = index => {
+      categoryBar.innerHTML = '';
+      symbolPanel.innerHTML = '';
 
-const showCategory = index => {
-  activeCategory = index;
-  categoryBar.innerHTML = '';
-  symbolPanel.innerHTML = '';
+      EQ_GROUPS.forEach(([name], i) => {
+        const tab = document.createElement('button');
 
-  EQ_GROUPS.forEach(([name], i) => {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'btn';
-    tab.textContent = name;
-    tab.style.cssText =
-      'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' +
-      (i === index
-        ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;'
-        : '');
+        tab.type = 'button';
+        tab.className = 'btn';
+        tab.textContent = name;
 
-    tab.addEventListener('click', () => showCategory(i));
-    categoryBar.appendChild(tab);
-  });
+        tab.style.cssText =
+          'flex:0 0 auto;min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap;' +
+          (i === index
+            ? 'background:#dceafe;color:#174ea6;border-color:#7ba7e8;'
+            : '');
 
-  const items = EQ_GROUPS[index][1];
+        tab.addEventListener('click', () => showCategory(i));
 
-  items.forEach(([label, tex]) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'btn';
-    b.textContent = label;
-    b.title = tex;
-    b.style.cssText =
-      'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
+        categoryBar.appendChild(tab);
+      });
 
-    b.addEventListener('click', () => ins(tex));
-    symbolPanel.appendChild(b);
-  });
-};
+      const items = EQ_GROUPS[index][1];
 
-pal.append(categoryBar, symbolPanel);
-showCategory(0);
+      items.forEach(([label, tex]) => {
+        const b = document.createElement('button');
 
+        b.type = 'button';
+        b.className = 'btn';
+        b.textContent = label;
+        b.title = tex;
+
+        b.style.cssText =
+          'flex:0 0 auto;min-height:34px;padding:0 10px;font-size:15px';
+
+        b.addEventListener('click', () => ins(tex));
+
+        symbolPanel.appendChild(b);
+      });
+    };
+
+    pal.append(categoryBar, symbolPanel);
+    showCategory(0);
 
     // Preserve the existing inline/display setting.
-    modeSelect.value = existing && existing.getAttribute('display') === 'block'
-      ? 'display'
-      : 'inline';
+    modeSelect.value =
+      existing && existing.getAttribute('display') === 'block'
+        ? 'display'
+        : 'inline';
 
-    d.querySelector('[data-a="y"]').textContent = existing ? 'Update' : 'Save';
+    // Save or update button.
+    d.querySelector('[data-a="y"]').textContent =
+      existing ? 'Update' : 'Save';
 
     if (!existing) {
       d.querySelector('.rm').remove();
@@ -1226,6 +1221,7 @@ showCategory(0);
       }
     }
 
+    // Close dialog and return result.
     let closed = false;
 
     const close = v => {
@@ -1242,29 +1238,40 @@ showCategory(0);
 
     activeEquationDialogClose = close;
 
+    // Save the equation.
     const accept = () => {
       const html = preview();
+
       if (html) {
-        close({ html, display: mode() });
+        close({
+          html,
+          display: mode()
+        });
       }
     };
 
     // Only the actual buttons close or save the dialog.
-    // Clicking the surrounding area does nothing.
+    // Clicking outside the dialog does nothing.
     d.addEventListener('click', e => {
       const button = e.target.closest('[data-a]');
       if (!button) return;
 
       const action = button.dataset.a;
 
-      if (action === 'y') accept();
-      else if (action === 'rm') close({ remove: true });
-      else if (action === 'n') close(null);
+      if (action === 'y') {
+        accept();
+      } else if (action === 'rm') {
+        close({ remove: true });
+      } else if (action === 'n') {
+        close(null);
+      }
     });
 
+    // Update preview when format or LaTeX changes.
     modeSelect.addEventListener('change', preview);
     src.addEventListener('input', preview);
 
+    // Keyboard controls inside the dialog.
     d.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1279,8 +1286,14 @@ showCategory(0);
 
     src.focus();
     if (src.value) preview();
+    else {
+      note.style.color = '#667';
+      note.textContent = 'Type LaTeX to see the live equation preview.';
+    }
   });
 }
+
+// Ctrl + Shift + E: open or close the equation dialog.
 document.addEventListener('keydown', e => {
   if (
     e.ctrlKey &&
@@ -1299,6 +1312,7 @@ document.addEventListener('keydown', e => {
     }
   }
 }, true);
+
   
 async function insertEquation() {
   const r = savedRange, y = scrollY;
