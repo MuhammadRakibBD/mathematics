@@ -36,7 +36,7 @@ const RC = 2 * Math.PI * 8;                        // circumference of the small
 const TA = 'width:100%;font:inherit;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;margin:4px 0';
 
 // Attributes DOMPurify must keep so MathML (equations) survives sanitizing
-const MATH_ATTR = ['display', 'stretchy', 'form', 'mathvariant', 'width', 'columnalign', 'accent', 'accentunder', 'fence', 'separator', 'lspace', 'rspace', 'linethickness', 'rowspacing', 'columnspacing', 'movablelimits', 'largeop', 'symmetric', 'minsize', 'maxsize', 'scriptlevel', 'displaystyle', 'notation', 'open', 'close', 'separators', 'align', 'rowalign', 'columnlines', 'rowlines', 'frame', 'height', 'depth', 'voffset', 'data-w', 'data-tex', 'loading', 'type', 'start'];
+const MATH_ATTR = ['display', 'stretchy', 'form', 'mathvariant', 'width', 'columnalign', 'accent', 'accentunder', 'fence', 'separator', 'lspace', 'rspace', 'linethickness', 'rowspacing', 'columnspacing', 'movablelimits', 'largeop', 'symmetric', 'minsize', 'maxsize', 'scriptlevel', 'displaystyle', 'notation', 'open', 'close', 'separators', 'align', 'rowalign', 'columnlines', 'rowlines', 'frame', 'height', 'depth', 'voffset', 'data-w', 'data-tex', 'data-align', 'data-grid', 'loading', 'type', 'start'];
 
 // Page model
 let DATA = null, NUM = null, plain = null;
@@ -255,6 +255,23 @@ function askAdd(heading, rows, placeholder) {
 #docBody math{font-family:inherit;font-size:1em;color:inherit;line-height:inherit;vertical-align:middle}
 #docBody math[display="block"]{display:block;text-align:center;margin:1em 0;overflow-x:auto;overflow-y:hidden;max-width:100%}
 #docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{font-size:inherit}
+
+/* editor toolbar: one compact line that always stays fully visible */
+.tools{display:flex !important;flex-wrap:nowrap !important;align-items:center;gap:4px !important;padding:6px 8px !important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;z-index:40}
+.tools .btn{flex:0 1 auto;min-width:0;height:32px;min-height:32px !important;padding:0 8px !important;font-size:13px !important;line-height:1;white-space:nowrap}
+.tools .sep{flex:none;height:22px}
+
+/* pictures: alignment chosen in the picture pop-up */
+.doc img[data-align=left]{float:left !important;display:block;margin:4px 18px 10px 0 !important}
+.doc img[data-align=right]{float:right !important;display:block;margin:4px 0 10px 18px !important}
+.doc img[data-align=center]{float:none !important;display:block;margin:10px auto !important}
+.doc::after{content:"";display:block;clear:both}
+.editing .doc img{cursor:grab}
+
+/* LaTeX tables and links */
+#docBody math[data-grid] mtable{border-collapse:collapse}
+#docBody math[data-grid] mtd{border:1px solid currentColor;padding:.25em .65em}
+#docBody math [href]{color:#0b5fff;text-decoration:underline;cursor:pointer}
 `;
   document.head.appendChild(st);
 }
@@ -815,7 +832,7 @@ function page(c, s) {
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
 
-  sizeImgs(); wrapTables();
+  sizeImgs(); wrapTables(); fitTools();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
 }
 
@@ -839,7 +856,21 @@ function toolbar(hasEdit) {
 function sizeImgs() {
   app.querySelectorAll('.doc img').forEach(i => { const k = i.getAttribute('src'), u = localPics[k]; if (u) { i.dataset.gh = k; i.src = u; } });
   app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; });
+  app.querySelectorAll('.editing .doc img').forEach(i => { i.draggable = true; });   // drag a picture to where you want it
 }
+// Keeps the editing toolbar just under the sticky header, so no row is ever hidden behind it
+function fitTools() {
+  const t = app.querySelector('.tools'); if (!t) return;
+  let el = qEl.parentElement, top = 0;
+  while (el && el !== document.body) {
+    const p = getComputedStyle(el).position;
+    if (p === 'fixed' || p === 'sticky') { top = el.getBoundingClientRect().bottom; break; }
+    el = el.parentElement;
+  }
+  t.style.position = 'sticky';
+  t.style.top = Math.max(0, Math.round(top)) + 'px';
+}
+window.addEventListener('resize', fitTools);
 function wrapTables() {
   app.querySelectorAll('.doc table').forEach(t => {
     if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); }
@@ -1016,6 +1047,13 @@ const ACT = {
 };
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
+  // links made with \href in an equation: browsers do not follow href on MathML, so open them here
+  const lk = !editing && e.target.closest && e.target.closest('#docBody math [href]');
+  if (lk) {
+    const h = lk.getAttribute('href') || '';
+    if (/^(https?:|mailto:)/i.test(h)) { e.preventDefault(); window.open(h, '_blank', 'noopener,noreferrer'); }
+    return;
+  }
   const btn = e.target.closest('[data-act]');
   const img = e.target.closest('.editing .doc img');
   if (img && !srcMode) { e.preventDefault(); imgPop(img); return; }
@@ -1043,10 +1081,27 @@ fileIn.addEventListener('change', async () => {
   onPicked = null;
 });
 function closePop() { pop?.remove(); pop = null; selImg?.classList.remove('sel'); selImg = null; }
+// Move a picture one block up or down the page (a picture inside a text paragraph first gets a paragraph of its own)
+function moveImg(img, dir) {
+  const root = $('docBody'); if (!root) return;
+  let blk = img;
+  while (blk.parentElement && blk.parentElement !== root) blk = blk.parentElement;
+  if (blk !== img && (blk.textContent.trim() || blk.querySelectorAll('img').length > 1)) {
+    const p = document.createElement('p');
+    if (dir < 0) blk.before(p); else blk.after(p);
+    p.appendChild(img);
+    img.scrollIntoView({block: 'center'});
+    return;
+  }
+  const sib = dir < 0 ? blk.previousElementSibling : blk.nextElementSibling;
+  if (!sib) { toast('It is already at the ' + (dir < 0 ? 'top' : 'bottom') + ' of the page.'); return; }
+  if (dir < 0) sib.before(blk); else sib.after(blk);
+  img.scrollIntoView({block: 'center'});
+}
 function imgPop(img) {
   closePop(); selImg = img; img.classList.add('sel');
   pop = document.createElement('div'); pop.className = 'pop';
-  pop.innerHTML = '<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>';
+  pop.innerHTML = '<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="left">⬅ Left</button><button class="btn" data-p="center">↔ Center</button><button class="btn" data-p="right">Right ➡</button><button class="btn" data-p="inline">Inline</button><button class="btn" data-p="up">↑ Move up</button><button class="btn" data-p="down">↓ Move down</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>';
   document.body.appendChild(pop);
   const r = img.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
@@ -1056,6 +1111,9 @@ function imgPop(img) {
     const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
     if (p === 'rep') pickImage((url, path) => { img.src = url; if (path) img.dataset.gh = path; else delete img.dataset.gh; });
     if (SIZES[p]) { img.dataset.w = SIZES[p]; sizeImgs(); }
+    if (p === 'left' || p === 'center' || p === 'right') img.dataset.align = p;
+    if (p === 'inline') delete img.dataset.align;
+    if (p === 'up' || p === 'down') moveImg(img, p === 'up' ? -1 : 1);
     if (p === 'alt') { const v = await ask('Picture description (for screen readers)', img.alt || ''); if (v !== null) img.alt = v; }
     if (p === 'del') { const par = img.parentElement; img.remove(); if (par && par.tagName === 'P' && !par.textContent.trim() && !par.children.length) par.remove(); }
     closePop();
@@ -1395,17 +1453,34 @@ const EQ_GROUPS = [
     ['Gradient', '\\nabla f(x)'], ['Hessian', '\\nabla^2 f(x)'],
     ['Constraint', 'g_i(x)\\leq0'], ['Complementarity', '\\lambda_i g_i(x)=0'],
     ['Vector', '\\mathbf{x}'], ['Transpose', 'A^{\\mathsf{T}}'], ['Inverse', 'A^{-1}'], ['Norm', '\\|x\\|_2']
+  ]],
+  ['Tables', [
+    ['2×2 grid', '\\begin{array}{|c|c|}\\hline a&b\\\\\\hline c&d\\\\\\hline\\end{array}'],
+    ['2×3 grid', '\\begin{array}{|c|c|c|}\\hline a&b&c\\\\\\hline d&e&f\\\\\\hline\\end{array}'],
+    ['3×3 grid', '\\begin{array}{|c|c|c|}\\hline a&b&c\\\\\\hline d&e&f\\\\\\hline g&h&i\\\\\\hline\\end{array}'],
+    ['No borders', '\\begin{array}{cc}a&b\\\\c&d\\end{array}'],
+    ['Header row', '\\begin{array}{|l|c|r|}\\hline \\text{Name}&\\text{Value}&\\text{Unit}\\\\\\hline x&1&\\text{m}\\\\\\hline y&2&\\text{s}\\\\\\hline\\end{array}'],
+    ['Truth table', '\\begin{array}{|c|c|c|}\\hline p&q&p\\land q\\\\\\hline T&T&T\\\\\\hline T&F&F\\\\\\hline F&T&F\\\\\\hline F&F&F\\\\\\hline\\end{array}']
+  ]],
+  ['Links', [
+    ['Text link', '\\href{https://example.com}{\\text{Link text}}'],
+    ['Formula link', '\\href{https://example.com}{x^{2}}'],
+    ['Web address', '\\url{https://example.com}'],
+    ['Source [1]', '\\href{https://example.com}{[1]}']
   ]]
 ];
 
 // LaTeX -> sanitized-ready MathML string (keeps the LaTeX in data-tex so it can be edited again)
 function texToMath(tex, display) {
-  const out = temml.renderToString(tex, {displayMode: !!display, throwOnError: true});
+  // \href and \url are allowed for web (http/https) and mail links only
+  const trust = ctx => (ctx.command === '\\href' || ctx.command === '\\url') && /^(https?:|mailto:)/i.test(String(ctx.url || ''));
+  const out = temml.renderToString(tex, {displayMode: !!display, throwOnError: true, trust});
   const m = new DOMParser().parseFromString(out, 'text/html').body.querySelector('math');
   if (!m) throw new Error('This formula could not be shown.');
   m.querySelectorAll('annotation, annotation-xml').forEach(a => a.remove());
   m.querySelectorAll('semantics').forEach(x => x.replaceWith(...Array.from(x.childNodes)));
   m.setAttribute('data-tex', tex);
+  if (/\\hline|\\begin\{array\}\{[^}]*\|/.test(tex)) m.setAttribute('data-grid', '1');   // bordered table
   m.style.fontSize = '1em';
   m.style.fontFamily = 'inherit';
   m.style.color = 'inherit';
@@ -1515,6 +1590,43 @@ function equationDialog(existing) {
     };
     pal.append(categoryBar, symbolPanel);
     showCategory(0);
+
+    // Table builder and link maker: they write the LaTeX for you, which you can still edit below
+    const maker = document.createElement('div');
+    maker.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px;font-size:13px;color:#334';
+    const numBox = 'width:56px;min-height:32px;padding:2px 6px;box-sizing:border-box';
+    const txtBox = 'flex:1;min-width:130px;min-height:32px;padding:2px 8px;box-sizing:border-box';
+    maker.innerHTML =
+      '<b>Table</b> rows <input class="tbr" type="number" min="1" max="12" value="3" style="' + numBox + '"> ' +
+      'columns <input class="tbc" type="number" min="1" max="10" value="3" style="' + numBox + '"> ' +
+      '<label style="display:inline-flex;gap:4px;align-items:center"><input class="tbb" type="checkbox" checked style="width:auto;min-height:0"> borders</label> ' +
+      '<button class="btn" data-t="table" type="button">Insert table</button>' +
+      '<span style="flex-basis:100%;height:0"></span>' +
+      '<b>Link</b> <input class="lku" type="text" placeholder="https://…" style="' + txtBox + '"> ' +
+      '<input class="lkt" type="text" placeholder="Text to show" style="' + txtBox + '"> ' +
+      '<button class="btn" data-t="link" type="button">Insert link</button>';
+    pal.after(maker);
+    maker.addEventListener('click', e => {
+      const b = e.target.closest('[data-t]'); if (!b) return;
+      if (b.dataset.t === 'table') {
+        const r = Math.min(12, Math.max(1, +maker.querySelector('.tbr').value || 1));
+        const c = Math.min(10, Math.max(1, +maker.querySelector('.tbc').value || 1));
+        const bd = maker.querySelector('.tbb').checked;
+        const rows = [];
+        for (let i = 1; i <= r; i++) rows.push(Array.from({length: c}, (_, j) => 'a_{' + i + ',' + (j + 1) + '}').join('&'));
+        const spec = bd ? '|' + 'c|'.repeat(c) : 'c'.repeat(c);
+        const body = bd ? rows.map(x => '\\hline ' + x).join('\\\\') + '\\\\\\hline' : rows.join('\\\\');
+        src.value = '\\begin{array}{' + spec + '}' + body + '\\end{array}';
+        modeSelect.value = 'display';
+        src.focus(); preview();
+      } else {
+        const url = maker.querySelector('.lku').value.trim();
+        if (!/^https?:\/\//i.test(url) || /[{}\s]/.test(url)) { setNote('#b42318', 'The link address must start with https:// and contain no spaces.'); return; }
+        const label = (maker.querySelector('.lkt').value.trim() || url).replace(/\\/g, '/').replace(/[{}$&#%_]/g, ch => '\\' + ch).replace(/[\^~]/g, ' ');
+        src.value = '\\href{' + url.replace(/[%#&_~]/g, ch => '\\' + ch) + '}{\\text{' + label + '}}';
+        src.focus(); preview();
+      }
+    });
 
     // Preserve the existing inline/display setting, and label the main button
     modeSelect.value = existing && existing.getAttribute('display') === 'block' ? 'display' : 'inline';
@@ -1747,6 +1859,7 @@ const b64 = bytes => {
 const fixGh = h => {
   const d = document.createElement('div'); d.innerHTML = h;
   d.querySelectorAll('img[data-gh]').forEach(i => { i.setAttribute('src', i.dataset.gh); i.removeAttribute('data-gh'); });
+  d.querySelectorAll('img[draggable]').forEach(i => i.removeAttribute('draggable'));
   return d.innerHTML;
 };
 
