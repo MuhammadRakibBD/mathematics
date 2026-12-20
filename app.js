@@ -13,6 +13,7 @@
     8. Views (home, sidebar, page, toolbar, search) and routing
     9. Google search suggestions
    10. Editing core (toolbar actions, save, pictures, dialogs)
+   10b. Word-like formatting, colours, tables and keyboard shortcuts
    11. Course structure (add / delete / move / restore)
    12. Equations (LaTeX -> MathML)
    13. Highlight pen
@@ -260,7 +261,13 @@ function askAdd(heading, rows, placeholder) {
 #docBody math mfrac,#docBody math msup,#docBody math msub,#docBody math msubsup,#docBody math mroot,#docBody math msqrt{font-size:inherit}
 
 /* editor toolbar: one compact line that always stays fully visible */
-.tools{display:flex !important;flex-wrap:nowrap !important;align-items:center;gap:4px !important;padding:6px 8px !important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;z-index:40;font-size:var(--tfs,13px)}
+.tools{display:flex !important;flex-wrap:wrap !important;align-items:center;gap:4px !important;padding:6px 8px !important;overflow:visible;z-index:40;font-size:var(--tfs,13px)}
+.tools .tsel{flex:none;height:28px;min-height:28px;max-width:112px;padding:0 4px;border:1px solid #bbb;border-radius:7px;background:#fff;color:#111;font-size:var(--tfs,13px)}
+.tools .tcol{flex:none;display:inline-flex;align-items:center;gap:1px;font-weight:700;cursor:pointer}
+.tools .tcol input{width:24px;height:24px;min-height:0;padding:0;border:0;background:none;cursor:pointer}
+.doc table.ut{border-collapse:collapse;margin:10px 0;max-width:100%}
+.doc table.ut td,.doc table.ut th{border:1px solid rgba(120,130,150,.6);padding:5px 9px;min-width:40px}
+.doc table.ut th{background:rgba(120,130,150,.15)}
 .tools .btn{flex:none;width:auto !important;height:auto;min-height:28px !important;padding:3px .55em !important;font-size:var(--tfs,13px) !important;line-height:1.15;white-space:nowrap;overflow:visible}
 .tools .sep{flex:none;height:22px}
 
@@ -282,6 +289,7 @@ function askAdd(heading, rows, placeholder) {
 .zoomed .paper{max-width:none !important;width:auto !important}
 
 /* an inline equation is one unbreakable piece: it moves to the next line as a whole, never splits (w | 0) */
+.doc .eqi,.doc .eqi *{overflow-wrap:normal !important;word-break:keep-all !important;hyphens:none !important}
 .doc .eqi{display:inline-block;white-space:nowrap;max-width:100%;vertical-align:baseline}
 #docBody math:not([display="block"]){white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 `;
@@ -852,18 +860,40 @@ function page(c, s) {
 
 // ---------- editor toolbar ----------
 function toolbar(hasEdit) {
-  const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${t || label}" type="button">${label}</button>`;
+  const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${esc(t || label)}" type="button">${label}</button>`;
   const sep = '<span class="sep"></span>';
+  const sl = (name, title, opts) => `<select class="tsel" data-sel="${name}" title="${esc(title)}" aria-label="${esc(title)}">${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`;
+  const col = (name, title, label, val) => `<label class="tcol" title="${esc(title)}"><span>${label}</span><input type="color" data-color="${name}" value="${val}" aria-label="${esc(title)}"></label>`;
+  const al = (act, t, mode) => {   // alignment buttons drawn as little lines
+    const rs = [16, 10, 16, 10].map((w, i) => { const ww = mode === 'j' ? 16 : w, x = mode === 'c' ? (16 - ww) / 2 : mode === 'r' ? 16 - ww : 0; return `<rect x="${x}" y="${i * 4}" width="${ww}" height="2" fill="currentColor"/>`; }).join('');
+    return `<button class="btn" data-act="${act}" title="${esc(t)}" aria-label="${esc(t)}" type="button"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">${rs}</svg></button>`;
+  };
+  const sizes = [12, 14, 16, 18, 20, 24, 28, 32, 40].map(n => [String(n), String(n)]);
   const visual = srcMode ? '' :
-    b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + sep +
-    b('h3', 'H₃', 'Subheading') + b('p', '¶', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', '🔗', 'Link') +
-    b('eq', '∑', 'Insert an equation, table or link (LaTeX; Ctrl+Shift+E). Double-click an equation to edit it.') + sep +
-    b('img', '🖼', 'Insert a picture at the cursor') + b('graph', '📈', 'Insert an interactive figure: 2D graph, 3D surface or manifold, complex function. Click “✎ Edit figure” on a figure to change it.') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
+    sl('style', 'Paragraph style', [['', 'Style'], ['p', 'Paragraph'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['h4', 'Heading 4'], ['blockquote', 'Quote']]) +
+    sl('font', 'Font', [['', 'Font'], ['Georgia, serif', 'Serif'], ['Arial, Helvetica, sans-serif', 'Sans'], ['"Courier New", monospace', 'Mono'], ['"Times New Roman", Times, serif', 'Times']]) +
+    sl('size', 'Text size (px)', [['', 'Size'], ...sizes]) + sep +
+    b('bold', '<b>B</b>', 'Bold (Ctrl+B)') + b('italic', '<i>I</i>', 'Italic (Ctrl+I)') + b('underline', '<u>U</u>', 'Underline (Ctrl+U)') + b('strike', '<s>S</s>', 'Strikethrough (Ctrl+Shift+X)') +
+    b('sub', 'x₂', 'Subscript (Ctrl+=)') + b('sup', 'x²', 'Superscript (Ctrl+Shift++)') +
+    col('fore', 'Text colour: pick a colour for the selected text', 'A', '#c00000') + col('back', 'Highlight colour for the selected text', '🖍', '#ffff00') +
+    b('clearfmt', '⌧', 'Clear formatting (Ctrl+Space)') + sep +
+    al('left', 'Align left (Ctrl+L)', 'l') + al('center', 'Centre (Ctrl+E)', 'c') + al('right', 'Align right (Ctrl+R)', 'r') + al('justify', 'Justify (Ctrl+J)', 'j') +
+    b('outdent', '⇤', 'Decrease indent (Ctrl+Shift+M)') + b('indent', '⇥', 'Increase indent (Ctrl+M)') +
+    sl('lh', 'Line spacing', [['', 'Line'], ['1', '1.0'], ['1.15', '1.15'], ['1.5', '1.5'], ['2', '2.0'], ['2.5', '2.5']]) +
+    sl('sp', 'Space after the paragraph', [['', 'Space'], ['0', '0'], ['6', '6 px'], ['12', '12 px'], ['18', '18 px'], ['24', '24 px']]) +
+    b('ul', '• List', 'Bullet list (Ctrl+Shift+8)') + b('ol', '1. List', 'Numbered list (Ctrl+Shift+7)') + sep +
+    b('link', '🔗', 'Link (Ctrl+K)') +
+    b('eq', '∑', 'Insert an equation, table or link (LaTeX; Ctrl+Shift+E). Double-click an equation to edit it.') +
+    b('graph', '📈', 'Insert an interactive figure: 2D graph, 3D surface or manifold, complex function. Click “✎ Edit figure” on a figure to change it.') +
+    b('img', '🖼', 'Insert a picture (or paste one with Ctrl+V)') + b('table', '▦', 'Insert a table') + b('hr', '―', 'Horizontal line') + sep +
+    b('undo', '↶', 'Undo (Ctrl+Z)') + b('redo', '↷', 'Redo (Ctrl+Y)') + sep +
+    b('mvup', '⇧', 'Move this paragraph or heading section up (Alt+Shift+↑)') + b('mvdn', '⇩', 'Move this paragraph or heading section down (Alt+Shift+↓)') + sep;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
     ${visual}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
     ${hasEdit ? b('reset', '⟲ Original', 'Restore original') : ''}
-    <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button">Save</button></div>`;
+    ${b('kbd', '⌨', 'Keyboard shortcuts')}
+    <span style="flex:1"></span>${b('cancel', 'Cancel')}<button class="btn pri" data-act="save" type="button" title="Save (Ctrl+S)">Save</button></div>`;
 }
 
 // ---------- page post-processing ----------
@@ -1028,7 +1058,8 @@ function srcToggle() { const h = currentHtml(), t = $('ttl').innerHTML, y = scro
 
 // ---------- toolbar actions ----------
 // Actions that only run a browser editing command
-const CMD = {bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
+const CMD = {strike: ['strikeThrough'], sub: ['subscript'], sup: ['superscript'], left: ['justifyLeft'], center: ['justifyCenter'], right: ['justifyRight'], justify: ['justifyFull'], indent: ['indent'], outdent: ['outdent'], hr: ['insertHorizontalRule'],
+  bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
 
 // Dialog for a link: the text that is shown and the address. Resolves {text, url}, {remove:true} or null
 function linkDialog(text, url, existing) {
@@ -1106,7 +1137,7 @@ const ACT = {
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
   restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
   cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
-  graph: insertGraph, taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
+  graph: insertGraph, clearfmt: () => clearFormat(), table: () => insertTable(), kbd: () => kbdHelp(), mvup: () => moveBlock(-1), mvdn: () => moveBlock(1), taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
@@ -1227,6 +1258,221 @@ function imgPop(img) {
 }
 document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && !e.target.closest('.editing .doc img')) closePop(); });
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
+
+
+/* ==========================================================================
+   10b. WORD-LIKE FORMATTING AND KEYBOARD SHORTCUTS
+   Paragraph styles, fonts, sizes, colours, alignment, indents, spacing,
+   tables, and moving paragraphs or whole heading sections with the keyboard.
+   ========================================================================== */
+const headLevel = el => { const m = el && /^H([1-6])$/.exec(el.tagName); return m ? +m[1] : 0; };
+// The top-level block of the page that contains this node
+function blockOf(root, node) {
+  let b = node && (node.nodeType === 1 ? node : node.parentElement);
+  while (b && b.parentElement !== root) b = b.parentElement;
+  return b && b.parentElement === root ? b : null;
+}
+// A heading together with everything under it (down to the next heading of the same or a higher level); any other block is alone
+function sectionOf(blk) {
+  const lv = headLevel(blk), out = [blk];
+  if (!lv) return out;
+  for (let n = blk.nextElementSibling; n && !(headLevel(n) && headLevel(n) <= lv); n = n.nextElementSibling) out.push(n);
+  return out;
+}
+// The top-level blocks touched by the selection
+function selectedBlocks() {
+  const root = $('docBody'), sel = getSelection();
+  if (!root || !sel.rangeCount) return [];
+  const rg = sel.getRangeAt(0);
+  if (!root.contains(rg.commonAncestorContainer)) return [];
+  return [...root.children].filter(c => rg.intersectsNode(c));
+}
+// Commands that should write style="…" (colour, font) instead of old <font> tags
+function cssExec(cmd, val) {
+  document.execCommand('styleWithCSS', false, true);
+  const r = exec(cmd, val);
+  document.execCommand('styleWithCSS', false, false);
+  return r;
+}
+// Exact text size in pixels (the browser only knows sizes 1-7, so size 7 is made and then replaced)
+function setFontSize(px) {
+  const root = $('docBody'); if (!root) return;
+  document.execCommand('styleWithCSS', false, false);
+  exec('fontSize', '7');
+  root.querySelectorAll('font[size="7"]').forEach(f => {
+    const sp = document.createElement('span');
+    sp.style.fontSize = px + 'px';
+    sp.append(...f.childNodes);
+    sp.querySelectorAll('[style*="font-size"]').forEach(x => { x.style.fontSize = ''; });
+    f.replaceWith(sp);
+  });
+}
+function bumpSize(step) {
+  const n = getSelection().anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement);
+  const cur = el ? parseFloat(getComputedStyle(el).fontSize) : 16;
+  setFontSize(Math.max(8, Math.min(96, Math.round(cur + step))));
+}
+function clearFormat() { exec('removeFormat'); }
+function setCaret(el) {
+  const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(rg); savedRange = rg.cloneRange();
+}
+
+// Apply a choice made in one of the toolbar drop-down lists
+function applySelect(name, v) {
+  restore(savedRange);
+  if (name === 'style') exec('formatBlock', '<' + v + '>');
+  else if (name === 'font') cssExec('fontName', v);
+  else if (name === 'size') setFontSize(+v);
+  else if (name === 'lh') selectedBlocks().forEach(b => { b.style.lineHeight = v === '1' ? '' : v; });
+  else if (name === 'sp') selectedBlocks().forEach(b => { b.style.marginBottom = v + 'px'; });
+}
+app.addEventListener('change', e => {
+  if (!editing || !e.target.closest) return;
+  const s = e.target.closest('[data-sel]'), c = e.target.closest('[data-color]');
+  if (s) { const v = s.value; s.selectedIndex = 0; if (v !== '') applySelect(s.dataset.sel, v); }
+  else if (c) { restore(savedRange); cssExec(c.dataset.color === 'fore' ? 'foreColor' : 'hiliteColor', c.value); }
+});
+
+// ---------- move a paragraph, or a heading with everything under it ----------
+function moveBlock(dir) {
+  const root = $('docBody'), sel = getSelection();
+  if (!root || !sel.rangeCount || !root.contains(sel.anchorNode)) return;
+  const blk = blockOf(root, sel.anchorNode); if (!blk) return;
+  const keep = {a: sel.anchorNode, ao: sel.anchorOffset, f: sel.focusNode, fo: sel.focusOffset};
+  const lv = headLevel(blk), grp = sectionOf(blk);
+  let ref = null, before = true;
+  if (dir < 0) {
+    if (lv) {
+      let p = blk.previousElementSibling;
+      while (p && !(headLevel(p) && headLevel(p) <= lv)) p = p.previousElementSibling;
+      if (!p || headLevel(p) < lv) { toast('This section is already the first one at its level.'); return; }
+      ref = p;
+    } else {
+      ref = blk.previousElementSibling;
+      if (!ref) { toast('Already at the top of the page.'); return; }
+    }
+  } else {
+    const n = grp[grp.length - 1].nextElementSibling;
+    if (!n) { toast('Already at the bottom of the page.'); return; }
+    if (lv) {
+      if (headLevel(n) !== lv) { toast('This section is already the last one at its level.'); return; }
+      const ng = sectionOf(n); ref = ng[ng.length - 1]; before = false;
+    } else { ref = n; before = false; }
+  }
+  if (before) ref.before(...grp); else ref.after(...grp);
+  try { sel.setBaseAndExtent(keep.a, keep.ao, keep.f, keep.fo); } catch (err) {}
+  keepSel();
+  blk.scrollIntoView({block: 'nearest'});
+}
+// Alt+Shift+Left / Right: make a heading bigger or smaller (h2 > h3 > h4 > paragraph); on other text it changes the indent
+function shiftHeading(dir) {
+  const root = $('docBody'), sel = getSelection();
+  const blk = root && sel.rangeCount && blockOf(root, sel.anchorNode);
+  const lv = headLevel(blk);
+  if (!lv) { exec(dir < 0 ? 'outdent' : 'indent'); return; }
+  const nl = lv + dir;
+  if (nl < 2) { toast('This is already the top heading level.'); return; }
+  exec('formatBlock', nl > 4 ? '<p>' : '<h' + nl + '>');
+}
+
+// ---------- tables ----------
+async function insertTable() {
+  const r = savedRange;
+  const v = await ask('Table size: rows × columns (for example 3x4)', '3x3');
+  const m = v && v.toLowerCase().match(/^\s*(\d{1,2})\s*[x×*,]\s*(\d{1,2})\s*$/);
+  if (!m) { if (v) toast('Type the size like 3x4.'); return; }
+  const rows = Math.min(30, Math.max(1, +m[1])), cols = Math.min(12, Math.max(1, +m[2]));
+  let h = '<table class="ut"><tbody>';
+  for (let i = 0; i < rows; i++) { h += '<tr>' + (i === 0 ? '<th><br></th>' : '<td><br></td>').repeat(cols) + '</tr>'; }
+  h += '</tbody></table><p><br></p>';
+  restore(r);
+  const root = $('docBody'), sel = getSelection();
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', h); else if (root) root.insertAdjacentHTML('beforeend', h);
+}
+// Tab / Shift+Tab move between cells; Tab in the last cell adds a row
+function tableTab(cell, back) {
+  const cells = [...cell.closest('table').querySelectorAll('td,th')], i = cells.indexOf(cell) + (back ? -1 : 1);
+  if (i < 0) return;
+  if (i >= cells.length) {
+    const tr = cell.parentElement, nr = tr.cloneNode(false);
+    [...tr.children].forEach(() => { const nc = document.createElement('td'); nc.innerHTML = '<br>'; nr.appendChild(nc); });
+    tr.after(nr); setCaret(nr.firstElementChild);
+  } else setCaret(cells[i]);
+}
+
+// ---------- the list of shortcuts ----------
+function kbdHelp() {
+  const rows = [
+    ['Text', [['Ctrl+B / I / U', 'Bold, italic, underline'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+=', 'Subscript'], ['Ctrl+Shift++', 'Superscript'],
+      ['Ctrl+Shift+>  /  <', 'Bigger / smaller text'], ['Ctrl+Space', 'Clear formatting']]],
+    ['Paragraph', [['Ctrl+L / E / R / J', 'Align left / centre / right / justify'], ['Ctrl+M  /  Ctrl+Shift+M', 'Indent / outdent'],
+      ['Ctrl+Alt+1 / 2 / 3', 'Heading 2 / 3 / 4'], ['Ctrl+Alt+0', 'Normal paragraph'], ['Ctrl+Shift+8  or  L', 'Bullet list'], ['Ctrl+Shift+7', 'Numbered list'],
+      ['Tab / Shift+Tab', 'Indent a list item; next / previous table cell']]],
+    ['Move things', [['Alt+Shift+↑ / ↓', 'Move the paragraph, or the whole heading section, up / down'], ['Alt+Shift+← / →', 'Heading one level higher / lower (other text: outdent / indent)'],
+      ['Alt+Shift+↑ / ↓ (not editing)', 'Move this page up / down among its neighbours in the course']]],
+    ['Other', [['Ctrl+K', 'Link'], ['Ctrl+Shift+E', 'Equation'], ['Ctrl+S', 'Save'], ['Ctrl+Z / Y', 'Undo / redo']]]
+  ];
+  const d = modal('<div role="dialog" aria-modal="true" style="max-width:640px;width:96vw;max-height:90vh;overflow:auto"><h4>Keyboard shortcuts</h4><div class="kb"></div><div style="font-size:12px;opacity:.7;margin:6px 0">On a Mac, use ⌘ instead of Ctrl.</div><div style="display:flex;justify-content:flex-end"><button class="btn pri" data-a="n" type="button">Close</button></div></div>');
+  const box = d.querySelector('.kb');
+  rows.forEach(([title, items]) => {
+    const h = document.createElement('div'); h.style.cssText = 'font-weight:700;margin:10px 0 4px'; h.textContent = title; box.appendChild(h);
+    items.forEach(([k, t]) => {
+      const r = document.createElement('div'); r.style.cssText = 'display:flex;gap:10px;font-size:13px;margin:3px 0';
+      const a = document.createElement('code'); a.style.cssText = 'flex:0 0 210px;white-space:nowrap'; a.textContent = k;
+      const b = document.createElement('span'); b.textContent = t;
+      r.append(a, b); box.appendChild(r);
+    });
+  });
+  d.addEventListener('click', e => { if (e.target.dataset.a === 'n' || e.target === d) d.remove(); });
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') d.remove(); });
+}
+
+// ---------- keyboard shortcuts (like Word) ----------
+document.addEventListener('keydown', e => {
+  const ctrl = e.ctrlKey || e.metaKey, alt = e.altKey, sh = e.shiftKey, code = e.code, key = (e.key || '').toLowerCase();
+  if (!editing) {   // reading as an editor: Alt+Shift+Up/Down moves this page among its neighbours
+    if (canEdit && alt && sh && !ctrl && (code === 'ArrowUp' || code === 'ArrowDown') && !(e.target.closest && e.target.closest('input,textarea,select,[contenteditable="true"]'))) {
+      e.preventDefault(); moveItem(code === 'ArrowUp' ? -1 : 1);
+    }
+    return;
+  }
+  if (ctrl && !alt && !sh && key === 's') { e.preventDefault(); save(); return; }
+  const root = $('docBody'), sel = getSelection();
+  if (srcMode || !root || !sel.rangeCount || !root.contains(sel.anchorNode)) return;
+  const run = f => { e.preventDefault(); e.stopPropagation(); f(); };
+  const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  if (ctrl && !alt) {
+    if (!sh) {
+      const cmd = {l: 'justifyLeft', e: 'justifyCenter', r: 'justifyRight', j: 'justifyFull', m: 'indent'}[key];
+      if (cmd) return run(() => exec(cmd));
+      if (key === 'k') return run(linkAction);
+      if (code === 'Equal') return run(() => exec('subscript'));
+      if (code === 'Space') return run(clearFormat);
+    } else {
+      if (key === 'm') return run(() => exec('outdent'));
+      if (key === 'x') return run(() => exec('strikeThrough'));
+      if (key === 'l' || code === 'Digit8') return run(() => exec('insertUnorderedList'));
+      if (code === 'Digit7') return run(() => exec('insertOrderedList'));
+      if (code === 'Equal') return run(() => exec('superscript'));
+      if (code === 'Period') return run(() => bumpSize(2));
+      if (code === 'Comma') return run(() => bumpSize(-2));
+    }
+  }
+  if (ctrl && alt && !sh) {
+    const lv = {Digit1: 'h2', Digit2: 'h3', Digit3: 'h4', Digit0: 'p'}[code];
+    if (lv) return run(() => exec('formatBlock', '<' + lv + '>'));
+  }
+  if (alt && sh && !ctrl) {
+    if (code === 'ArrowUp' || code === 'ArrowDown') return run(() => moveBlock(code === 'ArrowUp' ? -1 : 1));
+    if (code === 'ArrowLeft' || code === 'ArrowRight') return run(() => shiftHeading(code === 'ArrowLeft' ? -1 : 1));
+  }
+  if (key === 'tab' && !ctrl && !alt) {
+    const li = el && el.closest('li'), cell = el && el.closest('td,th');
+    if (li) return run(() => exec(sh ? 'outdent' : 'indent'));
+    if (cell) return run(() => tableTab(cell, sh));
+  }
+}, true);
 
 
 /* ==========================================================================
@@ -1782,11 +2028,24 @@ async function insertEquation() {
   const r = savedRange, y = scrollY;
   const out = await equationDialog(null);
   if (!out || !out.html) return;
-  const html = out.display ? '<p>' + out.html + '</p>' : '<span class="eqi">' + out.html + '</span>&nbsp;';
   restore(r);
   const root = $('docBody'), sel = getSelection();
-  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
-  else if (root) root.insertAdjacentHTML('beforeend', html);
+  const inside = root && sel.rangeCount && root.contains(sel.anchorNode);
+  if (out.display) {   // a centred equation: let the browser split the paragraph for it
+    const html = '<p>' + out.html + '</p>';
+    if (inside) exec('insertHTML', html); else if (root) root.insertAdjacentHTML('beforeend', html);
+  } else {
+    // an equation inside a line is put into the page directly (not with execCommand, which mangles it at the end of a paragraph)
+    const t = document.createElement('template');
+    t.innerHTML = '<span class="eqi">' + out.html + '</span>';
+    const frag = t.content, tail = document.createTextNode('\u00a0');
+    frag.appendChild(tail);
+    if (inside) {
+      const rg = sel.getRangeAt(0); rg.deleteContents(); rg.insertNode(frag);
+      const c = document.createRange(); c.setStartAfter(tail); c.collapse(true);   // the caret goes after the equation, ready to type
+      sel.removeAllRanges(); sel.addRange(c); savedRange = c.cloneRange();
+    } else if (root) root.appendChild(frag);
+  }
   scrollTo(0, y);   // closing the dialog and refocusing the page must not move the view
 }
 
