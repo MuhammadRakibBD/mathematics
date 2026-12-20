@@ -2946,27 +2946,28 @@ function graphDialog(existing) {
     let kind = g0 && (g0.k === '3d' || g0.k === 'cx') ? g0.k : '2d';
     let pstate = {}, shown = null, t = null;
     const loadParams = p => { pstate = {}; Object.entries(isObj(p) ? p : {}).forEach(([n, q]) => { pstate[n] = {v: gNum(q && q.v, 1), min: gNum(q && q.min, -5), max: gNum(q && q.max, 5)}; }); shown = null; };
-    const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px';
+    const inp = 'padding:2px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:28px;font-size:13px';
     const sel = 'width:auto;' + inp;
     const d = modal(
-      '<div class="gdlg" role="dialog" aria-modal="true" aria-label="Interactive figure" style="position:fixed;left:0;top:0;width:min(780px,98vw);min-width:300px;min-height:200px;max-height:96vh;overflow:auto;resize:both;box-sizing:border-box;padding:0 14px 14px;background:#fff;color:#111;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);z-index:10001">' +
-        '<div class="gh" style="position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:10px 0 8px;margin-bottom:6px;background:#fff;border-bottom:1px solid #e3e9f1;cursor:move;touch-action:none">' +
-          '<span class="gtt" style="flex:1;font-weight:700;font-size:16px"></span>' +
-          '<button class="btn" data-a="n" type="button" title="Close" aria-label="Close" style="font-size:20px;line-height:1;padding:3px 11px">×</button></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px">' +
+      '<div class="gdlg" role="dialog" aria-modal="true" aria-label="Interactive figure" style="position:fixed;left:0;top:0;width:min(920px,98vw);min-width:300px;min-height:200px;max-height:96vh;overflow:auto;resize:both;box-sizing:border-box;padding:0 10px 10px;background:#fff;color:#111;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);z-index:10001;font-size:13px">' +
+        '<div class="gh" style="position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:6px 0;margin-bottom:4px;background:#fff;border-bottom:1px solid #e3e9f1;cursor:move;touch-action:none">' +
+          '<span class="gtt" style="flex:1;font-weight:700;font-size:15px"></span>' +
+          '<button class="btn" data-a="n" type="button" title="Close" aria-label="Close" style="font-size:18px;line-height:1;padding:2px 10px;min-height:28px">×</button></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">' +
           '<select class="gk" aria-label="Kind of figure" style="' + sel + '"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option></select>' +
-          '<select class="gpre" aria-label="Examples" style="' + sel + ';max-width:100%"></select></div>' +
-        '<input class="gt" type="text" placeholder="Title (optional)" style="width:100%;' + inp + ';margin-bottom:6px">' +
-        '<div class="ge"></div><button class="btn" data-a="ae" type="button">＋ Line</button>' +
-        '<div class="ghelp" style="font-size:12px;color:#556;margin:6px 0"></div>' +
-        '<div class="gp"></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:6px 0">View: x from <input class="xa" style="width:62px;' + inp + '"> to <input class="xb" style="width:62px;' + inp + '"> y from <input class="ya" style="width:62px;' + inp + '"> to <input class="yb" style="width:62px;' + inp + '">' +
-          '<span class="gz">z from <input class="za" style="width:62px;' + inp + '"> to <input class="zb" style="width:62px;' + inp + '"></span> height (px) <input class="hh" style="width:62px;' + inp + '"></div>' +
-        '<div class="go3" style="font-size:13px;margin:4px 0"><label style="margin-right:12px"><input class="gwf" type="checkbox" style="width:auto;min-height:0"> mesh lines</label><label><input class="gax" type="checkbox" style="width:auto;min-height:0"> axes</label></div>' +
-        '<div class="goc" style="font-size:13px;margin:4px 0">Show: <select class="gm" style="' + sel + '"><option value="dc">Domain colouring</option><option value="map">Image of a grid</option></select></div>' +
-        '<div class="gnote" style="font-size:12px;color:#b42318;min-height:16px"></div>' +
+          '<select class="gpre" aria-label="Examples" style="' + sel + ';max-width:100%"></select>' +
+          '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:130px;' + inp + '"></div>' +
+        '<div class="ge"></div>' +
+        '<button class="btn" data-a="ae" type="button" style="min-height:26px;padding:2px 10px;font-size:12px">＋ Line</button>' +
+        '<div class="gnote" style="font-size:12px;color:#b42318;min-height:14px"></div>' +
         '<div class="gprev"></div>' +
-        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' + (g0 ? '<button class="btn" data-a="rm" type="button">Remove figure</button><span style="flex:1"></span>' : '') + '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (g0 ? 'Update' : 'Insert') + '</button></div>' +
+        '<div class="gp" style="margin-top:4px"></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;margin:4px 0">View: x <input class="xa" style="width:56px;' + inp + '"> to <input class="xb" style="width:56px;' + inp + '"> y <input class="ya" style="width:56px;' + inp + '"> to <input class="yb" style="width:56px;' + inp + '">' +
+          '<span class="gz">z <input class="za" style="width:56px;' + inp + '"> to <input class="zb" style="width:56px;' + inp + '"></span> height <input class="hh" style="width:56px;' + inp + '"> px' +
+          '<span class="go3"><label style="margin-left:8px"><input class="gwf" type="checkbox" style="width:auto;min-height:0"> mesh</label> <label style="margin-left:6px"><input class="gax" type="checkbox" style="width:auto;min-height:0"> axes</label></span>' +
+          '<span class="goc" style="margin-left:8px">Show <select class="gm" style="' + sel + '"><option value="dc">Domain colouring</option><option value="map">Image of a grid</option></select></span></div>' +
+        '<details style="margin:2px 0"><summary style="cursor:pointer;font-size:12px;color:#334">Help: what can I type?</summary><div class="ghelp" style="font-size:11.5px;line-height:1.35;color:#556;margin:4px 0"></div></details>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">' + (g0 ? '<button class="btn" data-a="rm" type="button">Remove figure</button><span style="flex:1"></span>' : '') + '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (g0 ? 'Update' : 'Insert') + '</button></div>' +
       '</div>');
     const q = s => d.querySelector(s);
     const box = q('.gdlg'), head = q('.gh'), ge = q('.ge'), gp = q('.gp'), note = q('.gnote'), prev = q('.gprev'), help = q('.ghelp'), kSel = q('.gk'), pSel = q('.gpre');
@@ -2984,7 +2985,7 @@ function graphDialog(existing) {
       r.querySelector('.gs').placeholder = kind === '3d' ? 'z=…  or  (X, Y, Z)' : kind === 'cx' ? 'f(z)=…' : 'y=…';
     };
     const addRow = (s, c, rg) => {
-      const r = document.createElement('div'); r.className = 'gr'; r.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0';
+      const r = document.createElement('div'); r.className = 'gr'; r.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:3px 0';
       r.innerHTML = '<input class="gc" type="color" style="width:36px;height:32px;padding:0;border:0;background:none;flex:none">' +
         '<input class="gs" type="text" spellcheck="false" style="flex:1;min-width:160px;font-family:ui-monospace,Consolas,monospace;' + inp + '">' +
         '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="t or u: from" placeholder="t/u from" style="width:64px;' + inp + '"><input title="t or u: to" placeholder="to" style="width:64px;' + inp + '"><input title="v: from" placeholder="v from" style="width:64px;' + inp + '"><input title="v: to" placeholder="to" style="width:64px;' + inp + '"></span>' +
@@ -3030,7 +3031,7 @@ function graphDialog(existing) {
       if (key === shown) return; shown = key; gp.innerHTML = '';
       built.vars.forEach(n => {
         const p = pstate[n] || (pstate[n] = {v: 1, min: -5, max: 5});
-        const r = document.createElement('div'); r.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:3px 0';
+        const r = document.createElement('div'); r.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;margin:2px 0';
         r.innerHTML = '<b style="width:22px">' + esc(n) + '</b>value <input data-k="v" style="width:60px;' + inp + '"> min <input data-k="min" style="width:60px;' + inp + '"> max <input data-k="max" style="width:60px;' + inp + '">';
         r.querySelectorAll('input').forEach(i => { i.value = p[i.dataset.k]; i.addEventListener('input', () => { p[i.dataset.k] = gNum(i.value, p[i.dataset.k]); schedule(); }); });
         gp.appendChild(r);
@@ -3054,7 +3055,7 @@ function graphDialog(existing) {
       prev.innerHTML = '';
       if (!valid(data)) return;
       const el = document.createElement('div'); el.className = 'igraph'; el.style.color = '#111';
-      el.setAttribute('data-graph', JSON.stringify({...data, h: Math.min(data.h, 340), pw: 100}));
+      el.setAttribute('data-graph', JSON.stringify({...data, h: Math.min(data.h, 300), pw: 100}));
       prev.appendChild(el); mountGraph(el, false);
     }
     function schedule() { clearTimeout(t); t = setTimeout(update, 150); }
