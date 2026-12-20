@@ -2949,7 +2949,7 @@ function graphDialog(existing) {
     const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px';
     const sel = 'width:auto;' + inp;
     const d = modal(
-      '<div class="gdlg" role="dialog" aria-modal="true" aria-label="Interactive figure" style="position:fixed;left:0;top:0;width:min(780px,98vw);min-width:320px;max-height:96vh;overflow:auto;resize:both;box-sizing:border-box;padding:0 14px 14px;background:#fff;color:#111;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);z-index:10001">' +
+      '<div class="gdlg" role="dialog" aria-modal="true" aria-label="Interactive figure" style="position:fixed;left:0;top:0;width:min(780px,98vw);min-width:300px;min-height:200px;max-height:96vh;overflow:auto;resize:both;box-sizing:border-box;padding:0 14px 14px;background:#fff;color:#111;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);z-index:10001">' +
         '<div class="gh" style="position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:10px 0 8px;margin-bottom:6px;background:#fff;border-bottom:1px solid #e3e9f1;cursor:move;touch-action:none">' +
           '<span class="gtt" style="flex:1;font-weight:700;font-size:16px"></span>' +
           '<button class="btn" data-a="n" type="button" title="Close" aria-label="Close" style="font-size:20px;line-height:1;padding:3px 11px">×</button></div>' +
@@ -3078,6 +3078,14 @@ function graphDialog(existing) {
 
     // place the window in the middle; drag it by its title bar, resize it from the lower right corner
     { const r = box.getBoundingClientRect(); box.style.left = Math.max(8, (innerWidth - r.width) / 2) + 'px'; box.style.top = Math.max(8, (innerHeight - r.height) / 2) + 'px'; }
+    // grabbing the lower-right corner lifts the size caps, so the window can be pulled as large as the screen allows
+    box.addEventListener('pointerdown', e => {
+      const r = box.getBoundingClientRect();
+      if (e.clientX > r.right - 26 && e.clientY > r.bottom - 26) {
+        box.style.maxWidth = 'none'; box.style.maxHeight = 'none';
+        box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+      }
+    });
     let moving = false, mx = 0, my = 0;
     head.addEventListener('pointerdown', e => {
       if (e.button !== 0 || e.target.closest('button')) return;
