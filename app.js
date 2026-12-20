@@ -3732,7 +3732,7 @@ function toggleChat() {
   if (!cb.el.hidden) cb.focus();
 }
 cbFab = document.createElement('button');
-cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '✧ Ask AI';
+cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '✧ Ask Rakib';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
