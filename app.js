@@ -268,6 +268,27 @@ function askAdd(heading, rows, placeholder) {
 .doc table.ut{border-collapse:collapse;margin:10px 0;max-width:100%}
 .doc table.ut td,.doc table.ut th{border:1px solid rgba(120,130,150,.6);padding:5px 9px;min-width:40px}
 .doc table.ut th{background:rgba(120,130,150,.15)}
+
+/* colour buttons, palette and the mini toolbar next to selected text */
+.tcs{flex:none;display:inline-flex}
+.tcb{position:relative}
+.tcbar{position:absolute;left:6px;right:6px;bottom:3px;height:3px;border-radius:2px;background:#c00000}
+.tools .tcs .tcb{font-weight:700;padding-bottom:6px !important;border-top-right-radius:0;border-bottom-right-radius:0}
+.tools .tcs .tcd{padding:3px 3px !important;min-width:0 !important;border-top-left-radius:0;border-bottom-left-radius:0;border-left:0}
+.palpop{position:fixed;z-index:90;width:236px;box-sizing:border-box;padding:8px;background:#fff;color:#111;border:1px solid #cdd6e2;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.palpop button{font:inherit}
+.palpop .palauto,.palpop .palmore{display:block;width:100%;text-align:left;padding:5px 8px;border:1px solid #d5dce6;border-radius:6px;background:#f6f8fb;color:#111;cursor:pointer;font-size:13px}
+.palpop .palauto{margin:0 0 6px}
+.palpop .palmore{margin:6px 0 0}
+.palgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:2px}
+.palsw{width:100%;aspect-ratio:1;min-height:0 !important;padding:0 !important;border:1px solid rgba(0,0,0,.22);border-radius:3px;cursor:pointer}
+.palsw:hover{outline:2px solid #1f6feb;outline-offset:1px}
+.palin{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.fmtpop{position:fixed;z-index:70;display:flex;align-items:center;gap:3px;background:#1c2633;border-radius:10px;padding:5px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.fmtpop button{min-width:30px;height:30px;min-height:0;padding:0 7px;border:0;border-radius:7px;font-size:14px;line-height:1;cursor:pointer;color:#fff;background:#33465e}
+.fmtpop button:hover{background:#4a6180}
+.fmtpop .tcb{padding-bottom:5px}
+.fmtpop .sp{width:1px;height:20px;background:#4a6180;margin:0 2px}
 .tools .btn{flex:none;width:auto !important;height:auto;min-height:28px !important;padding:3px .55em !important;font-size:var(--tfs,13px) !important;line-height:1.15;white-space:nowrap;overflow:visible}
 .tools .sep{flex:none;height:22px}
 
@@ -853,7 +874,7 @@ function page(c, s) {
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
 
-  sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom();
+  sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom(); paintBars();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
   mountGraphs($('docBody'), isEd);
 }
@@ -863,7 +884,7 @@ function toolbar(hasEdit) {
   const b = (act, label, t) => `<button class="btn" data-act="${act}" title="${esc(t || label)}" type="button">${label}</button>`;
   const sep = '<span class="sep"></span>';
   const sl = (name, title, opts) => `<select class="tsel" data-sel="${name}" title="${esc(title)}" aria-label="${esc(title)}">${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`;
-  const col = (name, title, label, val) => `<label class="tcol" title="${esc(title)}"><span>${label}</span><input type="color" data-color="${name}" value="${val}" aria-label="${esc(title)}"></label>`;
+  const cs = (kind, label, title) => `<span class="tcs"><button class="btn tcb" data-act="col${kind}" title="${esc(title)}" aria-label="${esc(title)}" type="button"><span>${label}</span><span class="tcbar" data-bar="${kind}"></span></button><button class="btn tcd" data-act="pal${kind}" title="Choose another colour" aria-label="Choose another colour" aria-haspopup="true" type="button">▾</button></span>`;
   const al = (act, t, mode) => {   // alignment buttons drawn as little lines
     const rs = [16, 10, 16, 10].map((w, i) => { const ww = mode === 'j' ? 16 : w, x = mode === 'c' ? (16 - ww) / 2 : mode === 'r' ? 16 - ww : 0; return `<rect x="${x}" y="${i * 4}" width="${ww}" height="2" fill="currentColor"/>`; }).join('');
     return `<button class="btn" data-act="${act}" title="${esc(t)}" aria-label="${esc(t)}" type="button"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">${rs}</svg></button>`;
@@ -875,7 +896,7 @@ function toolbar(hasEdit) {
     sl('size', 'Text size (px)', [['', 'Size'], ...sizes]) + sep +
     b('bold', '<b>B</b>', 'Bold (Ctrl+B)') + b('italic', '<i>I</i>', 'Italic (Ctrl+I)') + b('underline', '<u>U</u>', 'Underline (Ctrl+U)') + b('strike', '<s>S</s>', 'Strikethrough (Ctrl+Shift+X)') +
     b('sub', 'x₂', 'Subscript (Ctrl+=)') + b('sup', 'x²', 'Superscript (Ctrl+Shift++)') +
-    col('fore', 'Text colour: pick a colour for the selected text', 'A', '#c00000') + col('back', 'Highlight colour for the selected text', '🖍', '#ffff00') +
+    cs('fore', '<b>A</b>', 'Text colour: select text, then click to apply the colour shown (▾ to choose another)') + cs('back', '🖍', 'Highlight: select text, then click to apply the colour shown (▾ to choose another)') +
     b('clearfmt', '⌧', 'Clear formatting (Ctrl+Space)') + sep +
     al('left', 'Align left (Ctrl+L)', 'l') + al('center', 'Centre (Ctrl+E)', 'c') + al('right', 'Align right (Ctrl+R)', 'r') + al('justify', 'Justify (Ctrl+J)', 'j') +
     b('outdent', '⇤', 'Decrease indent (Ctrl+Shift+M)') + b('indent', '⇥', 'Increase indent (Ctrl+M)') +
@@ -1137,7 +1158,7 @@ const ACT = {
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
   restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
   cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
-  graph: insertGraph, clearfmt: () => clearFormat(), table: () => insertTable(), kbd: () => kbdHelp(), mvup: () => moveBlock(-1), mvdn: () => moveBlock(1), taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
+  graph: insertGraph, colfore: () => applyColor('fore', LAST.fore), colback: () => applyColor('back', LAST.back), palfore: b => showPalette(b, 'fore'), palback: b => showPalette(b, 'back'), sizeup: () => bumpSize(2), sizedn: () => bumpSize(-2), clearfmt: () => clearFormat(), table: () => insertTable(), kbd: () => kbdHelp(), mvup: () => moveBlock(-1), mvdn: () => moveBlock(1), taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
@@ -1156,7 +1177,7 @@ app.addEventListener('click', e => {
   if (a === 'menu') return toggleMenu(btn);
   if (btn.closest('.emenu')) closeMenus();
   if (CMD[a]) return exec(...CMD[a]);
-  if (ACT[a]) return ACT[a]();
+  if (ACT[a]) return ACT[a](btn);
 });
 
 // ---------- pictures ----------
@@ -1333,6 +1354,103 @@ app.addEventListener('change', e => {
   if (s) { const v = s.value; s.selectedIndex = 0; if (v !== '') applySelect(s.dataset.sel, v); }
   else if (c) { restore(savedRange); cssExec(c.dataset.color === 'fore' ? 'foreColor' : 'hiliteColor', c.value); }
 });
+
+// ---------- colours: click A to apply the colour shown, ▾ opens a palette (like Word) ----------
+const CKEY = 'mathColors';
+const LAST = (() => {
+  try { const j = JSON.parse(localStorage.getItem(CKEY) || '{}'); const ok = c => /^#[0-9a-f]{6}$/i.test(String(c)); return {fore: ok(j.fore) ? j.fore : '#c00000', back: ok(j.back) ? j.back : '#ffff00'}; }
+  catch (e) { return {fore: '#c00000', back: '#ffff00'}; }
+})();
+function paintBars() { document.querySelectorAll('[data-bar]').forEach(b => { b.style.background = LAST[b.dataset.bar]; }); }
+const PAL_ROWS = (() => {
+  const hex = (h, s, l) => {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  };
+  const rows = [['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#cccccc', '#d9d9d9', '#efefef', '#f3f3f3', '#ffffff']];
+  const hues = [0, 30, 55, 120, 175, 210, 235, 275, 310, 340];
+  [[100, 50], [90, 82], [85, 68], [85, 38], [90, 24]].forEach(([s, l]) => rows.push(hues.map(h => hex(h, s, l))));
+  return rows;
+})();
+
+// kind: 'fore' (text) or 'back' (highlight); colour null = automatic / no highlight
+function applyColor(kind, color) {
+  const root = $('docBody'); if (!root) return;
+  if (!root.contains(getSelection().anchorNode)) restore(savedRange);
+  if (color === null) {
+    if (kind === 'back') cssExec('hiliteColor', 'transparent');
+    else {   // paint a marker colour, then strip it again: the text goes back to the page colour
+      cssExec('foreColor', '#010203');
+      root.querySelectorAll('[style*="color"]').forEach(el => {
+        if (el.style.color !== 'rgb(1, 2, 3)') return;
+        el.style.color = '';
+        if (el.tagName === 'SPAN' && !el.getAttribute('style')) el.replaceWith(...el.childNodes);
+      });
+    }
+    return;
+  }
+  LAST[kind] = color;
+  try { localStorage.setItem(CKEY, JSON.stringify(LAST)); } catch (e) {}
+  paintBars();
+  cssExec(kind === 'fore' ? 'foreColor' : 'hiliteColor', color);
+}
+
+let palPop = null;
+function closePalette() { if (palPop) { palPop.remove(); palPop = null; } }
+function showPalette(anchor, kind) {
+  if (palPop && palPop._anchor === anchor) { closePalette(); return; }
+  closePalette();
+  const p = document.createElement('div'); p.className = 'palpop'; p._anchor = anchor;
+  p.innerHTML = '<button type="button" class="palauto">' + (kind === 'fore' ? 'Automatic colour' : 'No highlight') + '</button><div class="palgrid">' +
+    PAL_ROWS.map(row => row.map(c => '<button type="button" class="palsw" data-c="' + c + '" title="' + c + '" aria-label="' + c + '" style="background:' + c + '"></button>').join('')).join('') +
+    '</div><button type="button" class="palmore">More colours…</button><input type="color" class="palin" value="' + LAST[kind] + '" tabindex="-1" aria-hidden="true">';
+  document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  p.style.top = (r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+  p.addEventListener('mousedown', e => { if (!e.target.classList.contains('palin')) e.preventDefault(); });   // keep the text selected
+  p.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('palmore')) { p.querySelector('.palin').click(); return; }
+    applyColor(kind, b.classList.contains('palauto') ? null : b.dataset.c);
+    closePalette();
+  });
+  p.querySelector('.palin').addEventListener('change', e => { restore(savedRange); applyColor(kind, e.target.value); closePalette(); });
+  palPop = p;
+}
+document.addEventListener('mousedown', e => { if (palPop && !palPop.contains(e.target) && !(e.target.closest && e.target.closest('[data-act^="pal"]'))) closePalette(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePalette(); });
+
+// ---------- small floating toolbar next to selected text (like Word's mini toolbar) ----------
+let fmtPop = null;
+function hideFmtPop() { if (fmtPop) { fmtPop.remove(); fmtPop = null; } }
+function showFmtPop(rect) {
+  if (!fmtPop) {
+    fmtPop = document.createElement('div'); fmtPop.className = 'fmtpop';
+    fmtPop.setAttribute('role', 'toolbar'); fmtPop.setAttribute('aria-label', 'Format selected text');
+    const bt = (a, label, t, cls) => '<button type="button" data-act="' + a + '" title="' + t + '" aria-label="' + t + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</button>';
+    fmtPop.innerHTML =
+      bt('bold', '<b>B</b>', 'Bold') + bt('italic', '<i>I</i>', 'Italic') + bt('underline', '<u>U</u>', 'Underline') + bt('strike', '<s>S</s>', 'Strikethrough') + '<span class="sp"></span>' +
+      bt('colfore', '<b>A</b><span class="tcbar" data-bar="fore"></span>', 'Text colour (click to apply the colour shown)', 'tcb') + bt('palfore', '▾', 'Choose a text colour') +
+      bt('colback', '🖍<span class="tcbar" data-bar="back"></span>', 'Highlight colour (click to apply the colour shown)', 'tcb') + bt('palback', '▾', 'Choose a highlight colour') + '<span class="sp"></span>' +
+      bt('sizedn', 'A⁻', 'Smaller text') + bt('sizeup', 'A⁺', 'Bigger text') + bt('clearfmt', '⌧', 'Clear formatting');
+    fmtPop.addEventListener('mousedown', e => e.preventDefault());   // clicking must not remove the selection
+    fmtPop.addEventListener('pointerdown', () => { hlKeep = true; setTimeout(() => { hlKeep = false; }, 900); });
+    fmtPop.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const a = b.dataset.act;
+      if (CMD[a]) exec(...CMD[a]); else if (ACT[a]) ACT[a](b);
+    });
+    document.body.appendChild(fmtPop);
+    paintBars();
+  }
+  const w = fmtPop.offsetWidth || 330, coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+  let top = coarse ? rect.bottom + 12 : rect.top - 48;
+  if (top < 8) top = rect.bottom + 12;
+  fmtPop.style.top = Math.min(top, innerHeight - 56) + 'px';
+  fmtPop.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - 8)) + 'px';
+}
 
 // ---------- move a paragraph, or a heading with everything under it ----------
 function moveBlock(dir) {
@@ -2161,6 +2279,10 @@ function showHlPop(rect) {
 function checkSel() {
   if (hlKeep) return;
   const sel = getSelection(), root = $('docBody');
+  if (!editing) { hideFmtPop(); closePalette(); }
+  else if (!srcMode && root && sel.rangeCount && !sel.isCollapsed && root.contains(sel.getRangeAt(0).commonAncestorContainer) && sel.toString().trim()) {
+    hlSel = null; hideHlPop(); showFmtPop(sel.getRangeAt(0).getBoundingClientRect()); return;
+  } else hideFmtPop();
   if (!canEdit || backend !== 'github' || !root || !sel.rangeCount || sel.isCollapsed) { hlSel = null; hideHlPop(); return; }
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer) || !range.toString().trim()) { hlSel = null; hideHlPop(); return; }
