@@ -21,6 +21,7 @@
    15. Page zoom (zooms only the page, never the header)
    16. Whiteboard (floating, draggable, corner-resizable)
    16b. Interactive figures (2D, 3D, complex, manifolds, topology)
+   16c. AI maths tutor (floating chat window)
    17. Start-up
    ========================================================================== */
 {
@@ -3524,7 +3525,219 @@ async function insertGraph() {
   scrollTo(0, y);
 }
 
+/* ==========================================================================
+   16c. AI MATHS TUTOR
+   A floating chat window (🤖 button, bottom right, next to the ✏️ whiteboard
+   button). Drag it by its title bar, resize it from the corner grip.
+   Two modes: "Quick answer" (basic questions) and "Explain in depth"
+   (comprehensive concept explanations). Answers may contain LaTeX between
+   $ signs; they are shown with the same equation tool as the notes.
+   The AI itself runs in your Cloudflare Worker (POST /api/chat), so no
+   secret key is ever stored in this file.
+   ========================================================================== */
+const CB_KEY = 'mathChatBox';
+let cb = null, cbFab = null;
 
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.cbfab{position:fixed;right:78px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.cbfab:hover{background:#7456bd}
+.cbfab.on{background:#1f9d55}
+.cbwin{user-select:text;-webkit-user-select:text}
+.cbwin .wbbar{user-select:none;-webkit-user-select:none;background:#4b3590}
+.cbwin.min .cbbody{display:none}
+.cbbody{flex:1;min-height:0;display:flex;flex-direction:column;background:#f6f8fb}
+.cbmsgs{flex:1;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cbmsg{max-width:92%;padding:8px 11px;border-radius:12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.cbmsg p{margin:0 0 6px}
+.cbmsg p:last-child{margin-bottom:0}
+.cbmsg ul,.cbmsg ol{margin:4px 0 6px 20px;padding:0}
+.cbmsg code{background:rgba(120,130,150,.18);padding:0 4px;border-radius:4px;font-size:13px}
+.cbmsg math{font-size:1.05em}
+.cbmsg math[display="block"]{display:block;text-align:center;margin:6px 0;overflow-x:auto;overflow-y:hidden;max-width:100%}
+.cbmsg.user{align-self:flex-end;background:#204f7a;color:#fff;white-space:pre-wrap}
+.cbmsg.bot{align-self:flex-start;background:#fff;color:#1c2633;border:1px solid #d7e0ec}
+.cbmsg.wait{opacity:.7;font-style:italic}
+.cbmsg.err{background:#fdecea;border-color:#f3b8b2;color:#8a1f17}
+.cbchips{display:flex;flex-wrap:wrap;gap:6px}
+.cbchips button{width:auto !important;min-height:0 !important;padding:5px 10px;border:1px solid #cdd6e2;border-radius:99px;background:#fff;color:#1c2633;font-size:13px;cursor:pointer}
+.cbchips button:hover{background:#eef3f9}
+.cbnote{padding:3px 12px;font-size:11px;color:#667;background:#f6f8fb}
+.cbform{display:flex;gap:6px;align-items:flex-end;padding:8px;border-top:1px solid #d7e0ec;background:#fff}
+.cbform textarea{flex:1;min-height:0 !important;margin:0 !important;resize:none;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;box-sizing:border-box}
+.cbform select{width:auto !important;min-height:34px;margin:0;padding:0 4px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#111;font-size:13px}
+.cbform .cbsend{width:auto !important;min-height:34px !important;padding:0 14px !important;border:0;border-radius:8px;background:#4b3590;color:#fff;font-size:14px;cursor:pointer}
+.cbform .cbsend:disabled{opacity:.5;cursor:default}
+`;
+  document.head.appendChild(st);
+}
+
+// Turns an answer into safe HTML: text is escaped, **bold**, `code`, lists and $maths$ are shown nicely
+function chatHtml(text) {
+  const store = [];
+  const stash = (tex, display, whole) => {
+    if (!display && (/^\s|\s$/.test(tex) || /^[\d.,]+$/.test(tex))) return whole;   // "$5 and $6" is money, not maths
+    store.push([tex.trim(), display]); return '\u0000' + (store.length - 1) + '\u0000';
+  };
+  let s = String(text)
+    .replace(/\$\$([\s\S]+?)\$\$/g, (m, a) => stash(a, true, m))
+    .replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => stash(a, true, m))
+    .replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => stash(a, false, m))
+    .replace(/\$([^$\n]+?)\$/g, (m, a) => stash(a, false, m));
+  s = esc(s);
+  const inline = t => t.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const out = []; let list = null;
+  const flush = () => { if (list) { out.push('<' + list.t + '>' + list.items.join('') + '</' + list.t + '>'); list = null; } };
+  const item = (t, li) => { if (!list || list.t !== t) { flush(); list = {t, items: []}; } list.items.push('<li>' + inline(li) + '</li>'); };
+  s.split('\n').forEach(raw => {
+    const ln = raw.trimEnd(); let m;
+    if ((m = ln.match(/^\s*[-*•]\s+(.*)$/))) item('ul', m[1]);
+    else if ((m = ln.match(/^\s*\d+[.)]\s+(.*)$/))) item('ol', m[1]);
+    else if (!ln.trim()) flush();
+    else { flush(); const h = ln.match(/^#{1,4}\s+(.*)$/); out.push(h ? '<p><b>' + inline(h[1]) + '</b></p>' : '<p>' + inline(ln) + '</p>'); }
+  });
+  flush();
+  return out.join('').replace(/\u0000(\d+)\u0000/g, (m, i) => {
+    const [tex, display] = store[+i];
+    try { if (window.temml) { const h = sanitize(texToMath(tex, display)); if (h !== null) return h; } } catch (e) {}
+    return esc(display ? '$$' + tex + '$$' : '$' + tex + '$');   // could not be drawn: show it as typed
+  });
+}
+
+// Makes a fixed-position window draggable by its bar and resizable from its corner grip; remembers where it was left
+function makeFloating(el, bar, grip, key, dw, dh, off) {
+  const save = () => {
+    try { localStorage.setItem(key, JSON.stringify({l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.classList.contains('min') ? (parseFloat(el.dataset.h) || dh) : el.offsetHeight})); } catch (e) {}
+  };
+  const clamp = () => {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(-(w - 90), Math.min(innerWidth - 90, el.offsetLeft)) + 'px';
+    el.style.top = Math.max(0, Math.min(innerHeight - 40, el.offsetTop)) + 'px';
+    if (!el.classList.contains('min')) { el.style.width = Math.min(w, innerWidth) + 'px'; el.style.height = Math.min(h, innerHeight) + 'px'; }
+  };
+  let box = null;
+  try { box = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+  const w0 = Math.min(box && box.w > 300 ? box.w : dw, innerWidth - 16), h0 = Math.min(box && box.h > 200 ? box.h : dh, innerHeight - 16);
+  el.style.width = w0 + 'px'; el.style.height = h0 + 'px'; el.dataset.h = String(h0);
+  el.style.left = (box ? box.l : Math.max(8, innerWidth - w0 - 24 - off)) + 'px';
+  el.style.top = (box ? box.t : Math.max(8, innerHeight - h0 - 84 - off / 2)) + 'px';
+  clamp();
+  window.addEventListener('resize', () => { if (!el.hidden) clamp(); });
+
+  bar.addEventListener('pointerdown', e => {   // drag by the title bar
+    if (e.target.closest('button,input,select')) return;
+    e.preventDefault();
+    const dx = e.clientX - el.offsetLeft, dy = e.clientY - el.offsetTop;
+    bar.setPointerCapture(e.pointerId);
+    const move = ev => {
+      el.style.left = Math.max(-(el.offsetWidth - 90), Math.min(innerWidth - 90, ev.clientX - dx)) + 'px';
+      el.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px';
+    };
+    const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); save(); };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('pointerdown', e => {   // resize from the bottom-right corner
+    e.preventDefault(); e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+    const sx = e.clientX, sy = e.clientY, w = el.offsetWidth, h = el.offsetHeight, l = el.offsetLeft, t = el.offsetTop;
+    const move = ev => {
+      const nw = Math.max(300, Math.min(innerWidth - l, w + ev.clientX - sx)), nh = Math.max(200, Math.min(innerHeight - t, h + ev.clientY - sy));
+      el.style.width = nw + 'px'; el.style.height = nh + 'px'; el.dataset.h = String(nh);
+    };
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); save(); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  return {clamp, save};
+}
+
+function buildChat() {
+  const tb = (t, label, title) => `<button type="button" data-t="${t}" title="${title}" aria-label="${title}">${label}</button>`;
+  const el = document.createElement('div');
+  el.className = 'wbwin cbwin'; el.tabIndex = -1;
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Maths tutor');
+  el.innerHTML =
+    '<div class="wbbar"><span class="wbttl">🤖 Maths tutor</span><span class="wbtools"></span>' +
+      tb('clear', '🗑', 'Start a new conversation') + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
+    '<div class="cbbody"><div class="cbmsgs" aria-live="polite"></div>' +
+      '<div class="cbnote">A free AI helper. It can make mistakes, so please check important results.</div>' +
+      '<div class="cbform"><select class="cbmode" aria-label="Kind of answer"><option value="quick">Quick answer</option><option value="deep">Explain in depth</option></select>' +
+      '<textarea rows="2" maxlength="1500" placeholder="Ask a maths question…" aria-label="Your question"></textarea>' +
+      '<button type="button" class="cbsend">Send</button></div></div>' +
+    '<div class="wbgrip" title="Drag to resize" aria-label="Resize the tutor window"></div>';
+  document.body.appendChild(el);
+
+  const bar = el.querySelector('.wbbar'), grip = el.querySelector('.wbgrip'), msgs = el.querySelector('.cbmsgs');
+  const ta = el.querySelector('textarea'), sendBtn = el.querySelector('.cbsend'), modeSel = el.querySelector('.cbmode');
+  const fl = makeFloating(el, bar, grip, CB_KEY, 420, 520, 40);
+  let hist = [], busy = false;
+
+  const addMsg = (role, content, asHtml) => {
+    const m = document.createElement('div'); m.className = 'cbmsg ' + role;
+    if (asHtml) m.innerHTML = content; else m.textContent = content;
+    msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight;
+    return m;
+  };
+  const welcome = () => {
+    addMsg('bot', 'Hi! Ask me a maths question. “Quick answer” is best for basic questions; choose “Explain in depth” for a full explanation of a concept. You can write maths like $x^2+1$.');
+    const chips = document.createElement('div'); chips.className = 'cbchips';
+    ['What is a derivative, in simple words?', 'Explain eigenvalues and eigenvectors intuitively', 'Why is 0.999… equal to 1?', 'How do I solve a quadratic equation?'].forEach(q => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
+      b.addEventListener('click', () => { chips.remove(); send(q); });
+      chips.appendChild(b);
+    });
+    msgs.appendChild(chips);
+  };
+
+  async function send(text) {
+    text = String(text || '').trim().slice(0, 1500);
+    if (!text || busy) return;
+    busy = true; sendBtn.disabled = true;
+    msgs.querySelectorAll('.cbchips').forEach(c => c.remove());
+    hist.push({role: 'user', content: text});
+    addMsg('user', text); ta.value = '';
+    const wait = addMsg('bot', 'Thinking…'); wait.classList.add('wait');
+    try {
+      const page = labelOf(curId());   // the page being read, so the tutor can relate its answer to it
+      const r = await workerRequest('/api/chat', {method: 'POST', body: JSON.stringify({mode: modeSel.value, page, messages: hist.slice(-10)})});
+      const reply = String(r.reply || '').trim() || 'Sorry, I could not think of an answer. Please try again.';
+      hist.push({role: 'assistant', content: reply});
+      wait.classList.remove('wait'); wait.innerHTML = chatHtml(reply);
+    } catch (err) {
+      hist.pop(); ta.value = text;   // the question stays in the box so it can be sent again
+      wait.classList.remove('wait'); wait.classList.add('err');
+      wait.textContent = 'Sorry: ' + (err.message || err);
+    } finally {
+      busy = false; sendBtn.disabled = false; msgs.scrollTop = msgs.scrollHeight; ta.focus();
+    }
+  }
+
+  sendBtn.addEventListener('click', () => send(ta.value));
+  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const t = b.dataset.t;
+    if (t === 'close') closeChat();
+    else if (t === 'clear') { if (!busy) { hist = []; msgs.innerHTML = ''; welcome(); } }
+    else if (t === 'min') { el.classList.toggle('min'); b.textContent = el.classList.contains('min') ? '▢' : '–'; b.title = el.classList.contains('min') ? 'Restore' : 'Minimise'; fl.clamp(); }
+  });
+  welcome();
+  cb = {el, focus: () => ta.focus()};
+}
+
+function closeChat() { if (cb) cb.el.hidden = true; cbFab?.classList.remove('on'); }
+function toggleChat() {
+  if (!cb) buildChat();
+  else cb.el.hidden = !cb.el.hidden;
+  cbFab.classList.toggle('on', !cb.el.hidden);
+  if (!cb.el.hidden) cb.focus();
+}
+cbFab = document.createElement('button');
+cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '🤖';
+cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
+cbFab.addEventListener('click', toggleChat);
+document.body.appendChild(cbFab);
+   
 /* ==========================================================================
    17. START-UP
    ========================================================================== */
