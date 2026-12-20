@@ -2483,7 +2483,7 @@ let wb = null, wbFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
-.wbfab{position:fixed;right:18px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#204f7a;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.wbfab{position:fixed;right:15px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#204f7a;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 .wbfab:hover{background:#2a649a}
 .wbfab.on{background:#1f9d55}
 .wbwin{position:fixed;z-index:75;display:flex;flex-direction:column;min-width:300px;min-height:200px;background:#fff;color:#1c2633;border:1px solid #9fb0c6;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);overflow:hidden;user-select:none;-webkit-user-select:none;outline:none}
@@ -3541,7 +3541,7 @@ let cb = null, cbFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
-.cbfab{position:fixed;right:78px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.cbfab{position:fixed;right:15px;bottom:78px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 .cbfab:hover{background:#7456bd}
 .cbfab.on{background:#1f9d55}
 .cbwin{user-select:text;-webkit-user-select:text}
