@@ -280,6 +280,10 @@ function askAdd(heading, rows, placeholder) {
 .zoomed .wrap{max-width:none !important}
 .zoomed .wrap > div{max-width:none !important;min-width:0}
 .zoomed .paper{max-width:none !important;width:auto !important}
+
+/* an inline equation is one unbreakable piece: it moves to the next line as a whole, never splits (w | 0) */
+.doc .eqi{display:inline-block;white-space:nowrap;max-width:100%;vertical-align:baseline}
+#docBody math:not([display="block"]){white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 `;
   document.head.appendChild(st);
 }
@@ -841,7 +845,7 @@ function page(c, s) {
     <div class="ttl ${s ? 'h2' : 'h1'}" id="ttl"${isEd ? ' contenteditable="true"' : ''}>${title}</div>${content}${list}${extras}</article>
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
 
-  sizeImgs(); wrapTables(); fitTools(); applyZoom();
+  sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
   mountGraphs($('docBody'), isEd);
 }
@@ -885,6 +889,13 @@ function fitTools() {
   while (t.scrollWidth > t.clientWidth + 1 && fs > 8) { fs -= 0.5; t.style.setProperty('--tfs', fs + 'px'); }
 }
 window.addEventListener('resize', fitTools);
+// Every inline equation sits in its own unbreakable <span class="eqi">
+function wrapMath() {
+  app.querySelectorAll('#docBody math:not([display="block"])').forEach(m => {
+    if (m.parentElement && m.parentElement.classList.contains('eqi')) return;
+    const w = document.createElement('span'); w.className = 'eqi'; m.before(w); w.appendChild(m);
+  });
+}
 function wrapTables() {
   app.querySelectorAll('.doc table').forEach(t => {
     if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); }
@@ -1771,7 +1782,7 @@ async function insertEquation() {
   const r = savedRange, y = scrollY;
   const out = await equationDialog(null);
   if (!out || !out.html) return;
-  const html = out.display ? '<p>' + out.html + '</p>' : out.html + '&nbsp;';
+  const html = out.display ? '<p>' + out.html + '</p>' : '<span class="eqi">' + out.html + '</span>&nbsp;';
   restore(r);
   const root = $('docBody'), sel = getSelection();
   if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
