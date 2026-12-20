@@ -3541,7 +3541,7 @@ let cb = null, cbFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
-..cbfab{position:fixed;right:18px;bottom:78px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.cbfab{position:fixed;right:78px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 .cbfab:hover{background:#7456bd}
 .cbfab.on{background:#1f9d55}
 .cbwin{user-select:text;-webkit-user-select:text}
