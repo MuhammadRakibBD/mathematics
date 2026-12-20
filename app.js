@@ -3541,7 +3541,7 @@ let cb = null, cbFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
-.cbfab{position:fixed;right:78px;bottom:18px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+..cbfab{position:fixed;right:18px;bottom:78px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#6042a6;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 .cbfab:hover{background:#7456bd}
 .cbfab.on{background:#1f9d55}
 .cbwin{user-select:text;-webkit-user-select:text}
@@ -3657,7 +3657,7 @@ function buildChat() {
   el.className = 'wbwin cbwin'; el.tabIndex = -1;
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Maths tutor');
   el.innerHTML =
-    '<div class="wbbar"><span class="wbttl">✧ Maths tutor</span><span class="wbtools"></span>' +
+    '<div class="wbbar"><span class="wbttl">✧ Ask here</span><span class="wbtools"></span>' +
       tb('clear', '🗑', 'Start a new conversation') + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
     '<div class="cbbody"><div class="cbmsgs" aria-live="polite"></div>' +
       '<div class="cbform"><select class="cbmode" aria-label="Kind of answer"><option value="quick">Quick answer</option><option value="deep">Explain in depth</option></select>' +
@@ -3678,7 +3678,7 @@ function buildChat() {
     return m;
   };
   const welcome = () => {
-    addMsg('bot', 'Hi! This is Rakib.');
+    addMsg('bot', 'Hi! This is Rakib. How can I help you');
     const chips = document.createElement('div'); chips.className = 'cbchips';
     ['What is a derivative, in simple words?', 'Explain eigenvalues and eigenvectors intuitively', 'Why is 0.999… equal to 1?', 'How do I solve a quadratic equation?'].forEach(q => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
