@@ -3678,7 +3678,7 @@ function buildChat() {
     return m;
   };
   const welcome = () => {
-    addMsg('bot', 'Hi! Ask me a maths question. “Quick answer” is best for basic questions; choose “Explain in depth” for a full explanation of a concept. You can write maths like $x^2+1$.');
+    addMsg('bot', 'Hi! This is Rakib.');
     const chips = document.createElement('div'); chips.className = 'cbchips';
     ['What is a derivative, in simple words?', 'Explain eigenvalues and eigenvectors intuitively', 'Why is 0.999… equal to 1?', 'How do I solve a quadratic equation?'].forEach(q => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
