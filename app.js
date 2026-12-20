@@ -3677,16 +3677,10 @@ function buildChat() {
     msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight;
     return m;
   };
-  const welcome = () => {
-    addMsg('bot', 'Hi! This is Rakib. How can I help you');
-    const chips = document.createElement('div'); chips.className = 'cbchips';
-    ['What is a derivative, in simple words?', 'Explain eigenvalues and eigenvectors intuitively', 'Why is 0.999… equal to 1?', 'How do I solve a quadratic equation?'].forEach(q => {
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
-      b.addEventListener('click', () => { chips.remove(); send(q); });
-      chips.appendChild(b);
-    });
-    msgs.appendChild(chips);
-  };
+   const welcome = () => {
+       addMsg('bot', 'Hi! This is Rakib. How can I help you');
+       msgs.appendChild(document.createElement('div'));
+   };
 
   async function send(text) {
     text = String(text || '').trim().slice(0, 1500);
