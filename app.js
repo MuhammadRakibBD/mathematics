@@ -3660,7 +3660,6 @@ function buildChat() {
     '<div class="wbbar"><span class="wbttl">✧ Maths tutor</span><span class="wbtools"></span>' +
       tb('clear', '🗑', 'Start a new conversation') + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
     '<div class="cbbody"><div class="cbmsgs" aria-live="polite"></div>' +
-      '<div class="cbnote">A free AI helper. It can make mistakes, so please check important results.</div>' +
       '<div class="cbform"><select class="cbmode" aria-label="Kind of answer"><option value="quick">Quick answer</option><option value="deep">Explain in depth</option></select>' +
       '<textarea rows="2" maxlength="1500" placeholder="Ask a maths question…" aria-label="Your question"></textarea>' +
       '<button type="button" class="cbsend">Send</button></div></div>' +
