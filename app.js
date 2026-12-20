@@ -3657,7 +3657,7 @@ function buildChat() {
   el.className = 'wbwin cbwin'; el.tabIndex = -1;
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Maths tutor');
   el.innerHTML =
-    '<div class="wbbar"><span class="wbttl">🤖 Maths tutor</span><span class="wbtools"></span>' +
+    '<div class="wbbar"><span class="wbttl">✧ Maths tutor</span><span class="wbtools"></span>' +
       tb('clear', '🗑', 'Start a new conversation') + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
     '<div class="cbbody"><div class="cbmsgs" aria-live="polite"></div>' +
       '<div class="cbnote">A free AI helper. It can make mistakes, so please check important results.</div>' +
@@ -3733,7 +3733,7 @@ function toggleChat() {
   if (!cb.el.hidden) cb.focus();
 }
 cbFab = document.createElement('button');
-cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '🤖';
+cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '✧ Ask AI';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
