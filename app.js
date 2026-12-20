@@ -19,7 +19,7 @@
    14. Secure Cloudflare editor backend
    15. Page zoom (zooms only the page, never the header)
    16. Whiteboard (floating, draggable, corner-resizable)
-   16b. Interactive figures (2D, 3D, complex, manifolds, topology)
+   16b. Interactive figures: 2D, 3D, complex; 16c. SVG drawings; 16d. Links
    17. Start-up
    ========================================================================== */
 {
@@ -843,7 +843,7 @@ function page(c, s) {
 
   sizeImgs(); wrapTables(); fitTools(); applyZoom();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
-  mountGraphs($('docBody'), isEd);
+  mountGraphs($('docBody'), isEd); if (isEd) markSvgPics();
 }
 
 // ---------- editor toolbar ----------
@@ -852,9 +852,9 @@ function toolbar(hasEdit) {
   const sep = '<span class="sep"></span>';
   const visual = srcMode ? '' :
     b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + sep +
-    b('h3', 'H₃', 'Subheading') + b('p', '¶', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', '🔗', 'Link') +
+    b('h3', 'H₃', 'Subheading') + b('p', '¶', 'Paragraph') + b('ul', '• List') + b('ol', '1. List') + b('link', '🔗', 'Link: choose the text and the address') +
     b('eq', '∑', 'Insert an equation, table or link (LaTeX; Ctrl+Shift+E). Double-click an equation to edit it.') + sep +
-    b('img', '🖼', 'Insert a picture at the cursor') + b('graph', '📈', 'Insert an interactive figure: 2D graph, 3D surface or manifold, complex function. Click “✎ Edit figure” on a figure to change it.') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
+    b('img', '🖼', 'Insert a picture at the cursor') + b('graph', '📈', 'Insert an interactive figure: 2D graph, 3D surface / curve / manifold, or complex function. Click “✎ Edit figure” on a figure to change it.') + b('svg', '📐', 'Insert a drawing: topology squares, diagrams, or your own SVG code. Double-click a drawing to change it.') + b('undo', '↶', 'Undo') + b('redo', '↷', 'Redo') + sep;
   return `<div class="tools" role="toolbar" aria-label="Editing tools">
     ${visual}
     ${b('src', srcMode ? 'Visual editor' : 'HTML', 'Edit the HTML source (formulas, tables)')}
@@ -993,7 +993,8 @@ const keepSel = () => {
 };
 const stripGraphs = h => {
   const d = document.createElement('div'); d.innerHTML = h;
-  d.querySelectorAll('.igraph').forEach(g => { g.innerHTML = 'Interactive figure'; g.removeAttribute('contenteditable'); g.removeAttribute('style'); });
+  d.querySelectorAll('.igraph').forEach(g => { g.innerHTML = 'Interactive graph'; g.removeAttribute('contenteditable'); g.removeAttribute('style'); });
+  d.querySelectorAll('.svgpic').forEach(p => { p.removeAttribute('contenteditable'); p.removeAttribute('title'); });
   return d.innerHTML;
 };
 const currentHtml = () => srcMode ? $('srcBox').value : stripGraphs($('docBody').innerHTML);
@@ -1019,49 +1020,7 @@ function srcToggle() { const h = currentHtml(), t = $('ttl').innerHTML, y = scro
 // Actions that only run a browser editing command
 const CMD = {bold: ['bold'], italic: ['italic'], underline: ['underline'], undo: ['undo'], redo: ['redo'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], ul: ['insertUnorderedList'], ol: ['insertOrderedList']};
 
-// Dialog for a link: the text that is shown and the address. Resolves {text, url}, {remove:true} or null
-function linkDialog(text, url, existing) {
-  return new Promise(res => {
-    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><label style="display:block;font-size:14px">Text to show<input type="text" class="lt"></label><label style="display:block;font-size:14px">Link address<input type="text" class="lu" placeholder="https://…"></label><div class="ln" style="font-size:12px;color:#b42318;min-height:16px"></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">' + (existing ? '<button class="btn" data-a="rm" type="button">Remove link</button><span style="flex:1"></span>' : '') + '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">OK</button></div></div>');
-    d.querySelector('h4').textContent = existing ? 'Edit link' : 'Insert link';
-    const t = d.querySelector('.lt'), u = d.querySelector('.lu'), n = d.querySelector('.ln');
-    t.value = text || ''; u.value = url || 'https://';
-    const done = v => { d.remove(); res(v); };
-    const ok = () => {
-      let a = u.value.trim();
-      if (!/^(https?:\/\/|mailto:)/i.test(a) && /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(a)) a = 'https://' + a;   // www.example.com -> https://www.example.com
-      if (!/^(https?:\/\/|mailto:)\S+$/i.test(a)) { n.textContent = 'The address must start with https:// (or mailto:) and contain no spaces.'; return; }
-      done({text: t.value.trim() || a, url: a});
-    };
-    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') ok(); else if (a === 'rm') done({remove: true}); else if (a === 'n' || e.target === d) done(null); });
-    d.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } if (e.key === 'Escape') done(null); });
-    (text ? u : t).focus();
-  });
-}
-async function linkAction() {
-  const r = savedRange, root = $('docBody');
-  let text = '', url = '', a = null;
-  try { text = r ? r.toString() : ''; } catch (e) {}
-  if (r && root) {   // the cursor is inside an existing link: edit it
-    const n = r.startContainer, el = n.nodeType === 1 ? n : n.parentElement;
-    a = el && el.closest('a');
-    if (a && !root.contains(a)) a = null;
-    if (a) { text = a.textContent; url = a.getAttribute('href') || ''; }
-  }
-  const out = await linkDialog(clean(text), url, !!a);
-  if (!out) return;
-  if (a) {
-    if (out.remove) a.replaceWith(...Array.from(a.childNodes));
-    else { a.setAttribute('href', out.url); a.textContent = out.text; }
-    return;
-  }
-  if (out.remove) return;
-  restore(r);
-  const html = '<a href="' + esc(out.url) + '">' + esc(out.text) + '</a>&nbsp;';
-  const sel = getSelection();
-  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
-  else if (root) root.insertAdjacentHTML('beforeend', html);
-}
+// linkAction: see section 16d (text + address dialog)
 function imgAction() { pickImage((url, path) => insertPicture(url, path)); }
 async function resetPage() {
   if (!await confirmYes('Restore the original text and pictures from the document for this page? Type YES to confirm.')) return;
@@ -1095,7 +1054,7 @@ const ACT = {
   moveup: () => moveItem(-1), movedown: () => moveItem(1), delitem: deleteItem,
   restore: () => restoreDialog((curId().match(/^c(\d+)/) || [0, 'courses'])[1]),
   cancel: () => stopEdit(anchorInfo()), link: linkAction, img: imgAction, eq: insertEquation, src: srcToggle, reset: resetPage, save,
-  graph: insertGraph, taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
+  graph: insertGraph, svg: insertSvg, taketest: () => takeTest(curId()), quizedit: () => editTest(curId()), resetprog: resetProgress
 };
 app.addEventListener('mousedown', e => { if (e.target.closest('.tools button')) e.preventDefault(); });
 app.addEventListener('click', e => {
@@ -1104,6 +1063,13 @@ app.addEventListener('click', e => {
   if (lk) {
     const h = lk.getAttribute('href') || '';
     if (/^(https?:|mailto:)/i.test(h)) { e.preventDefault(); window.open(h, '_blank', 'noopener,noreferrer'); }
+    return;
+  }
+  // ordinary links in the notes: web addresses open in a new tab so the visitor keeps their place
+  const al = !editing && e.target.closest && e.target.closest('#docBody a[href]');
+  if (al) {
+    const h = al.getAttribute('href') || '';
+    if (/^https?:/i.test(h)) { e.preventDefault(); window.open(h, '_blank', 'noopener,noreferrer'); }
     return;
   }
   const btn = e.target.closest('[data-act]');
@@ -1821,7 +1787,7 @@ app.addEventListener('dblclick', async e => {
 function textNodesOf(root) {
   const out = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => {
-    const live = n.parentElement && n.parentElement.closest('.live, .igraph');
+    const live = n.parentElement && n.parentElement.closest('.live, .igraph, .svgpic');
     return live && root.contains(live) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
   }});
   for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n);
@@ -2334,89 +2300,117 @@ document.body.appendChild(wbFab);
 
 
 /* ==========================================================================
-   16b. INTERACTIVE FIGURES (Desmos / GeoGebra style)
-   Three kinds, stored in the page as <div class="igraph" data-graph='{...}'>:
-     2d  functions y=f(x), x=c, points, polar r=f(t), parametric (x(t),y(t))
-     3d  surfaces z=f(x,y), parametric surfaces (X(u,v),Y(u,v),Z(u,v)),
-         space curves (X(t),Y(t),Z(t)) and points: manifolds, topology, knots
-     cx  complex functions f(z): domain colouring or the image of a grid
-   JSON: {k, t:title, h:height, pw:width %, w:[xmin,xmax,ymin,ymax], z:[zmin,zmax],
-          e:[{s:"expression", c:"#colour", r:["from","to","v from","v to"]}],
-          p:{a:{v,min,max}}, wf:wireframe, ax:axes, m:"dc"|"map"}
-   Expressions are read by a small safe parser (no eval).
+   16b. INTERACTIVE FIGURES (Desmos / GeoGebra style): 2D, 3D, complex
+   A figure is stored in the page as <div class="igraph" data-graph='{...}'>:
+     2D       {"t":title,"h":height,"wd":width,"w":[xmin,xmax,ymin,ymax],
+               "e":[{"s":"y=sin(a*x)","c":"#c74440"}],"p":{"a":{"v":1,"min":-5,"max":5}}}
+     3D       {"k":"3d", ..., "z":[zmin,zmax], "ax":1, "ms":1,
+               "e":[{"s":"z=sin(x)*cos(y)"},
+                    {"s":"(cos(u)*sin(v), sin(u)*sin(v), cos(v))","r":"u=0..2pi; v=0..pi"},   surface (manifold)
+                    {"s":"(sin(t), cos(t), t/5)","r":"t=0..6pi"}]}                            curve
+     complex  {"k":"cx", ..., "e":[{"s":"(z^2-1)/(z^2+1)"}]}                                domain colouring
+   In the editor every figure can be resized with its corner grip and removed
+   with its Remove button. No library is needed: 3D and colouring are drawn here.
    ========================================================================== */
 {
   const st = document.createElement('style');
   st.textContent = `
-.igraph{margin:16px auto;max-width:100%;border:1px solid rgba(120,130,150,.4);border-radius:12px;overflow:hidden;background:rgba(120,130,150,.04);clear:both;position:relative;user-select:none;-webkit-user-select:none}
+.igraph{margin:16px 0;border:1px solid rgba(120,130,150,.4);border-radius:12px;overflow:hidden;background:rgba(120,130,150,.04);clear:both;position:relative;user-select:none;-webkit-user-select:none;max-width:100%;box-sizing:border-box}
 .igraph .ig-title{padding:8px 12px;font-weight:700;font-size:15px;border-bottom:1px solid rgba(120,130,150,.25)}
 .igraph .ig-stage{position:relative}
 .igraph canvas{display:block;width:100%;touch-action:none;cursor:grab}
 .igraph .ig-btns{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
-.igraph .ig-btns button{width:32px;height:32px;min-height:0 !important;padding:0 !important;border:1px solid rgba(120,130,150,.5);border-radius:8px;background:rgba(255,255,255,.92);color:#1c2633;font-size:17px;line-height:1;cursor:pointer}
+.igraph .ig-ed{position:absolute;top:8px;left:8px;display:flex;gap:4px;flex-wrap:wrap;z-index:2}
+.igraph .ig-ed.st{position:static;padding:8px 12px}
+.igraph .ig-btns button,.igraph .ig-ed button{min-width:32px;width:auto !important;height:32px;min-height:0 !important;padding:0 9px !important;border:1px solid rgba(120,130,150,.5);border-radius:8px;background:rgba(255,255,255,.92);color:#1c2633;font-size:17px;line-height:1;cursor:pointer}
 .igraph .ig-btns button.on{background:#ffeb3b}
-.igraph .ig-btns button.ig-edit{width:auto;padding:0 9px !important;font-size:13px;background:#1f9d55;color:#fff;border-color:#1f9d55}
-.igraph .ig-btns button.ig-del{width:auto;padding:0 9px !important;font-size:13px;background:#b42318;color:#fff;border-color:#b42318}
+.igraph .ig-ed button{font-size:13px}
+.igraph .ig-ed button.ig-edit{background:#1f9d55;color:#fff;border-color:#1f9d55}
+.igraph .ig-ed button.ig-del{background:#b42318;color:#fff;border-color:#b42318}
 .igraph .ig-grip{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;z-index:3;background:linear-gradient(135deg,transparent 0 50%,#6f86a3 50% 58%,transparent 58% 70%,#6f86a3 70% 78%,transparent 78%)}
+@media (pointer:coarse){.igraph .ig-grip{width:34px;height:34px}}
 .igraph .ig-sl{display:grid;grid-template-columns:34px 1fr 52px;gap:8px;align-items:center;padding:6px 12px;font-size:14px;border-top:1px solid rgba(120,130,150,.2)}
 .igraph .ig-sl input[type=range]{width:100% !important;min-height:0 !important;margin:0 !important;padding:0 !important}
 .igraph .ig-err{padding:6px 12px;font-size:12px;color:#b42318}
-.editing .igraph{outline:2px dashed rgba(31,157,85,.6);outline-offset:2px}
-@media (pointer:coarse){.igraph .ig-grip{width:34px;height:34px}}
+.editing .igraph{outline:2px dashed rgba(31,157,85,.6);outline-offset:2px;padding-bottom:14px}
+.doc .svgpic{margin:14px 0;text-align:center;clear:both}
+.doc .svgpic svg{max-width:100%;height:auto}
+.editing .doc .svgpic{outline:2px dashed rgba(32,79,122,.5);outline-offset:3px;cursor:pointer}
 `;
   document.head.appendChild(st);
 }
 
-/*PURE-START*/
-const G_OWN = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// ---------- expression parser (no eval) ----------
+// One parser for real numbers (2D, 3D) and complex numbers: an "algebra" supplies what + - * / ^ and the functions mean.
+const G_FN = {sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  min: Math.min, max: Math.max, pow: Math.pow};
+const G_CONST = {pi: Math.PI, e: Math.E};
 const G_COLORS = ['#c74440', '#2d70b3', '#388c46', '#6042a6', '#111111', '#fa7e19'];
 const gColor = c => /^#[0-9a-f]{6}$/i.test(String(c)) ? c : '#2d70b3';
 const gNum = (x, d) => (x !== undefined && x !== null && x !== '' && Number.isFinite(+x)) ? +x : d;
-const gRgb = c => { const h = gColor(c); return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; };
-const G_2PI = 2 * Math.PI;
+const gHas = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const gNice = r => { const p = Math.pow(10, Math.floor(Math.log10(r))), f = r / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; };
+const g4 = (w, d) => Array.isArray(w) && w.length === 4 && w.every(Number.isFinite) && w[0] < w[1] && w[2] < w[3] ? w : d;
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbStr = (r, g, b) => 'rgb(' + Math.round(Math.min(255, Math.max(0, r))) + ',' + Math.round(Math.min(255, Math.max(0, g))) + ',' + Math.round(Math.min(255, Math.max(0, b))) + ')';
 
-// ---------- number systems the parser can work in: real numbers or complex numbers [re, im] ----------
 const G_REAL = {
-  num: n => n, add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, neg: a => -a, pow: Math.pow,
-  fn: {sin: Math.sin, cos: Math.cos, tan: Math.tan, sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x), cot: x => 1 / Math.tan(x),
-    asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
-    sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, floor: Math.floor, ceil: Math.ceil,
-    round: Math.round, sign: Math.sign, min: Math.min, max: Math.max, pow: Math.pow, mod: (a, b) => ((a % b) + b) % b},
-  cst: {pi: Math.PI, e: Math.E},
-  res: new Set(['x', 'y', 'u', 'v', 't']),   // names that are variables of the picture, not sliders
-  get: n => env => env[n],
-  par: n => env => env.p[n]
-};
-const cxMul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
-const cxDiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
-const cxExp = a => { const r = Math.exp(a[0]); return [r * Math.cos(a[1]), r * Math.sin(a[1])]; };
-const cxLog = a => [Math.log(Math.hypot(a[0], a[1])), Math.atan2(a[1], a[0])];
-const cxSin = a => [Math.sin(a[0]) * Math.cosh(a[1]), Math.cos(a[0]) * Math.sinh(a[1])];
-const cxCos = a => [Math.cos(a[0]) * Math.cosh(a[1]), -Math.sin(a[0]) * Math.sinh(a[1])];
-const cxSinh = a => [Math.sinh(a[0]) * Math.cos(a[1]), Math.cosh(a[0]) * Math.sin(a[1])];
-const cxCosh = a => [Math.cosh(a[0]) * Math.cos(a[1]), Math.sinh(a[0]) * Math.sin(a[1])];
-const cxPow = (a, b) => {
-  if (b[1] === 0 && Number.isInteger(b[0]) && Math.abs(b[0]) <= 32) {   // whole powers by repeated multiplication
-    let n = Math.abs(b[0]), r = [1, 0], base = a;
-    while (n) { if (n & 1) r = cxMul(r, base); base = cxMul(base, base); n >>= 1; }
-    return b[0] < 0 ? cxDiv([1, 0], r) : r;
-  }
-  if (a[0] === 0 && a[1] === 0) return [0, 0];
-  return cxExp(cxMul(b, cxLog(a)));
-};
-const G_CPLX = {
-  num: n => [n, 0], add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]], mul: cxMul, div: cxDiv, neg: a => [-a[0], -a[1]], pow: cxPow,
-  fn: {exp: cxExp, ln: cxLog, log: cxLog, sin: cxSin, cos: cxCos, tan: a => cxDiv(cxSin(a), cxCos(a)), sinh: cxSinh, cosh: cxCosh, tanh: a => cxDiv(cxSinh(a), cxCosh(a)),
-    sqrt: a => { const r = Math.hypot(a[0], a[1]), im = Math.sqrt(Math.max(0, (r - a[0]) / 2)); return [Math.sqrt((r + a[0]) / 2), a[1] < 0 ? -im : im]; },
-    abs: a => [Math.hypot(a[0], a[1]), 0], conj: a => [a[0], -a[1]], re: a => [a[0], 0], im: a => [a[1], 0], arg: a => [Math.atan2(a[1], a[0]), 0]},
-  cst: {pi: [Math.PI, 0], e: [Math.E, 0], i: [0, 1]},
-  res: new Set(['z']),
-  get: n => env => env[n],
-  par: n => env => [env.p[n], 0]
+  fns: G_FN, consts: G_CONST,
+  num: n => () => n,
+  neg: a => v => -a(v),
+  add: (a, b) => v => a(v) + b(v), sub: (a, b) => v => a(v) - b(v),
+  mul: (a, b) => v => a(v) * b(v), div: (a, b) => v => a(v) / b(v),
+  pow: (a, b) => v => Math.pow(a(v), b(v)),
+  cst: n => { const k = G_CONST[n]; return () => k; },
+  call: (n, args) => { const f = G_FN[n]; return args.length === 1 ? (a0 => v => f(a0(v)))(args[0]) : v => f(...args.map(a => a(v))); },
+  coord: n => v => v[n],
+  slider: n => v => v.p[n]
 };
 
-// A small, safe expression parser (no eval). Returns {f: env => value, vars: slider letters, used: picture variables}
-function gCompile(src, alg = G_REAL) {
+// Complex numbers are [re, im] pairs
+const CPLX = {
+  mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+  div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+  exp: a => { const r = Math.exp(a[0]); return [r * Math.cos(a[1]), r * Math.sin(a[1])]; },
+  ln: a => [Math.log(Math.hypot(a[0], a[1])), Math.atan2(a[1], a[0])],
+  sqrt: a => { const r = Math.hypot(a[0], a[1]); return [Math.sqrt(Math.max(0, (r + a[0]) / 2)), (a[1] < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (r - a[0]) / 2))]; },
+  sin: a => [Math.sin(a[0]) * Math.cosh(a[1]), Math.cos(a[0]) * Math.sinh(a[1])],
+  cos: a => [Math.cos(a[0]) * Math.cosh(a[1]), -Math.sin(a[0]) * Math.sinh(a[1])],
+  sinh: a => [Math.sinh(a[0]) * Math.cos(a[1]), Math.cosh(a[0]) * Math.sin(a[1])],
+  cosh: a => [Math.cosh(a[0]) * Math.cos(a[1]), Math.sinh(a[0]) * Math.sin(a[1])],
+  tan: a => CPLX.div(CPLX.sin(a), CPLX.cos(a)),
+  tanh: a => CPLX.div(CPLX.sinh(a), CPLX.cosh(a)),
+  pow: (a, b) => {
+    if (b[1] === 0 && Number.isInteger(b[0]) && Math.abs(b[0]) <= 64) {   // whole powers by repeated squaring: exact, also at 0
+      let r = [1, 0], base = b[0] < 0 ? CPLX.div([1, 0], a) : a, k = Math.abs(b[0]);
+      while (k) { if (k & 1) r = CPLX.mul(r, base); base = CPLX.mul(base, base); k = Math.floor(k / 2); }
+      return r;
+    }
+    if (a[0] === 0 && a[1] === 0) return b[0] > 0 ? [0, 0] : [NaN, NaN];
+    return CPLX.exp(CPLX.mul(b, CPLX.ln(a)));
+  }
+};
+const G_CFN = {sin: CPLX.sin, cos: CPLX.cos, tan: CPLX.tan, sinh: CPLX.sinh, cosh: CPLX.cosh, tanh: CPLX.tanh, exp: CPLX.exp, ln: CPLX.ln, log: CPLX.ln, sqrt: CPLX.sqrt,
+  abs: a => [Math.hypot(a[0], a[1]), 0], conj: a => [a[0], -a[1]], re: a => [a[0], 0], im: a => [a[1], 0], arg: a => [Math.atan2(a[1], a[0]), 0]};
+const G_CCONST = {pi: [Math.PI, 0], e: [Math.E, 0], i: [0, 1]};
+const G_CPLX = {
+  fns: G_CFN, consts: G_CCONST,
+  num: n => { const k = [n, 0]; return () => k; },
+  neg: a => v => { const r = a(v); return [-r[0], -r[1]]; },
+  add: (a, b) => v => { const p = a(v), q = b(v); return [p[0] + q[0], p[1] + q[1]]; },
+  sub: (a, b) => v => { const p = a(v), q = b(v); return [p[0] - q[0], p[1] - q[1]]; },
+  mul: (a, b) => v => CPLX.mul(a(v), b(v)),
+  div: (a, b) => v => CPLX.div(a(v), b(v)),
+  pow: (a, b) => v => CPLX.pow(a(v), b(v)),
+  cst: n => { const k = G_CCONST[n]; return () => k; },
+  call: (n, args) => { if (args.length !== 1) throw new Error(n + ' takes one argument'); const f = G_CFN[n], a0 = args[0]; return v => f(a0(v)); },
+  coord: n => v => v[n],
+  slider: n => v => [v.p[n], 0]
+};
+
+// Returns {f: env => value, vars: Set of slider letters, used: Set of coordinate letters that appear}
+function gParse(src, coords, alg) {
   const s = String(src).trim().replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi');
   if (!s) throw new Error('empty');
   const toks = [], re = /\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z]+)|(.))/y;
@@ -2425,7 +2419,7 @@ function gCompile(src, alg = G_REAL) {
     if (m[1] !== undefined) toks.push({n: parseFloat(m[1])});
     else if (m[2]) {
       const lo = m[2].toLowerCase();
-      if (G_OWN(alg.fn, lo) || G_OWN(alg.cst, lo)) toks.push({id: lo});
+      if (gHas(alg.fns, lo) || gHas(alg.consts, lo)) toks.push({id: lo});
       else for (const ch of m[2]) toks.push({id: ch});   // "ax" means a*x
     } else if (/[-+*\/^(),]/.test(m[3])) toks.push({op: m[3]});
     else throw new Error('unknown symbol “' + m[3] + '”');
@@ -2434,46 +2428,46 @@ function gCompile(src, alg = G_REAL) {
   const isOp = c => toks[i] && toks[i].op === c;
   const expr = () => {
     let a = term();
-    while (isOp('+') || isOp('-')) { const o = toks[i++].op, r = term(), l = a; a = o === '+' ? v => alg.add(l(v), r(v)) : v => alg.sub(l(v), r(v)); }
+    while (isOp('+') || isOp('-')) { const o = toks[i++].op, r = term(); a = o === '+' ? alg.add(a, r) : alg.sub(a, r); }
     return a;
   };
   const term = () => {
     let a = unary();
     for (;;) {
       const t = toks[i]; if (!t) break;
-      if (t.op === '*' || t.op === '/') { i++; const r = unary(), l = a, mul = t.op === '*'; a = mul ? v => alg.mul(l(v), r(v)) : v => alg.div(l(v), r(v)); }
-      else if (t.n !== undefined || t.id || t.op === '(') { const r = unary(), l = a; a = v => alg.mul(l(v), r(v)); }   // implicit multiplication
+      if (t.op === '*' || t.op === '/') { i++; const r = unary(); a = t.op === '*' ? alg.mul(a, r) : alg.div(a, r); }
+      else if (t.n !== undefined || t.id || t.op === '(') a = alg.mul(a, unary());   // implicit multiplication
       else break;
     }
     return a;
   };
   const unary = () => {
-    if (isOp('-')) { i++; const a = unary(); return v => alg.neg(a(v)); }
+    if (isOp('-')) { i++; return alg.neg(unary()); }
     if (isOp('+')) { i++; return unary(); }
     return power();
   };
   const power = () => {
     const l = primary();
-    if (isOp('^')) { i++; const e = unary(); return v => alg.pow(l(v), e(v)); }
+    if (isOp('^')) { i++; return alg.pow(l, unary()); }
     return l;
   };
   const primary = () => {
     const t = toks[i++]; if (!t) throw new Error('the formula ends too early');
-    if (t.n !== undefined) { const n = alg.num(t.n); return () => n; }
+    if (t.n !== undefined) return alg.num(t.n);
     if (t.op === '(') { const a = expr(); if (!isOp(')')) throw new Error('missing )'); i++; return a; }
     if (t.id) {
-      if (G_OWN(alg.fn, t.id)) {
-        const f = alg.fn[t.id], args = [];
+      if (gHas(alg.fns, t.id)) {
+        const args = [];
         if (isOp('(')) {
           i++;
           if (!isOp(')')) { do { args.push(expr()); } while (isOp(',') && ++i); }
           if (!isOp(')')) throw new Error('missing )'); i++;
         } else args.push(unary());
-        return args.length === 1 ? (a0 => v => f(a0(v)))(args[0]) : v => f(...args.map(a => a(v)));
+        return alg.call(t.id, args);
       }
-      if (G_OWN(alg.cst, t.id)) { const k = alg.cst[t.id]; return () => k; }
-      if (alg.res.has(t.id)) { used.add(t.id); return alg.get(t.id); }
-      vars.add(t.id); return alg.par(t.id);
+      if (gHas(alg.consts, t.id)) return alg.cst(t.id);
+      if (coords.includes(t.id)) { used.add(t.id); return alg.coord(t.id); }
+      vars.add(t.id); return alg.slider(t.id);
     }
     throw new Error('unexpected “' + t.op + '”');
   };
@@ -2481,6 +2475,16 @@ function gCompile(src, alg = G_REAL) {
   if (i < toks.length) throw new Error('unexpected “' + (toks[i].op || toks[i].id || toks[i].n) + '”');
   return {f, vars, used};
 }
+const gCompile = (src, coords = ['x']) => gParse(src, coords, G_REAL);
+// A number such as 2pi or -pi/2 (used for ranges)
+function gConst(s) {
+  const c = gCompile(s, []);
+  if (c.vars.size) throw new Error('“' + s + '” must be a number');
+  const v = c.f({p: {}});
+  if (!Number.isFinite(v)) throw new Error('“' + s + '” is not a number');
+  return v;
+}
+
 function gSplitTop(s) {
   const out = []; let depth = 0, last = 0;
   for (let i = 0; i < s.length; i++) {
@@ -2491,126 +2495,39 @@ function gSplitTop(s) {
   out.push(s.slice(last));
   return out;
 }
-const gParts = (s, n) => (s[0] === '(' && s[s.length - 1] === ')') ? (p => p.length === n ? p : null)(gSplitTop(s.slice(1, -1))) : null;
 
-// One typed line -> {k: kind of line, cs: compiled parts}
-function gItem2(s) {
-  s = String(s || '').trim(); let m, p;
-  if ((m = s.match(/^(?:y|f\s*\(\s*x\s*\))\s*=\s*(.+)$/i))) return {k: 'f', cs: [gCompile(m[1])]};
-  if ((m = s.match(/^x\s*=\s*(.+)$/i))) return {k: 'v', cs: [gCompile(m[1])]};
-  if ((m = s.match(/^r\s*=\s*(.+)$/i))) return {k: 'r', cs: [gCompile(m[1])]};         // polar: t is the angle
-  if ((p = gParts(s, 2))) { const cs = p.map(x => gCompile(x)); return {k: cs.some(c => c.used.has('t')) ? 'pt' : 'p', cs}; }
-  return {k: 'f', cs: [gCompile(s)]};
-}
-function gItem3(s) {
-  s = String(s || '').trim(); let m, p;
-  if ((m = s.match(/^z\s*=\s*(.+)$/i))) return {k: 'zs', cs: [gCompile(m[1])]};
-  if ((p = gParts(s, 3))) {
-    const cs = p.map(x => gCompile(x)), has = n => cs.some(c => c.used.has(n));
-    return {k: has('u') || has('v') ? 'ps' : has('t') ? 'pc' : 'pp', cs};
+// ---------- 2D ----------
+function gItem(s) {
+  s = String(s || '').trim(); let m;
+  if ((m = s.match(/^(?:y|f\s*\(\s*x\s*\))\s*=\s*(.+)$/i))) return {k: 'f', c: gCompile(m[1])};
+  if ((m = s.match(/^x\s*=\s*(.+)$/i))) return {k: 'v', c: gCompile(m[1])};
+  if (s[0] === '(' && s[s.length - 1] === ')') {
+    const p = gSplitTop(s.slice(1, -1));
+    if (p.length === 2) return {k: 'p', a: gCompile(p[0]), b: gCompile(p[1])};
   }
-  return {k: 'zs', cs: [gCompile(s)]};
+  return {k: 'f', c: gCompile(s)};
 }
-const gItemC = s => ({k: 'c', cs: [gCompile(String(s || '').trim().replace(/^(?:f\s*\(\s*z\s*\)|w)\s*=\s*/i, ''), G_CPLX)]});
-
-// A range such as "2*pi" typed in a box
-function gConstVal(str, def) {
-  str = String(str ?? '').trim();
-  if (!str) return def;
-  const c = gCompile(str);
-  if (c.vars.size || c.used.size) throw new Error('a range must be a plain number such as 2*pi');
-  const v = c.f({x: 0, y: 0, u: 0, v: 0, t: 0, p: {}});
-  if (!Number.isFinite(v)) throw new Error('bad range');
-  return v;
-}
-const G_DEF_R = {r: [0, G_2PI], pt: [0, G_2PI], ps: [0, G_2PI, 0, G_2PI], pc: [0, G_2PI]};
-
 function gBuild(g) {
-  const k = g.k === '3d' || g.k === 'cx' ? g.k : '2d';
   const items = [], vars = new Set(), errs = [];
   (Array.isArray(g.e) ? g.e : []).forEach((e, i) => {
     if (!e || !String(e.s || '').trim()) return;
-    if (k === 'cx' && items.length) return;   // one function per complex picture
     try {
-      const it = k === '2d' ? gItem2(e.s) : k === '3d' ? gItem3(e.s) : gItemC(e.s);
-      it.col = gColor(e.c);
-      it.R = (G_DEF_R[it.k] || []).slice();
-      (Array.isArray(e.r) ? e.r : []).slice(0, 4).forEach((str, j) => { if (String(str ?? '').trim() && j < 4) it.R[j] = gConstVal(str, it.R[j]); });
-      if (it.R.length >= 2 && !(it.R[0] < it.R[1])) throw new Error('the first range must go from a smaller to a larger number');
-      if (it.R.length >= 4 && !(it.R[2] < it.R[3])) throw new Error('the v range must go from a smaller to a larger number');
-      it.cs.forEach(c => c.vars.forEach(v => vars.add(v)));
+      const it = gItem(e.s); it.col = gColor(e.c);
+      (it.c ? [it.c] : [it.a, it.b]).forEach(c => c.vars.forEach(v => vars.add(v)));
       items.push(it);
-    } catch (err) { errs.push('Line ' + (i + 1) + ': ' + err.message); }
+    } catch (err) { errs.push('Expression ' + (i + 1) + ': ' + err.message); }
   });
-  return {k, items, vars: [...vars].sort(), errs};
+  return {items, vars: [...vars].sort(), errs};
 }
 
-// 3D: turn every line into small flat pieces (quads, line segments, dots) in data coordinates
-function gMeshAll(built, vals, g) {
-  const out = [], env = {x: 0, y: 0, u: 0, v: 0, t: 0, p: vals};
-  const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : [-5, 5, -5, 5];
-  const zr = Array.isArray(g.z) && g.z.length === 2 && g.z.every(Number.isFinite) && g.z[0] < g.z[1] ? g.z : [-Infinity, Infinity];
-  const ok = (a, b, c) => Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && Math.abs(a) < 1e6 && Math.abs(b) < 1e6 && Math.abs(c) < 1e6;
-  const quads = (P, rgb) => {
-    for (let i = 0; i < P.length - 1; i++) for (let j = 0; j < P[i].length - 1; j++) {
-      const a = P[i][j], b = P[i + 1][j], c = P[i + 1][j + 1], d = P[i][j + 1];
-      if (a && b && c && d) out.push({t: 'q', p: [a, b, c, d], rgb});
-    }
-  };
-  built.items.forEach(it => {
-    const rgb = gRgb(it.col), cs = it.cs;
-    if (it.k === 'zs') {
-      const N = 44, P = [];
-      for (let i = 0; i <= N; i++) {
-        P[i] = []; env.x = w[0] + (w[1] - w[0]) * i / N;
-        for (let j = 0; j <= N; j++) {
-          env.y = w[2] + (w[3] - w[2]) * j / N;
-          const z = cs[0].f(env);
-          P[i][j] = Number.isFinite(z) && z >= zr[0] && z <= zr[1] ? [env.x, env.y, z] : null;
-        }
-      }
-      quads(P, rgb);
-    } else if (it.k === 'ps') {
-      const N1 = 56, N2 = 40, P = [];
-      for (let i = 0; i <= N1; i++) {
-        P[i] = []; env.u = it.R[0] + (it.R[1] - it.R[0]) * i / N1;
-        for (let j = 0; j <= N2; j++) {
-          env.v = it.R[2] + (it.R[3] - it.R[2]) * j / N2;
-          const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env);
-          P[i][j] = ok(a, b, c) ? [a, b, c] : null;
-        }
-      }
-      quads(P, rgb);
-    } else if (it.k === 'pc') {
-      const N = 600; let prev = null;
-      for (let i = 0; i <= N; i++) {
-        env.t = it.R[0] + (it.R[1] - it.R[0]) * i / N;
-        const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env), q = ok(a, b, c) ? [a, b, c] : null;
-        if (q && prev) out.push({t: 'l', p: [prev, q], rgb});
-        prev = q;
-      }
-    } else if (it.k === 'pp') {
-      const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env);
-      if (ok(a, b, c)) out.push({t: 'd', p: [a, b, c], rgb});
-    }
-  });
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  out.forEach(pr => (pr.t === 'd' ? [pr.p] : pr.p).forEach(p => { for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } }));
-  return {prims: out, lo, hi};
-}
-/*PURE-END*/
-
-// ---------- drawing ----------
-function gSetup(cv) {
+function gDraw(cv, built, view, vals, fg) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (!W || !H) return null;
+  if (!W || !H) return;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const c = cv.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-  return {c, W, H};
-}
-const gNice = r => { const p = Math.pow(10, Math.floor(Math.log10(r))), f = r / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; };
-function gGrid(c, W, H, view, fg, X, Y) {
+  const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
+  const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
   const gx = gNice((view.x1 - view.x0) / 8), gy = gNice((view.y1 - view.y0) / 6);
   const lab = n => String(+n.toPrecision(6));
   c.font = '12px sans-serif'; c.fillStyle = fg; c.strokeStyle = fg; c.lineWidth = 1;
@@ -2627,391 +2544,540 @@ function gGrid(c, W, H, view, fg, X, Y) {
   if (view.y0 < 0 && view.y1 > 0) { c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); }
   if (view.x0 < 0 && view.x1 > 0) { c.moveTo(X(0), 0); c.lineTo(X(0), H); }
   c.stroke(); c.globalAlpha = 1;
-}
-
-// 2D: functions, vertical lines, points, polar and parametric curves
-function gDraw2(cv, built, view, vals, fg) {
-  const s = gSetup(cv); if (!s) return;
-  const {c, W, H} = s;
-  const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
-  const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
-  gGrid(c, W, H, view, fg, X, Y);
-  const env = {x: 0, y: 0, u: 0, v: 0, t: 0, p: vals};
-  const line = (N, at) => {   // draws a curve through at(0..N), lifting the pen where it is undefined or jumps
-    c.beginPath(); let pen = false, px = 0, py = 0;
-    for (let i = 0; i <= N; i++) {
-      const q = at(i); if (!q) { pen = false; continue; }
-      const a = X(q[0]), b = Y(q[1]);
-      if (!isFinite(a) || !isFinite(b) || Math.abs(a) > 1e7 || Math.abs(b) > 1e7) { pen = false; continue; }
-      if (!pen || Math.hypot(a - px, b - py) > Math.max(W, H) * 1.5) c.moveTo(a, b); else c.lineTo(a, b);
-      pen = true; px = a; py = b;
-    }
-    c.stroke();
-  };
+  const env = {x: 0, p: vals};
   built.items.forEach(it => {
-    c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4; c.lineJoin = 'round';
+    c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4;
     try {
       if (it.k === 'f') {
-        line(Math.ceil(W), i => { const x = view.x0 + (view.x1 - view.x0) * i / Math.ceil(W); env.x = x; const y = it.cs[0].f(env); return Number.isFinite(y) && Math.abs(y) < 1e9 ? [x, y] : null; });
+        c.beginPath(); let pen = false, py = 0; const N = Math.ceil(W);
+        for (let i = 0; i <= N; i++) {
+          env.x = view.x0 + (view.x1 - view.x0) * i / N;
+          const y = it.c.f(env);
+          if (!isFinite(y) || Math.abs(y) > 1e9) { pen = false; continue; }
+          const px = i * W / N, qy = Y(y);
+          if (!pen || Math.abs(qy - py) > H * 2) c.moveTo(px, qy); else c.lineTo(px, qy);
+          pen = true; py = qy;
+        }
+        c.stroke();
       } else if (it.k === 'v') {
-        env.x = 0; const xv = it.cs[0].f(env);
+        env.x = 0; const xv = it.c.f(env);
         if (isFinite(xv)) { c.beginPath(); c.moveTo(X(xv), 0); c.lineTo(X(xv), H); c.stroke(); }
-      } else if (it.k === 'p') {
-        const a = it.cs[0].f(env), b = it.cs[1].f(env);
+      } else {
+        env.x = 0; const a = it.a.f(env), b = it.b.f(env);
         if (isFinite(a) && isFinite(b)) { c.beginPath(); c.arc(X(a), Y(b), 5, 0, Math.PI * 2); c.fill(); }
-      } else if (it.k === 'pt') {
-        line(1200, i => { env.t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; const a = it.cs[0].f(env), b = it.cs[1].f(env); return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null; });
-      } else if (it.k === 'r') {
-        line(1200, i => { const t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; env.t = t; const r = it.cs[0].f(env); return Number.isFinite(r) ? [r * Math.cos(t), r * Math.sin(t)] : null; });
       }
     } catch (e) {}
   });
 }
 
-// 3D: a small software renderer (painter's algorithm), rotate by dragging
-function gDraw3(cv, M, st, fg, opt) {
-  const s = gSetup(cv); if (!s) return;
-  const {c, W, H} = s;
-  if (!M || !M.prims.length) { c.fillStyle = fg; c.globalAlpha = 0.6; c.font = '14px sans-serif'; c.fillText('Nothing to draw yet.', 12, 24); c.globalAlpha = 1; return; }
-  const lo = M.lo, hi = M.hi, ctr = [0, 1, 2].map(i => (lo[i] + hi[i]) / 2);
-  const R = Math.max(1e-9, ...[0, 1, 2].map(i => (hi[i] - lo[i]) / 2));   // one scale for all axes, so shapes keep their true form
-  const ca = Math.cos(st.yaw), sa = Math.sin(st.yaw), ce = Math.cos(st.pitch), se = Math.sin(st.pitch);
-  const T = p => {
-    const x = (p[0] - ctr[0]) / R, y = (p[1] - ctr[1]) / R, z = (p[2] - ctr[2]) / R;
-    const x1 = x * ca - y * sa, y1 = x * sa + y * ca;
-    return [x1, y1 * se + z * ce, -y1 * ce + z * se];
-  };
-  const S = Math.min(W, H) * 0.36 * st.zoom, D = 6;
-  const P2 = q => { const f = D / (D - q[2]); return [W / 2 + S * q[0] * f, H / 2 - S * q[1] * f]; };
-  if (opt.ax) {
-    c.lineWidth = 1.4; c.strokeStyle = fg; c.fillStyle = fg; c.font = '13px sans-serif';
-    ['x', 'y', 'z'].forEach((nm, i) => {
-      const a = [0, 0, 0], b = [0, 0, 0]; a[i] = Math.min(0, lo[i]); b[i] = Math.max(0, hi[i]);
-      const pa = P2(T(a)), pb = P2(T(b));
-      c.globalAlpha = 0.55; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
-      c.globalAlpha = 0.9; c.fillText(nm, pb[0] + 4, pb[1] - 4);
-    });
-    c.globalAlpha = 1;
-  }
-  const items = M.prims.map(pr => {
-    const q = pr.t === 'd' ? [T(pr.p)] : pr.p.map(T);
-    return {pr, q, z: q.reduce((a, b) => a + b[2], 0) / q.length};
-  }).sort((a, b) => a.z - b.z);   // far pieces first
-  const Ln = Math.hypot(-0.35, 0.55, 0.75), L = [-0.35 / Ln, 0.55 / Ln, 0.75 / Ln];
-  const cl = v => Math.max(0, Math.min(255, Math.round(v)));
-  c.lineJoin = 'round'; c.lineCap = 'round';
-  items.forEach(({pr, q}) => {
-    if (pr.t === 'q') {
-      const u = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], v = [q[3][0] - q[1][0], q[3][1] - q[1][1], q[3][2] - q[1][2]];
-      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      const sh = Math.abs((n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / (Math.hypot(n[0], n[1], n[2]) || 1));
-      const k = 0.35 + 0.65 * sh, sp = Math.pow(sh, 12) * 70;
-      const col = 'rgb(' + cl(pr.rgb[0] * k + sp) + ',' + cl(pr.rgb[1] * k + sp) + ',' + cl(pr.rgb[2] * k + sp) + ')';
-      const p = q.map(P2);
-      c.beginPath(); c.moveTo(p[0][0], p[0][1]); c.lineTo(p[1][0], p[1][1]); c.lineTo(p[2][0], p[2][1]); c.lineTo(p[3][0], p[3][1]); c.closePath();
-      c.fillStyle = col; c.fill(); c.strokeStyle = col; c.lineWidth = 0.8; c.stroke();
-      if (opt.wf) { c.strokeStyle = 'rgba(0,0,0,.28)'; c.lineWidth = 0.5; c.stroke(); }
-    } else if (pr.t === 'l') {
-      const a = P2(q[0]), b = P2(q[1]);
-      c.strokeStyle = 'rgb(' + pr.rgb.join(',') + ')'; c.lineWidth = 3.4;
-      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
-    } else {
-      const a = P2(q[0]);
-      c.fillStyle = 'rgb(' + pr.rgb.join(',') + ')'; c.beginPath(); c.arc(a[0], a[1], 5.5, 0, Math.PI * 2); c.fill();
-    }
-  });
+// ---------- complex functions: domain colouring ----------
+// hue = argument of f(z); brightness = size of |f(z)| (zeros dark, poles light) with a ring at every power of 2
+function gcBuild(g) {
+  const e = (Array.isArray(g.e) ? g.e : []).find(x => x && String(x.s || '').trim());
+  if (!e) return {f: null, vars: [], errs: []};
+  try {
+    const s = String(e.s).trim().replace(/^(?:f\s*\(\s*z\s*\)|w)\s*=\s*/i, '');
+    const c = gParse(s, ['z'], G_CPLX);
+    return {f: c.f, vars: [...c.vars].sort(), errs: []};
+  } catch (err) { return {f: null, vars: [], errs: [err.message]}; }
 }
-
-// Complex: domain colouring (hue = argument, brightness = size: zeros dark, poles bright) or the image of a grid
-function gHsl(h, s, l) {
-  const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+function hsl2rgb(h, s, l) {
+  const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h * 12) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
   return [f(0) * 255, f(8) * 255, f(4) * 255];
 }
-function gDomainColour(w) {
-  const re = w[0], im = w[1];
-  if (!Number.isFinite(re) || !Number.isFinite(im)) return [70, 70, 70];
-  const m = Math.hypot(re, im), h = (Math.atan2(im, re) / G_2PI + 1) % 1;
-  let l = 0.15 + 0.7 * (m / (1 + m));
-  const lm = Math.log2(m || 1e-300), fr = lm - Math.floor(lm);
-  l *= 0.88 + 0.12 * fr;   // faint rings where the size doubles
-  return gHsl(h * 360, 0.9, Math.min(0.95, l));
-}
-function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
-  const s = gSetup(cv); if (!s) return;
-  const {c, W, H} = s, it = built.items[0];
-  if (!it) { c.fillStyle = fg; c.globalAlpha = 0.6; c.font = '14px sans-serif'; c.fillText('Nothing to draw yet.', 12, 24); c.globalAlpha = 1; return; }
-  const f = it.cs[0].f, env = {z: [0, 0], p: vals};
-  const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
-  const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
-  if (mode === 'map') {
-    const dom = [Math.max(-3, home.x0), Math.min(3, home.x1), Math.max(-3, home.y0), Math.min(3, home.y1)];
-    const sp = gNice(Math.min(dom[1] - dom[0], dom[3] - dom[2]) / 12), N = 240;
-    gGrid(c, W, H, view, fg, X, Y);
-    const trace = (pt, col) => {
-      c.strokeStyle = col; c.lineWidth = 1.8; c.beginPath(); let pen = false, px = 0, py = 0;
-      for (let i = 0; i <= N; i++) {
-        env.z = pt(i / N);
-        let w = null; try { w = f(env); } catch (e) {}
-        if (!w || !Number.isFinite(w[0]) || !Number.isFinite(w[1])) { pen = false; continue; }
-        const a = X(w[0]), b = Y(w[1]);
-        if (Math.abs(a) > 1e7 || Math.abs(b) > 1e7) { pen = false; continue; }
-        if (!pen || Math.hypot(a - px, b - py) > Math.max(W, H) * 1.5) c.moveTo(a, b); else c.lineTo(a, b);
-        pen = true; px = a; py = b;
+function gcDraw(cv, built, view, vals, fg, fast) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  if (built.f) {
+    const q = fast ? 0.3 : 0.7, w = Math.max(2, Math.round(W * q)), h = Math.max(2, Math.round(H * q));
+    const off = cv._off || (cv._off = document.createElement('canvas'));
+    off.width = w; off.height = h;
+    const oc = off.getContext('2d'), img = oc.createImageData(w, h), px = img.data, env = {z: [0, 0], p: vals};
+    for (let j = 0; j < h; j++) {
+      const y = view.y1 - (j + 0.5) / h * (view.y1 - view.y0);
+      for (let i = 0; i < w; i++) {
+        env.z = [view.x0 + (i + 0.5) / w * (view.x1 - view.x0), y];
+        const r = built.f(env), mag = Math.hypot(r[0], r[1]), k = (j * w + i) * 4;
+        let rgb = [235, 235, 235];
+        if (Number.isFinite(mag)) {
+          const hue = (Math.atan2(r[1], r[0]) / (2 * Math.PI) + 1) % 1, lm = Math.log2(mag + 1e-300), fr = lm - Math.floor(lm), m = Math.pow(mag, 0.4);
+          rgb = hsl2rgb(hue, 0.9, Math.min(0.96, Math.max(0.04, 0.12 + 0.76 * (m / (1 + m)) + 0.06 * (fr - 0.5))));
+        }
+        px[k] = rgb[0]; px[k + 1] = rgb[1]; px[k + 2] = rgb[2]; px[k + 3] = 255;
       }
-      c.stroke();
-    };
-    for (let k = Math.ceil(dom[0] / sp); k * sp <= dom[1] + 1e-9; k++) trace(t => [k * sp, dom[2] + (dom[3] - dom[2]) * t], '#2d70b3');
-    for (let k = Math.ceil(dom[2] / sp); k * sp <= dom[3] + 1e-9; k++) trace(t => [dom[0] + (dom[1] - dom[0]) * t, k * sp], '#c74440');
-    return;
-  }
-  const step = fast ? 4 : 2, w = Math.max(1, Math.ceil(W / step)), h = Math.max(1, Math.ceil(H / step));
-  off.width = w; off.height = h;
-  const oc = off.getContext('2d'), img = oc.createImageData(w, h), data = img.data;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    env.z = [view.x0 + (i + 0.5) * step / W * (view.x1 - view.x0), view.y1 - (j + 0.5) * step / H * (view.y1 - view.y0)];
-    let v = null; try { v = f(env); } catch (e) {}
-    const col = gDomainColour(v || [NaN, NaN]), o = (j * w + i) * 4;
-    data[o] = col[0]; data[o + 1] = col[1]; data[o + 2] = col[2]; data[o + 3] = 255;
-  }
-  oc.putImageData(img, 0, 0);
-  c.imageSmoothingEnabled = true; c.drawImage(off, 0, 0, W, H);
-  c.strokeStyle = '#000'; c.globalAlpha = 0.45; c.lineWidth = 1; c.beginPath();
+    }
+    oc.putImageData(img, 0, 0);
+    c.imageSmoothingEnabled = true; c.drawImage(off, 0, 0, W, H);
+  } else { c.fillStyle = 'rgba(120,130,150,.08)'; c.fillRect(0, 0, W, H); }
+  const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0), X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
+  c.lineWidth = 1.4; c.strokeStyle = 'rgba(0,0,0,.55)'; c.beginPath();
   if (view.y0 < 0 && view.y1 > 0) { c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); }
   if (view.x0 < 0 && view.x1 > 0) { c.moveTo(X(0), 0); c.lineTo(X(0), H); }
-  c.stroke(); c.globalAlpha = 1;
+  c.stroke();
+  c.font = '12px sans-serif'; c.lineJoin = 'round';
+  const lab = (t, x, y) => { c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.85)'; c.strokeText(t, x, y); c.fillStyle = '#111'; c.fillText(t, x, y); };
+  const gx = gNice((view.x1 - view.x0) / 8), gy = gNice((view.y1 - view.y0) / 6);
+  const ax = Math.min(H - 4, Math.max(14, Y(0) + 14)), ay = Math.min(W - 30, Math.max(4, X(0) + 4));
+  for (let k = Math.ceil(view.x0 / gx); k * gx <= view.x1; k++) if (k) lab(String(+(k * gx).toPrecision(6)), X(k * gx) + 3, ax);
+  for (let k = Math.ceil(view.y0 / gy); k * gy <= view.y1; k++) if (k) lab(String(+(k * gy).toPrecision(6)) + 'i', ay, Y(k * gy) - 3);
 }
 
-// ---------- put a figure on the page ----------
+// ---------- 3D: surfaces, curves and manifolds ----------
+// z=f(x,y) is a surface; (X(u,v), Y(u,v), Z(u,v)) a parametric surface; (X(t), Y(t), Z(t)) a curve; (a, b, c) with no letters a point.
+const G3_N = {surf: 44, pu: 64, pv: 40, curve: 480};
+const G3_L = (() => { const v = [-0.35, 0.55, 0.75], n = Math.hypot(...v); return v.map(x => x / n); })();
+const G3_AX = ['#c74440', '#388c46', '#2d70b3'];
+
+// "u=0..2pi; v=0..pi"  ->  {u: [0, 6.28], v: [0, 3.14]}
+function g3Range(str) {
+  const out = {};
+  String(str || '').split(/[;|]/).forEach(part => {
+    part = part.trim(); if (!part) return;
+    const m = part.match(/^([a-z])\s*=\s*(.+?)\s*\.\.\s*(.+)$/i);
+    if (!m) throw new Error('write a range like u=0..2pi');
+    const k = m[1].toLowerCase();
+    if (!'xyuvt'.includes(k)) throw new Error('ranges are for x, y, u, v or t');
+    const a = gConst(m[2]), b = gConst(m[3]);
+    if (!(a < b)) throw new Error('in “' + part + '” the first number must be smaller');
+    out[k] = [a, b];
+  });
+  return out;
+}
+function g3Item(e, w) {
+  const s = String(e.s || '').trim(), col = gColor(e.c);
+  let m;
+  if ((m = s.match(/^z\s*=\s*(.+)$/i))) {
+    const c = gCompile(m[1], ['x', 'y']), rg = g3Range(e.r);
+    return {k: 'surf', c, x: rg.x || [w[0], w[1]], y: rg.y || [w[2], w[3]], col, vars: c.vars};
+  }
+  if (s[0] === '(' && s[s.length - 1] === ')') {
+    const p = gSplitTop(s.slice(1, -1));
+    if (p.length !== 3) throw new Error('write three parts: (x, y, z)');
+    const cs = p.map(q => gCompile(q, ['u', 'v', 't'])), used = new Set(), vars = new Set();
+    cs.forEach(c => { c.used.forEach(n => used.add(n)); c.vars.forEach(n => vars.add(n)); });
+    const ps = ['u', 'v', 't'].filter(n => used.has(n)), rg = g3Range(e.r), R = n => rg[n] || [0, 2 * Math.PI];
+    if (!ps.length) return {k: 'pt', cs, col, vars};
+    if (ps.length === 1) return {k: 'curve', cs, p: ps[0], r: R(ps[0]), col, vars};
+    if (ps.length === 2 && used.has('u') && used.has('v')) return {k: 'surf2', cs, u: R('u'), v: R('v'), col, vars};
+    throw new Error('use u and v for a surface, or a single letter (t) for a curve');
+  }
+  throw new Error('start with z= or write (x, y, z)');
+}
+function g3Build(g) {
+  const w = g4(g.w, [-3, 3, -3, 3]), items = [], vars = new Set(), errs = [];
+  (Array.isArray(g.e) ? g.e : []).forEach((e, i) => {
+    if (!e || !String(e.s || '').trim()) return;
+    try { const it = g3Item(e, w); it.vars.forEach(v => vars.add(v)); items.push(it); }
+    catch (err) { errs.push('Expression ' + (i + 1) + ': ' + err.message); }
+  });
+  const z = g.z, zc = Array.isArray(z) && z.length === 2 && z.every(Number.isFinite) && z[0] < z[1] ? z : null;
+  return {items, vars: [...vars].sort(), errs, zc, geom: null};
+}
+// Sample every item (needs the slider values), then centre everything in the unit sphere
+function g3Eval(built, vals) {
+  const env = {x: 0, y: 0, u: 0, v: 0, t: 0, p: vals}, zc = built.zc, objs = [];
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const put = (P, k, x, y, z) => {
+    if (!(Math.abs(x) < 1e7 && Math.abs(y) < 1e7 && Math.abs(z) < 1e7) || (zc && (z < zc[0] || z > zc[1]))) { P[k] = P[k + 1] = P[k + 2] = NaN; return; }
+    P[k] = x; P[k + 1] = y; P[k + 2] = z;
+    if (x < lo[0]) lo[0] = x; if (x > hi[0]) hi[0] = x;
+    if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y;
+    if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z;
+  };
+  for (const it of built.items) {
+    const rgb = hex2rgb(it.col);
+    if (it.k === 'surf') {
+      const N = G3_N.surf, P = new Float64Array((N + 1) * (N + 1) * 3);
+      for (let j = 0; j <= N; j++) {
+        env.y = it.y[0] + (it.y[1] - it.y[0]) * j / N;
+        for (let i = 0; i <= N; i++) { env.x = it.x[0] + (it.x[1] - it.x[0]) * i / N; put(P, (j * (N + 1) + i) * 3, env.x, env.y, it.c.f(env)); }
+      }
+      objs.push({k: 'grid', P, nu: N, nv: N, rgb, col: it.col});
+    } else if (it.k === 'surf2') {
+      const nu = G3_N.pu, nv = G3_N.pv, P = new Float64Array((nu + 1) * (nv + 1) * 3);
+      for (let j = 0; j <= nv; j++) {
+        env.v = it.v[0] + (it.v[1] - it.v[0]) * j / nv;
+        for (let i = 0; i <= nu; i++) { env.u = it.u[0] + (it.u[1] - it.u[0]) * i / nu; put(P, (j * (nu + 1) + i) * 3, it.cs[0].f(env), it.cs[1].f(env), it.cs[2].f(env)); }
+      }
+      objs.push({k: 'grid', P, nu, nv, rgb, col: it.col});
+    } else if (it.k === 'curve') {
+      const n = G3_N.curve, P = new Float64Array((n + 1) * 3);
+      for (let i = 0; i <= n; i++) { env[it.p] = it.r[0] + (it.r[1] - it.r[0]) * i / n; put(P, i * 3, it.cs[0].f(env), it.cs[1].f(env), it.cs[2].f(env)); }
+      objs.push({k: 'line', P, n: n + 1, rgb, col: it.col});
+    } else {
+      const P = new Float64Array(3);
+      put(P, 0, it.cs[0].f(env), it.cs[1].f(env), it.cs[2].f(env));
+      objs.push({k: 'pt', P, rgb, col: it.col});
+    }
+  }
+  if (!Number.isFinite(lo[0])) return {objs: [], org: [0, 0, 0], ext: [[-1, 1], [-1, 1], [-1, 1]]};
+  const span = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
+  for (let a = 0; a < 3; a++) if (hi[a] - lo[a] < span * 1e-6) { lo[a] -= span * 0.05; hi[a] += span * 0.05; }
+  const c0 = [0, 1, 2].map(a => (lo[a] + hi[a]) / 2);
+  let R = 0;
+  for (const o of objs) for (let k = 0; k < o.P.length; k += 3) {
+    if (o.P[k] !== o.P[k]) continue;
+    R = Math.max(R, Math.hypot(o.P[k] - c0[0], o.P[k + 1] - c0[1], o.P[k + 2] - c0[2]));
+  }
+  R = R || 1;
+  for (const o of objs) for (let k = 0; k < o.P.length; k += 3) {
+    if (o.P[k] !== o.P[k]) continue;
+    o.P[k] = (o.P[k] - c0[0]) / R; o.P[k + 1] = (o.P[k + 1] - c0[1]) / R; o.P[k + 2] = (o.P[k + 2] - c0[2]) / R;
+  }
+  return {objs, org: [0, 1, 2].map(a => (Math.min(hi[a], Math.max(lo[a], 0)) - c0[a]) / R), ext: [0, 1, 2].map(a => [(lo[a] - c0[a]) / R, (hi[a] - c0[a]) / R])};
+}
+// Painter's algorithm: every quad, segment and point is sorted by depth, then drawn from the back
+function g3Draw(cv, built, cam, g, fg) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const geom = built.geom; if (!geom || !geom.objs.length) return;
+  const ca = Math.cos(cam.yaw), sa = Math.sin(cam.yaw), ce = Math.cos(cam.pitch), se = Math.sin(cam.pitch);
+  const D = 7, sc = Math.min(W, H) * 0.44 * cam.zoom, ox = W / 2, oy = H / 2, [LX, LY, LZ] = G3_L;
+  // view space: x to the right, y up, z towards the viewer
+  const pr = (x, y, z, o) => {
+    const x1 = x * ca - y * sa, y1 = x * sa + y * ca, vy = y1 * se + z * ce, vz = -y1 * ce + z * se, f = D / (D - vz) * sc;
+    o[0] = ox + x1 * f; o[1] = oy - vy * f; o[2] = vz; o[3] = x1; o[4] = vy;
+  };
+  const items = [], tmp = [0, 0, 0, 0, 0], mesh = g.ms !== 0;
+  for (const o of geom.objs) {
+    const P = o.P, [r0, g0, b0] = o.rgb;
+    if (o.k === 'grid') {
+      const nu = o.nu, nv = o.nv, w1 = nu + 1, n = w1 * (nv + 1), S = new Float64Array(n * 5);
+      for (let q = 0; q < n; q++) {
+        if (P[q * 3] !== P[q * 3]) { S[q * 5] = NaN; continue; }
+        pr(P[q * 3], P[q * 3 + 1], P[q * 3 + 2], tmp);
+        for (let t = 0; t < 5; t++) S[q * 5 + t] = tmp[t];
+      }
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+        const a = (j * w1 + i) * 5, b = a + 5, d = a + w1 * 5, e = d + 5;
+        if (S[a] !== S[a] || S[b] !== S[b] || S[d] !== S[d] || S[e] !== S[e]) continue;
+        const ux = S[e + 3] - S[a + 3], uy = S[e + 4] - S[a + 4], uz = S[e + 2] - S[a + 2];
+        const vx = S[d + 3] - S[b + 3], vy = S[d + 4] - S[b + 4], vz = S[d + 2] - S[b + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const lam = Math.abs(nx * LX + ny * LY + nz * LZ) / (Math.hypot(nx, ny, nz) || 1), sh = 0.38 + 0.62 * lam, hl = 45 * Math.pow(lam, 8);
+        items.push({d: (S[a + 2] + S[b + 2] + S[d + 2] + S[e + 2]) / 4, t: 0, p: [S[a], S[a + 1], S[b], S[b + 1], S[e], S[e + 1], S[d], S[d + 1]], f: rgbStr(r0 * sh + hl, g0 * sh + hl, b0 * sh + hl)});
+      }
+    } else if (o.k === 'line') {
+      let prev = null;
+      for (let q = 0; q < o.n; q++) {
+        if (P[q * 3] !== P[q * 3]) { prev = null; continue; }
+        pr(P[q * 3], P[q * 3 + 1], P[q * 3 + 2], tmp);
+        const cur = [tmp[0], tmp[1], tmp[2]];
+        if (prev) { const dd = (prev[2] + cur[2]) / 2, f = 0.62 + 0.38 * Math.min(1, Math.max(0, (dd + 1) / 2)); items.push({d: dd, t: 1, a: prev, b: cur, col: rgbStr(r0 * f, g0 * f, b0 * f), w: 3.6}); }
+        prev = cur;
+      }
+    } else if (P[0] === P[0]) {
+      pr(P[0], P[1], P[2], tmp); items.push({d: tmp[2], t: 2, x: tmp[0], y: tmp[1], col: o.col});
+    }
+  }
+  const labels = [];
+  if (g.ax !== 0) for (let a = 0; a < 3; a++) {
+    const p1 = geom.org.slice(), p2 = geom.org.slice(), A = [0, 0, 0, 0, 0], B = [0, 0, 0, 0, 0];
+    p1[a] = geom.ext[a][0]; p2[a] = geom.ext[a][1];
+    pr(p1[0], p1[1], p1[2], A); pr(p2[0], p2[1], p2[2], B);
+    items.push({d: (A[2] + B[2]) / 2, t: 1, a: A, b: B, col: G3_AX[a], w: 1.6});
+    labels.push(['xyz'[a], B[0], B[1], G3_AX[a]]);
+  }
+  items.sort((p, q) => p.d - q.d);
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  for (const it of items) {
+    if (it.t === 0) {
+      const p = it.p;
+      c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[2], p[3]); c.lineTo(p[4], p[5]); c.lineTo(p[6], p[7]); c.closePath();
+      c.fillStyle = it.f; c.fill();
+      c.strokeStyle = mesh ? 'rgba(0,0,0,.28)' : it.f; c.lineWidth = mesh ? 0.6 : 0.8; c.stroke();
+    } else if (it.t === 1) {
+      c.strokeStyle = it.col; c.lineWidth = it.w; c.beginPath(); c.moveTo(it.a[0], it.a[1]); c.lineTo(it.b[0], it.b[1]); c.stroke();
+    } else { c.fillStyle = it.col; c.beginPath(); c.arc(it.x, it.y, 5, 0, Math.PI * 2); c.fill(); }
+  }
+  c.font = 'bold 13px sans-serif';
+  labels.forEach(([t, x, y, col]) => { c.fillStyle = col; c.fillText(t, x + 5, y - 5); });
+}
+
+// ---------- mounting a figure on the page ----------
 function mountGraph(el, edit) {
   let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
   el.innerHTML = '';
-  if (!isObj(g)) { el.textContent = 'This figure could not be loaded.'; return; }
+  ['width', 'maxWidth', 'marginLeft', 'marginRight'].forEach(k => { el.style[k] = ''; });
+  const mk = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt !== undefined) x.textContent = txt; return x; };
+  const btn = (cls, txt, title, fn) => { const b = mk('button', cls, txt); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', fn); return b; };
+  const editBar = cls => {
+    const bar = mk('div', 'ig-ed' + (cls ? ' ' + cls : ''));
+    bar.append(btn('ig-edit', '✎ Edit figure', 'Change the expressions, ranges and view', () => editGraphEl(el)),
+               btn('ig-del', '🗑 Remove', 'Delete this figure from the page', () => removeGraphEl(el)));
+    return bar;
+  };
+  if (edit) el.contentEditable = 'false';
+  if (!isObj(g)) {
+    el.appendChild(mk('div', 'ig-err', 'This figure could not be loaded.'));
+    if (edit) el.appendChild(editBar('st'));
+    return;
+  }
   const kind = g.k === '3d' || g.k === 'cx' ? g.k : '2d';
-  const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : (kind === '2d' ? [-10, 10, -6, 6] : [-5, 5, -5, 5]);
-  const built = gBuild({k: kind, e: g.e});
+  const w = g4(g.w, kind === '3d' ? [-3, 3, -3, 3] : kind === 'cx' ? [-3, 3, -2, 2] : [-10, 10, -6, 6]);
+  const built = kind === '3d' ? g3Build(g) : kind === 'cx' ? gcBuild(g) : gBuild(g);
   const home = {x0: w[0], x1: w[1], y0: w[2], y1: w[3]}, view = {...home};
+  const cam = {yaw: -0.8, pitch: 0.5, zoom: 1, spin: false};
   const vals = {}, conf = {};
   built.vars.forEach(n => {
     const p = (g.p && g.p[n]) || {};
     conf[n] = {min: gNum(p.min, -5), max: gNum(p.max, 5)};
     vals[n] = gNum(p.v, 1);
   });
-  const mk = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt !== undefined) x.textContent = txt; return x; };
-  const applySize = () => { cv.style.height = Math.min(1400, Math.max(160, gNum(g.h, 360))) + 'px'; const p = gNum(g.pw, 100); el.style.width = p < 99.5 ? p + '%' : ''; };
-  const persist = () => el.setAttribute('data-graph', JSON.stringify(g));
   if (g.t) el.appendChild(mk('div', 'ig-title', String(g.t).slice(0, 200)));
   const stage = mk('div', 'ig-stage'), cv = mk('canvas'), btns = mk('div', 'ig-btns');
-  applySize();
+  cv.style.height = Math.min(1200, Math.max(160, gNum(g.h, 360))) + 'px';
+  if (gNum(g.wd, 0) >= 200) { el.style.width = gNum(g.wd, 0) + 'px'; el.style.maxWidth = '100%'; el.style.marginLeft = el.style.marginRight = 'auto'; }
   const fg = getComputedStyle(el).color;
-  const st = {yaw: -0.7, pitch: 0.5, zoom: 1, spin: false}, off = document.createElement('canvas');
-  let M = null;
-  const rebuild = () => { if (kind === '3d') M = gMeshAll(built, vals, g); };
+
+  const regen = () => { if (kind === '3d') built.geom = g3Eval(built, vals); };
+  let refineT = 0, qRaf = 0;
+  const paint = fast => {
+    if (kind === '3d') { if (!built.geom) regen(); g3Draw(cv, built, cam, g, fg); }
+    else if (kind === 'cx') {
+      if (cv.clientWidth && cv.clientHeight) {   // the same scale on both axes keeps shapes true
+        const mx = (view.x0 + view.x1) / 2, hx = (view.y1 - view.y0) / 2 * cv.clientWidth / cv.clientHeight;
+        view.x0 = mx - hx; view.x1 = mx + hx;
+      }
+      gcDraw(cv, built, view, vals, fg, fast);
+    } else gDraw(cv, built, view, vals, fg);
+  };
   const draw = fast => {
-    if (kind === '3d') gDraw3(cv, M, st, fg, {wf: g.wf !== false, ax: g.ax !== false});
-    else if (kind === 'cx') gDrawC(cv, built, view, vals, g.m === 'map' ? 'map' : 'dc', fg, !!fast, off, home);
-    else gDraw2(cv, built, view, vals, fg);
+    paint(!!fast);
+    if (fast && kind === 'cx') { clearTimeout(refineT); refineT = setTimeout(() => paint(false), 150); }   // sharp picture once the movement stops
   };
+  const queue = () => { if (!qRaf) qRaf = requestAnimationFrame(() => { qRaf = 0; draw(); }); };
   const zoom = f => {
-    if (kind === '3d') st.zoom = Math.min(8, Math.max(0.25, st.zoom / f));
+    if (kind === '3d') cam.zoom = Math.min(6, Math.max(0.3, cam.zoom / f));
     else { const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, hx = (view.x1 - view.x0) / 2 * f, hy = (view.y1 - view.y0) / 2 * f; view.x0 = cx - hx; view.x1 = cx + hx; view.y0 = cy - hy; view.y1 = cy + hy; }
-    draw();
+    draw(true);
   };
-  const add = (t, title, fn, cls) => { const b = mk('button', cls || '', t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', fn); btns.appendChild(b); return b; };
-  add('＋', 'Zoom in', () => zoom(0.8));
-  add('−', 'Zoom out', () => zoom(1.25));
-  add('⌂', 'Reset view', () => { Object.assign(view, home); st.yaw = -0.7; st.pitch = 0.5; st.zoom = 1; draw(); });
+  let spinBtn = null;
+  const stopSpin = () => { cam.spin = false; if (spinBtn) spinBtn.classList.remove('on'); };
+  const spin = () => { if (!cam.spin || !el.isConnected) { stopSpin(); return; } cam.yaw += 0.012; draw(); requestAnimationFrame(spin); };
+  btns.append(btn('', '＋', 'Zoom in', () => zoom(0.8)), btn('', '−', 'Zoom out', () => zoom(1.25)),
+    btn('', '⌂', 'Reset view', () => { Object.assign(view, home); Object.assign(cam, {yaw: -0.8, pitch: 0.5, zoom: 1}); draw(); }));
   if (kind === '3d') {
-    const spin = add('⟳', 'Turn automatically', () => {
-      st.spin = !st.spin; spin.classList.toggle('on', st.spin);
-      const tick = () => { if (!st.spin || !el.isConnected) { st.spin = false; spin.classList.remove('on'); return; } st.yaw += 0.012; draw(); requestAnimationFrame(tick); };
-      if (st.spin) requestAnimationFrame(tick);
-    });
-  }
-  if (edit) {
-    el.contentEditable = 'false';
-    add('✎ Edit figure', 'Change this figure', () => editGraphEl(el), 'ig-edit');
-    let armed = false;
-    const del = add('🗑 Remove', 'Remove this figure from the page', () => {
-      if (armed) { el.remove(); return; }
-      armed = true; del.textContent = 'Click again to remove';
-      setTimeout(() => { armed = false; del.textContent = '🗑 Remove'; }, 3000);
-    }, 'ig-del');
+    spinBtn = btn('', '⟳', 'Rotate automatically', () => { cam.spin = !cam.spin; spinBtn.classList.toggle('on', cam.spin); if (cam.spin) requestAnimationFrame(spin); });
+    btns.appendChild(spinBtn);
   }
   stage.append(cv, btns);
-  if (edit) {   // drag the corner to change height and width
-    const grip = mk('div', 'ig-grip'); grip.title = 'Drag to resize'; grip.setAttribute('aria-label', 'Resize figure');
-    grip.addEventListener('pointerdown', e => {
-      e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId);
-      const sx = e.clientX, sy = e.clientY, h0 = gNum(g.h, 360), p0 = gNum(g.pw, 100);
-      const rr = cv.getBoundingClientRect(), k = rr.height ? cv.clientHeight / rr.height : 1;
-      const pr = el.parentElement ? el.parentElement.getBoundingClientRect().width : 0;
-      const move = ev => {
-        g.h = Math.round(Math.min(1400, Math.max(160, h0 + (ev.clientY - sy) * k)));
-        if (pr) g.pw = Math.round(Math.min(100, Math.max(30, p0 + (ev.clientX - sx) / pr * 100)));
-        applySize();
-      };
-      const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); persist(); };
-      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
-    });
-    stage.appendChild(grip);
-  }
+  if (edit) stage.appendChild(editBar());
   el.appendChild(stage);
 
-  let drag = null;   // drag to turn (3D) or to move the view (2D, complex)
-  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY, v: {...view}, yaw: st.yaw, pitch: st.pitch}; cv.style.cursor = 'grabbing'; });
+  let drag = null;   // drag to pan (2D, complex) or rotate (3D)
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY, v: {...view}, yaw: cam.yaw, pitch: cam.pitch}; cv.style.cursor = 'grabbing'; if (cam.spin) stopSpin(); });
   cv.addEventListener('pointermove', e => {
     if (!drag) return;
-    if (kind === '3d') { st.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; st.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * 0.01)); draw(); return; }
+    if (kind === '3d') {
+      cam.yaw = drag.yaw + (e.clientX - drag.x) * 0.01;
+      cam.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * 0.01));
+      queue(); return;
+    }
     const r = cv.getBoundingClientRect(), dx = (e.clientX - drag.x) * cv.clientWidth / r.width, dy = (e.clientY - drag.y) * cv.clientHeight / r.height;
     const ux = (drag.v.x1 - drag.v.x0) / cv.clientWidth, uy = (drag.v.y1 - drag.v.y0) / cv.clientHeight;
     view.x0 = drag.v.x0 - dx * ux; view.x1 = drag.v.x1 - dx * ux; view.y0 = drag.v.y0 + dy * uy; view.y1 = drag.v.y1 + dy * uy; draw(true);
   });
-  const end = () => { if (drag && kind === 'cx') draw(false); drag = null; cv.style.cursor = 'grab'; };
+  const end = () => { drag = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 
-  built.vars.forEach(n => {   // one slider for every letter that is not a variable of the picture
+  built.vars.forEach(n => {   // one slider for every letter that is not a coordinate
     const row = mk('div', 'ig-sl'), val = mk('span', '', String(vals[n])), r = mk('input');
     r.type = 'range'; r.min = conf[n].min; r.max = conf[n].max; r.step = (conf[n].max - conf[n].min) / 400 || 0.01; r.value = vals[n];
     r.setAttribute('aria-label', 'Value of ' + n);
-    r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); rebuild(); draw(true); });
-    r.addEventListener('change', () => draw(false));
+    r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); regen(); draw(true); });
     row.append(mk('b', '', n + ' ='), r, val); el.appendChild(row);
   });
   if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
-  rebuild();
+
+  if (edit) {   // drag the corner to resize; the size is saved with the figure
+    const grip = mk('div', 'ig-grip'); grip.title = 'Drag to resize this figure'; grip.setAttribute('aria-label', 'Resize figure');
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId);
+      const sx = e.clientX, sy = e.clientY, w0 = el.offsetWidth, h0 = cv.clientHeight, k = (el.getBoundingClientRect().width / el.offsetWidth) || 1;
+      const maxW = el.parentElement ? el.parentElement.clientWidth : w0;
+      const move = ev => {
+        el.style.width = Math.max(240, Math.min(maxW, w0 + (ev.clientX - sx) / k)) + 'px';
+        el.style.maxWidth = '100%'; el.style.marginLeft = el.style.marginRight = 'auto';
+        cv.style.height = Math.max(160, Math.min(1200, h0 + (ev.clientY - sy) / k)) + 'px';
+      };
+      const up = () => {
+        grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+        g.h = Math.round(cv.clientHeight);
+        const nw = Math.round(el.offsetWidth);
+        if (nw >= maxW - 4) { delete g.wd; el.style.width = ''; el.style.marginLeft = el.style.marginRight = ''; } else g.wd = nw;
+        el.setAttribute('data-graph', JSON.stringify(g));
+      };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+    });
+    el.appendChild(grip);
+  }
   new ResizeObserver(() => draw(false)).observe(cv);
   requestAnimationFrame(() => draw(false));
 }
 const mountGraphs = (root, edit) => { if (root) root.querySelectorAll('.igraph').forEach(el => mountGraph(el, edit)); };
 
-// ---------- examples in the dialog ----------
-const G_T = ['0', '2*pi'], G_UV = ['0', '2*pi', '0', '2*pi'];
-const G_PRESETS = {
+// ---------- small shared dialogs ----------
+function confirmBox(msg, ok = 'OK') {
+  return new Promise(res => {
+    const d = modal('<div role="dialog" aria-modal="true"><h4></h4><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button"></button></div></div>');
+    d.querySelector('h4').textContent = msg; d.querySelector('[data-a=y]').textContent = ok;
+    const done = r => { d.remove(); res(r); };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') done(true); if (a === 'n' || e.target === d) done(false); });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') done(false); });
+    d.querySelector('[data-a=y]').focus();
+  });
+}
+// Makes a dialog box movable (drag its header) and resizable (drag the corner). Works with mouse, touch and pen.
+function floatDialog(box, head, w0, h0) {
+  const w = Math.min(w0, innerWidth - 12), h = Math.min(h0, innerHeight - 12);
+  Object.assign(box.style, {position: 'fixed', margin: '0', transform: 'none', maxWidth: 'none', maxHeight: 'none', width: w + 'px', height: h + 'px',
+    left: Math.max(0, (innerWidth - w) / 2) + 'px', top: Math.max(0, (innerHeight - h) / 2) + 'px', zIndex: '10001'});
+  const grip = document.createElement('div');
+  grip.title = 'Drag to resize'; grip.setAttribute('aria-label', 'Resize dialog');
+  grip.style.cssText = 'position:absolute;right:0;bottom:0;width:26px;height:26px;cursor:nwse-resize;touch-action:none;z-index:3;background:linear-gradient(135deg,transparent 0 50%,#6f86a3 50% 58%,transparent 58% 70%,#6f86a3 70% 78%,transparent 78%)';
+  box.appendChild(grip);
+  head.style.cursor = 'move'; head.style.touchAction = 'none';
+  const track = (el, onMove) => el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button,input,select,textarea')) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const r = box.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
+    const move = ev => onMove(ev.clientX - sx, ev.clientY - sy, r);
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  track(head, (dx, dy, r) => {
+    box.style.left = Math.max(80 - r.width, Math.min(innerWidth - 80, r.left + dx)) + 'px';
+    box.style.top = Math.max(0, Math.min(innerHeight - 40, r.top + dy)) + 'px';
+  });
+  track(grip, (dx, dy, r) => {
+    box.style.width = Math.max(340, Math.min(innerWidth - r.left, r.width + dx)) + 'px';
+    box.style.height = Math.max(300, Math.min(innerHeight - r.top, r.height + dy)) + 'px';
+  });
+}
+
+// ---------- examples (Load an example…) ----------
+const E2 = (s, c) => ({s, c: c || G_COLORS[0]});
+const E3 = (s, r, c) => ({s, r, c: c || G_COLORS[1]});
+const G_EXAMPLES = {
   '2d': [
-    ['Parabola (sliders a, b)', {w: [-6, 6, -4, 8], e: [{s: 'y=a*x^2+b'}], p: {a: {v: 1, min: -3, max: 3}, b: {v: 0, min: -4, max: 4}}}],
-    ['Sine wave (sliders a, b)', {w: [-10, 10, -4, 4], e: [{s: 'y=a*sin(b*x)'}], p: {a: {v: 2, min: -4, max: 4}, b: {v: 1, min: 0, max: 5}}}],
-    ['Circle (parametric)', {w: [-6, 6, -4, 4], e: [{s: '(3*cos(t), 3*sin(t))', r: G_T}]}],
-    ['Rose (polar, slider k)', {w: [-6, 6, -5, 5], e: [{s: 'r=4*cos(k*t)', r: G_T}], p: {k: {v: 3, min: 1, max: 8}}}],
-    ['Cardioid (polar)', {w: [-6, 6, -5, 5], e: [{s: 'r=2*(1-cos(t))', r: G_T}]}],
-    ['Lissajous curve', {w: [-2, 2, -2, 2], e: [{s: '(sin(a*t), sin(b*t))', r: G_T}], p: {a: {v: 3, min: 1, max: 8}, b: {v: 2, min: 1, max: 8}}}],
-    ['Spiral', {w: [-14, 14, -10, 10], e: [{s: '(t*cos(t), t*sin(t))', r: ['0', '4*pi']}]}],
-    ['Cycloid', {w: [-1, 14, -1, 4], e: [{s: '(t-sin(t), 1-cos(t))', r: ['0', '4*pi']}]}]
+    ['Parabola with sliders', {e: [E2('y=a*x^2+b*x+c')], p: {a: {v: 1, min: -3, max: 3}, b: {v: 0, min: -5, max: 5}, c: {v: 0, min: -5, max: 5}}}],
+    ['Sine wave', {e: [E2('y=a*sin(b*x)')], p: {a: {v: 1, min: -3, max: 3}, b: {v: 1, min: 0.2, max: 5}}, w: [-10, 10, -4, 4]}],
+    ['Unit circle', {e: [E2('y=sqrt(1-x^2)'), E2('y=-sqrt(1-x^2)', G_COLORS[1])], w: [-2, 2, -1.5, 1.5]}],
+    ['Tangent line to a parabola', {e: [E2('y=x^2'), E2('y=2*a*x-a^2', G_COLORS[1]), E2('(a,a^2)', G_COLORS[2])], p: {a: {v: 1, min: -3, max: 3}}, w: [-4, 4, -2, 8]}]
   ],
   '3d': [
-    ['Saddle  z = x² − y²', {w: [-2, 2, -2, 2], z: [-4, 4], e: [{s: 'z=x^2-y^2'}]}],
-    ['Ripples (slider a)', {w: [-8, 8, -8, 8], z: [-3, 3], e: [{s: 'z=3*sin(a*sqrt(x^2+y^2))/(1+0.3*(x^2+y^2))'}], p: {a: {v: 1.5, min: 0.2, max: 4}}}],
-    ['Gaussian hill (slider a)', {w: [-3, 3, -3, 3], z: [-0.2, 1.2], e: [{s: 'z=exp(-a*(x^2+y^2))'}], p: {a: {v: 1, min: 0.2, max: 4}}}],
-    ['Sphere', {e: [{s: '(sin(v)*cos(u), sin(v)*sin(u), cos(v))', r: ['0', '2*pi', '0', 'pi'], c: '#2d70b3'}]}],
-    ['Torus', {e: [{s: '((2+cos(v))*cos(u), (2+cos(v))*sin(u), sin(v))', r: G_UV, c: '#388c46'}]}],
-    ['Möbius strip (one side)', {e: [{s: '((1+v/2*cos(u/2))*cos(u), (1+v/2*cos(u/2))*sin(u), v/2*sin(u/2))', r: ['0', '2*pi', '-1', '1'], c: '#c74440'}]}],
-    ['Klein bottle (figure-8 immersion)', {e: [{s: '((2+cos(u/2)*sin(v)-sin(u/2)*sin(2*v))*cos(u), (2+cos(u/2)*sin(v)-sin(u/2)*sin(2*v))*sin(u), sin(u/2)*sin(v)+cos(u/2)*sin(2*v))', r: G_UV, c: '#6042a6'}]}],
-    ['Cross-cap (Whitney umbrella)', {e: [{s: '(u*v, u, v^2)', r: ['-1', '1', '-1', '1'], c: '#fa7e19'}]}],
-    ['Roman surface (projective plane)', {e: [{s: '(cos(u)*cos(v)*sin(v), sin(u)*cos(v)*sin(v), cos(u)*sin(u)*cos(v)^2)', r: ['0', 'pi', '-pi/2', 'pi/2'], c: '#c74440'}]}],
-    ['Trefoil knot', {e: [{s: '(sin(t)+2*sin(2*t), cos(t)-2*cos(2*t), -sin(3*t))', r: G_T, c: '#c74440'}]}],
-    ['Torus knot (sliders p, q)', {e: [{s: '((2+cos(q*t/p))*cos(t), (2+cos(q*t/p))*sin(t), sin(q*t/p))', r: ['0', '12*pi'], c: '#2d70b3'}], p: {p: {v: 2, min: 1, max: 6}, q: {v: 3, min: 1, max: 7}}}],
-    ['Helicoid', {e: [{s: '(v*cos(u), v*sin(u), u/2)', r: ['0', '4*pi', '-2', '2'], c: '#388c46'}]}],
-    ['Catenoid', {e: [{s: '(cosh(v)*cos(u), cosh(v)*sin(u), v)', r: ['0', '2*pi', '-1.5', '1.5'], c: '#2d70b3'}]}],
-    ['Hyperboloid of one sheet', {e: [{s: '(cosh(v)*cos(u), cosh(v)*sin(u), sinh(v))', r: ['0', '2*pi', '-1.2', '1.2'], c: '#6042a6'}]}]
+    ['Sphere', {e: [E3('(cos(u)*sin(v), sin(u)*sin(v), cos(v))', 'u=0..2pi; v=0..pi')]}],
+    ['Torus', {e: [E3('((2+cos(v))*cos(u), (2+cos(v))*sin(u), sin(v))', 'u=0..2pi; v=0..2pi')]}],
+    ['Möbius strip', {e: [E3('((1+v/2*cos(u/2))*cos(u), (1+v/2*cos(u/2))*sin(u), v/2*sin(u/2))', 'u=0..2pi; v=-1..1', G_COLORS[2])]}],
+    ['Klein bottle', {e: [E3('((2+cos(u/2)*sin(v)-sin(u/2)*sin(2*v))*cos(u), (2+cos(u/2)*sin(v)-sin(u/2)*sin(2*v))*sin(u), sin(u/2)*sin(v)+cos(u/2)*sin(2*v))', 'u=0..2pi; v=0..2pi', G_COLORS[3])]}],
+    ['Projective plane (Roman surface)', {e: [E3('(cos(u)*cos(v)*sin(v), sin(u)*cos(v)*sin(v), cos(u)*sin(u)*cos(v)^2)', 'u=0..2pi; v=-pi/2..pi/2', G_COLORS[0])]}],
+    ['Helicoid', {e: [E3('(u*cos(v), u*sin(v), v/2)', 'u=-2..2; v=0..4pi', G_COLORS[5])]}],
+    ['Catenoid', {e: [E3('(cosh(v)*cos(u), cosh(v)*sin(u), v)', 'u=0..2pi; v=-1.5..1.5')]}],
+    ['Trefoil knot', {e: [E3('(sin(t)+2*sin(2*t), cos(t)-2*cos(2*t), -sin(3*t))', 't=0..2pi', G_COLORS[0])]}],
+    ['Figure-eight knot', {e: [E3('((2+cos(2*t))*cos(3*t), (2+cos(2*t))*sin(3*t), sin(4*t))', 't=0..2pi', G_COLORS[3])]}],
+    ['Hopf link', {e: [E3('(cos(t), sin(t), 0)', 't=0..2pi', G_COLORS[0]), E3('(1+cos(t), 0, sin(t))', 't=0..2pi', G_COLORS[1])]}],
+    ['Saddle z = x² − y²', {e: [E3('z=x^2-y^2', '')], w: [-2, 2, -2, 2]}],
+    ['Ripples with a slider', {e: [E3('z=sin(a*sqrt(x^2+y^2))', '')], p: {a: {v: 1, min: 0.2, max: 3}}, w: [-8, 8, -8, 8]}]
   ],
-  'cx': [
-    ['f(z) = z²', {w: [-3, 3, -2.2, 2.2], e: [{s: 'z^2'}]}],
-    ['f(z) = 1/z (a pole)', {w: [-3, 3, -2.2, 2.2], e: [{s: '1/z'}]}],
-    ['f(z) = (z²−1)/(z²+1)', {w: [-3, 3, -2.2, 2.2], e: [{s: '(z^2-1)/(z^2+1)'}]}],
-    ['f(z) = z³ − 1', {w: [-2, 2, -1.5, 1.5], e: [{s: 'z^3-1'}]}],
-    ['f(z) = sin z', {w: [-6, 6, -3, 3], e: [{s: 'sin(z)'}]}],
-    ['f(z) = tan z', {w: [-6, 6, -3, 3], e: [{s: 'tan(z)'}]}],
-    ['f(z) = e^z', {w: [-6, 6, -3, 3], e: [{s: 'exp(z)'}]}],
-    ['f(z) = log z (branch cut)', {w: [-3, 3, -2.2, 2.2], e: [{s: 'log(z)'}]}],
-    ['f(z) = √z', {w: [-3, 3, -2.2, 2.2], e: [{s: 'sqrt(z)'}]}],
-    ['Möbius map (z−1)/(z+1), sliders', {w: [-3, 3, -2.2, 2.2], e: [{s: '(z-a)/(z+a)'}], p: {a: {v: 1, min: -3, max: 3}}}],
-    ['Image of a grid under z²', {w: [-9, 9, -6.5, 6.5], m: 'map', e: [{s: 'z^2'}]}]
+  cx: [
+    ['z²', {e: [{s: 'z^2'}]}],
+    ['z³ − 1', {e: [{s: 'z^3-1'}]}],
+    ['1/z', {e: [{s: '1/z'}]}],
+    ['(z² − 1)/(z² + 1)', {e: [{s: '(z^2-1)/(z^2+1)'}]}],
+    ['sin z', {e: [{s: 'sin(z)'}], w: [-6, 6, -3, 3]}],
+    ['e^z', {e: [{s: 'exp(z)'}], w: [-6, 6, -3, 3]}],
+    ['√z', {e: [{s: 'sqrt(z)'}]}],
+    ['ln z', {e: [{s: 'ln(z)'}]}],
+    ['Möbius map (az+b)/(cz+d)', {e: [{s: '(a*z+b)/(c*z+d)'}], p: {a: {v: 1, min: -3, max: 3}, b: {v: 1, min: -3, max: 3}, c: {v: 1, min: -3, max: 3}, d: {v: -1, min: -3, max: 3}}}]
   ]
 };
+const G_DEFAULTS = {
+  '2d': () => ({w: [-10, 10, -6, 6], h: 360, z: null, e: [E2('y=a*x^2')]}),
+  '3d': () => ({w: [-3, 3, -3, 3], h: 420, z: null, e: [G_EXAMPLES['3d'][1][1].e[0]]}),
+  cx: () => ({w: [-3, 3, -2, 2], h: 380, z: null, e: [{s: '(z^2-1)/(z^2+1)'}]})
+};
+const G_HELP = {
+  '2d': 'Examples: <code>y=sin(a*x)</code>, <code>y=a x^2+b</code>, <code>x=2</code>, <code>(1,2)</code>. Every letter except x becomes a slider. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp floor ceil round sign min max. Constants: pi, e.',
+  '3d': '<code>z=sin(x)*cos(y)</code> is a surface. <code>(x(u,v), y(u,v), z(u,v))</code> is a parametric surface, which is how manifolds such as the sphere, torus, Möbius strip and Klein bottle are written. <code>(x(t), y(t), z(t))</code> is a curve, for knots and links. Add a range such as <code>u=0..2pi; v=0..pi</code> (the default is 0..2pi). Letters other than x y u v t become sliders. Drag the figure to turn it. “Load an example…” fills in ready-made shapes.',
+  cx: 'Type f(z) using z, i, pi, e and + − * / ^. Functions: exp ln sqrt sin cos tan sinh cosh tanh abs conj re im arg. Colour shows the argument of f(z) as hue and its size as brightness: zeros are dark, poles are light. Any other letter becomes a slider.'
+};
 
-// ---------- the figure dialog: movable, resizable, closed with × ----------
+// ---------- the figure dialog: movable, resizable, closes with × ----------
+// Resolves {data}, {remove:true} or null
 function graphDialog(existing) {
   return new Promise(res => {
-    const g0 = isObj(existing) ? existing : null;
-    let kind = g0 && (g0.k === '3d' || g0.k === 'cx') ? g0.k : '2d';
-    let pstate = {}, shown = null, t = null;
-    const loadParams = p => { pstate = {}; Object.entries(isObj(p) ? p : {}).forEach(([n, q]) => { pstate[n] = {v: gNum(q && q.v, 1), min: gNum(q && q.min, -5), max: gNum(q && q.max, 5)}; }); shown = null; };
-    const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px';
-    const sel = 'width:auto;' + inp;
+    const src0 = isObj(existing) ? existing : null;
+    let kind = src0 && (src0.k === '3d' || src0.k === 'cx') ? src0.k : '2d';
+    const hold = {}, pstate = {};   // what was typed for each type, and the slider settings by letter
+    Object.entries(src0 && isObj(src0.p) ? src0.p : {}).forEach(([n, p]) => { pstate[n] = {v: gNum(p && p.v, 1), min: gNum(p && p.min, -5), max: gNum(p && p.max, 5)}; });
+    const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px', nbox = 'width:62px;' + inp;
     const d = modal(
-      '<div class="gdlg" role="dialog" aria-modal="true" aria-label="Interactive figure" style="position:fixed;left:0;top:0;width:min(780px,98vw);min-width:320px;max-height:96vh;overflow:auto;resize:both;box-sizing:border-box;padding:0 14px 14px;background:#fff;color:#111;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.35);z-index:10001">' +
-        '<div class="gh" style="position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:10px 0 8px;margin-bottom:6px;background:#fff;border-bottom:1px solid #e3e9f1;cursor:move;touch-action:none">' +
-          '<span class="gtt" style="flex:1;font-weight:700;font-size:16px"></span>' +
-          '<button class="btn" data-a="n" type="button" title="Close" aria-label="Close" style="font-size:20px;line-height:1;padding:3px 11px">×</button></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px">' +
-          '<select class="gk" aria-label="Kind of figure" style="' + sel + '"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option></select>' +
-          '<select class="gpre" aria-label="Examples" style="' + sel + ';max-width:100%"></select></div>' +
-        '<input class="gt" type="text" placeholder="Title (optional)" style="width:100%;' + inp + ';margin-bottom:6px">' +
-        '<div class="ge"></div><button class="btn" data-a="ae" type="button">＋ Line</button>' +
-        '<div class="ghelp" style="font-size:12px;color:#556;margin:6px 0"></div>' +
-        '<div class="gp"></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:6px 0">View: x from <input class="xa" style="width:62px;' + inp + '"> to <input class="xb" style="width:62px;' + inp + '"> y from <input class="ya" style="width:62px;' + inp + '"> to <input class="yb" style="width:62px;' + inp + '">' +
-          '<span class="gz">z from <input class="za" style="width:62px;' + inp + '"> to <input class="zb" style="width:62px;' + inp + '"></span> height (px) <input class="hh" style="width:62px;' + inp + '"></div>' +
-        '<div class="go3" style="font-size:13px;margin:4px 0"><label style="margin-right:12px"><input class="gwf" type="checkbox" style="width:auto;min-height:0"> mesh lines</label><label><input class="gax" type="checkbox" style="width:auto;min-height:0"> axes</label></div>' +
-        '<div class="goc" style="font-size:13px;margin:4px 0">Show: <select class="gm" style="' + sel + '"><option value="dc">Domain colouring</option><option value="map">Image of a grid</option></select></div>' +
-        '<div class="gnote" style="font-size:12px;color:#b42318;min-height:16px"></div>' +
-        '<div class="gprev"></div>' +
-        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' + (g0 ? '<button class="btn" data-a="rm" type="button">Remove figure</button><span style="flex:1"></span>' : '') + '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (g0 ? 'Update' : 'Insert') + '</button></div>' +
+      '<div role="dialog" aria-modal="true" style="display:flex;flex-direction:column;padding:0;overflow:hidden;background:#fff;color:#111;border-radius:12px;box-sizing:border-box">' +
+        '<div class="ghead" style="display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-bottom:1px solid #d9e0ea;background:#f3f6fa;flex:none;user-select:none"><h4 style="margin:0;flex:1;font-size:16px"></h4><span style="font-size:12px;color:#667">drag here to move · drag the corner to resize</span>' +
+          '<button class="btn" data-a="n" type="button" aria-label="Close" title="Close" style="font-size:20px;line-height:1;padding:2px 11px">×</button></div>' +
+        '<div class="gbody" style="flex:1;min-height:0;overflow:auto;padding:12px 14px">' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">' +
+            '<select class="gk" aria-label="Type of figure" style="' + inp + '"><option value="2d">2D graph</option><option value="3d">3D: surfaces, curves, manifolds</option><option value="cx">Complex function</option></select>' +
+            '<select class="gx" aria-label="Load an example" style="' + inp + '"></select>' +
+            '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:140px;' + inp + '"></div>' +
+          '<div class="ge"></div><button class="btn gae" data-a="ae" type="button">＋ Expression</button>' +
+          '<div class="gh" style="font-size:12px;color:#556;margin:6px 0"></div><div class="gp"></div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:6px 0">' +
+            '<span class="lx">x</span> from <input class="xa" style="' + nbox + '"> to <input class="xb" style="' + nbox + '"> <span class="ly">y</span> from <input class="ya" style="' + nbox + '"> to <input class="yb" style="' + nbox + '"> ' +
+            '<span class="g3" style="display:none;flex-wrap:wrap;gap:6px;align-items:center">z clip <input class="za" placeholder="none" style="' + nbox + '"> to <input class="zb" placeholder="none" style="' + nbox + '"> ' +
+              '<label style="display:inline-flex;gap:4px;align-items:center"><input class="ox" type="checkbox" style="width:auto;min-height:0"> axes</label>' +
+              '<label style="display:inline-flex;gap:4px;align-items:center"><input class="om" type="checkbox" style="width:auto;min-height:0"> mesh</label></span> ' +
+            'height (px) <input class="hh" style="' + nbox + '"></div>' +
+          '<div class="gnote" style="font-size:12px;color:#b42318;min-height:16px"></div><div class="gprev"></div></div>' +
+        '<div style="flex:none;display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:10px 14px;border-top:1px solid #d9e0ea">' +
+          (src0 ? '<button class="btn" data-a="rm" type="button">Remove figure</button><span style="flex:1"></span>' : '') +
+          '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (src0 ? 'Update' : 'Insert') + '</button></div>' +
       '</div>');
-    const q = s => d.querySelector(s);
-    const box = q('.gdlg'), head = q('.gh'), ge = q('.ge'), gp = q('.gp'), note = q('.gnote'), prev = q('.gprev'), help = q('.ghelp'), kSel = q('.gk'), pSel = q('.gpre');
-    q('.gtt').textContent = g0 ? 'Edit interactive figure' : 'New interactive figure';
+    const box = d.firstElementChild, head = d.querySelector('.ghead'), q = c => d.querySelector('.' + c);
+    const ge = q('ge'), gp = q('gp'), note = q('gnote'), prev = q('gprev'), kSel = q('gk'), xSel = q('gx');
+    head.querySelector('h4').textContent = src0 ? 'Edit figure' : 'New figure';
+    q('gt').value = (src0 && src0.t) || ''; kSel.value = kind;
+    q('ox').checked = !(src0 && src0.ax === 0); q('om').checked = !(src0 && src0.ms === 0);
+    let shown = null, t = null;
 
-    const HELP = {
-      '2d': 'Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
-      '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate, ⟳ turns it. Every other letter becomes a slider. Use the Examples list for sphere, torus, Möbius strip, Klein bottle, knots and more.',
-      'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
-    };
-    const fixRow = r => {
-      r.querySelector('.gc').style.display = kind === 'cx' ? 'none' : '';
-      r.querySelector('.grg').style.display = kind === 'cx' ? 'none' : 'flex';
-      r.querySelectorAll('.grg input').forEach((x, i) => { x.style.display = i < 2 || kind === '3d' ? '' : 'none'; });
-      r.querySelector('.gs').placeholder = kind === '3d' ? 'z=…  or  (X, Y, Z)' : kind === 'cx' ? 'f(z)=…' : 'y=…';
-    };
-    const addRow = (s, c, rg) => {
-      const r = document.createElement('div'); r.className = 'gr'; r.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0';
-      r.innerHTML = '<input class="gc" type="color" style="width:36px;height:32px;padding:0;border:0;background:none;flex:none">' +
-        '<input class="gs" type="text" spellcheck="false" style="flex:1;min-width:160px;font-family:ui-monospace,Consolas,monospace;' + inp + '">' +
-        '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="t or u: from" placeholder="t/u from" style="width:64px;' + inp + '"><input title="t or u: to" placeholder="to" style="width:64px;' + inp + '"><input title="v: from" placeholder="v from" style="width:64px;' + inp + '"><input title="v: to" placeholder="to" style="width:64px;' + inp + '"></span>' +
-        '<button class="btn" data-a="rx" type="button" title="Remove this line" aria-label="Remove this line">×</button>';
-      r.querySelector('.gc').value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
-      r.querySelector('.gs').value = s || '';
-      (Array.isArray(rg) ? rg : []).forEach((v, i) => { const x = r.querySelectorAll('.grg input')[i]; if (x) x.value = v; });
-      ge.appendChild(r); fixRow(r);
+    const addRow = (s, c, r) => {
+      const row = document.createElement('div'); row.className = 'gr'; row.style.cssText = 'display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap';
+      row.innerHTML = (kind === 'cx' ? '<b style="flex:none">f(z) =</b>' : '<input class="gc" type="color" style="width:36px;height:32px;padding:0;border:0;background:none;flex:none">') +
+        '<input class="gs" type="text" spellcheck="false" placeholder="' + (kind === '3d' ? 'z=…  or  (x, y, z)' : kind === 'cx' ? 'z^2-1' : 'y=…') + '" style="flex:2 1 220px;min-width:0;font-family:ui-monospace,Consolas,monospace;' + inp + '">' +
+        (kind === '3d' ? '<input class="gR" type="text" spellcheck="false" placeholder="ranges: u=0..2pi; v=0..pi" style="flex:1 1 150px;min-width:0;font-family:ui-monospace,Consolas,monospace;' + inp + '">' : '') +
+        (kind === 'cx' ? '' : '<button class="btn" data-a="rx" type="button" title="Remove">×</button>');
+      const col = row.querySelector('.gc'); if (col) col.value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
+      row.querySelector('.gs').value = s || '';
+      const rg = row.querySelector('.gR'); if (rg) rg.value = r || '';
+      ge.appendChild(row);
     };
     const rows = () => [...ge.querySelectorAll('.gr')].map(r => {
-      const rg = [...r.querySelectorAll('.grg input')].map(x => x.value.trim().slice(0, 40));
-      while (rg.length && !rg[rg.length - 1]) rg.pop();
-      const o = {s: r.querySelector('.gs').value.trim().slice(0, 300), c: r.querySelector('.gc').value};
-      if (rg.length) o.r = rg;
+      const o = {s: r.querySelector('.gs').value.trim().slice(0, 300)}, c = r.querySelector('.gc'), rg = r.querySelector('.gR');
+      if (c) o.c = c.value;
+      if (rg && rg.value.trim()) o.r = rg.value.trim().slice(0, 120);
       return o;
     }).filter(r => r.s).slice(0, 20);
-    const setView = (w, z, h) => {
-      ['xa', 'xb', 'ya', 'yb'].forEach((k, i) => { q('.' + k).value = w[i]; });
-      q('.za').value = z ? z[0] : -5; q('.zb').value = z ? z[1] : 5;
-      q('.hh').value = h || 360;
+    const readZ = () => { const a = parseFloat(q('za').value), b = parseFloat(q('zb').value); return Number.isFinite(a) && Number.isFinite(b) && a < b ? [a, b] : null; };
+    const snapshot = () => ({w: ['xa', 'xb', 'ya', 'yb'].map(k => parseFloat(q(k).value)), h: gNum(parseFloat(q('hh').value), 360), z: readZ(), e: rows()});
+    const fill = st => {
+      ['xa', 'xb', 'ya', 'yb'].forEach((k, i) => { q(k).value = st.w[i]; });
+      q('hh').value = st.h; q('za').value = st.z ? st.z[0] : ''; q('zb').value = st.z ? st.z[1] : '';
+      ge.innerHTML = ''; (st.e && st.e.length ? st.e : [{s: ''}]).forEach(e => addRow(e.s, e.c, e.r));
+      shown = null;
     };
-    const applyKind = () => {
-      kSel.value = kind;
-      pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
-      help.innerHTML = HELP[kind];
-      q('.gz').style.display = kind === '3d' ? '' : 'none';
-      q('.go3').style.display = kind === '3d' ? '' : 'none';
-      q('.goc').style.display = kind === 'cx' ? '' : 'none';
-      ge.querySelectorAll('.gr').forEach(fixRow);
-    };
-    const loadPreset = (k, i) => {
-      const p = G_PRESETS[k][i][1];
-      ge.innerHTML = '';
-      p.e.forEach(e => addRow(e.s, e.c, e.r));
-      setView(p.w || (k === '2d' ? [-10, 10, -6, 6] : [-5, 5, -5, 5]), p.z, 380);
-      loadParams(p.p);
-      q('.gm').value = p.m || 'dc';
-      applyKind(); update();
+    const chrome = () => {   // everything that depends on the type of figure
+      q('g3').style.display = kind === '3d' ? 'inline-flex' : 'none';
+      q('gae').style.display = kind === 'cx' ? 'none' : '';
+      q('lx').textContent = kind === 'cx' ? 'Re' : 'x'; q('ly').textContent = kind === 'cx' ? 'Im' : 'y';
+      q('gh').innerHTML = G_HELP[kind];
+      xSel.innerHTML = '<option value="">Load an example…</option>' + G_EXAMPLES[kind].map((x, i) => '<option value="' + i + '">' + esc(x[0]) + '</option>').join('');
     };
 
     const syncParams = built => {   // one line of settings for each slider letter
@@ -3026,79 +3092,67 @@ function graphDialog(existing) {
       });
     };
     const read = () => {
-      const num = k => parseFloat(q('.' + k).value);
-      const w = ['xa', 'xb', 'ya', 'yb'].map(num), e = rows(), built = gBuild({k: kind, e});
-      const p = {}; built.vars.forEach(n => { p[n] = {...(pstate[n] || {v: 1, min: -5, max: 5})}; });
-      const data = {k: kind, t: q('.gt').value.trim().slice(0, 200), h: Math.min(1400, Math.max(160, parseFloat(q('.hh').value) || 360)), w, e, p};
-      if (kind === '3d') { data.z = ['za', 'zb'].map(num); data.wf = q('.gwf').checked; data.ax = q('.gax').checked; }
-      if (kind === 'cx') data.m = q('.gm').value;
-      if (g0 && g0.pw) data.pw = g0.pw;
+      const data = {t: q('gt').value.trim().slice(0, 200), h: Math.min(1200, Math.max(160, parseFloat(q('hh').value) || 360)), w: ['xa', 'xb', 'ya', 'yb'].map(k => parseFloat(q(k).value)), e: rows()};
+      if (kind !== '2d') data.k = kind;
+      if (kind === '3d') { const zc = readZ(); if (zc) data.z = zc; data.ax = q('ox').checked ? 1 : 0; data.ms = q('om').checked ? 1 : 0; }
+      const built = kind === '3d' ? g3Build(data) : kind === 'cx' ? gcBuild(data) : gBuild(data);
+      data.p = {}; built.vars.forEach(n => { data.p[n] = {...(pstate[n] || {v: 1, min: -5, max: 5})}; });
       return {built, data};
     };
-    const valid = data => data.w.every(Number.isFinite) && data.w[0] < data.w[1] && data.w[2] < data.w[3] && (!data.z || (data.z.every(Number.isFinite) && data.z[0] < data.z[1]));
-    const BADVIEW = 'The view needs “from” smaller than “to” (numbers) for x, y' ;
+    const valid = data => data.w.every(Number.isFinite) && data.w[0] < data.w[1] && data.w[2] < data.w[3];
+    function schedule() { clearTimeout(t); t = setTimeout(update, 150); }
     function update() {
       const {built, data} = read(); syncParams(built);
-      note.textContent = valid(data) ? built.errs.join(' · ') : BADVIEW + (kind === '3d' ? ' and z.' : '.');
+      note.textContent = valid(data) ? '' : 'The view needs “from” smaller than “to” in both directions (numbers).';
       prev.innerHTML = '';
       if (!valid(data)) return;
-      const el = document.createElement('div'); el.className = 'igraph'; el.style.color = '#111';
-      el.setAttribute('data-graph', JSON.stringify({...data, h: Math.min(data.h, 340), pw: 100}));
+      const el = document.createElement('div'); el.className = 'igraph';
+      const ph = Math.max(180, Math.min(data.h, Math.round(q('gbody').clientHeight * 0.5)));
+      el.setAttribute('data-graph', JSON.stringify({...data, h: ph}));
       prev.appendChild(el); mountGraph(el, false);
     }
-    function schedule() { clearTimeout(t); t = setTimeout(update, 150); }
+
+    kSel.addEventListener('change', () => {
+      hold[kind] = snapshot(); kind = kSel.value;
+      let st = hold[kind] || G_DEFAULTS[kind]();
+      if (!st.w.every(Number.isFinite)) st = {...st, w: G_DEFAULTS[kind]().w};
+      chrome(); fill(st); update();
+    });
+    xSel.addEventListener('change', () => {
+      const ex = G_EXAMPLES[kind][+xSel.value]; xSel.value = '';
+      if (!ex) return;
+      const base = G_DEFAULTS[kind](), data = ex[1];
+      Object.entries(data.p || {}).forEach(([n, p]) => { pstate[n] = {...p}; });
+      fill({w: data.w || base.w, h: data.h || base.h, z: data.z || null, e: data.e});
+      update();
+    });
     d.addEventListener('input', schedule);
-    d.addEventListener('change', e => {
-      if (e.target === kSel) { kind = kSel.value; loadPreset(kind, 0); }
-      else if (e.target === pSel && pSel.value !== '') { loadPreset(kind, +pSel.value); pSel.value = ''; }
-    });
 
-    // start from the figure being edited, or from the first example
-    if (g0) {
-      q('.gt').value = g0.t || '';
-      (Array.isArray(g0.e) && g0.e.length ? g0.e : [{s: ''}]).forEach(e => addRow(e.s, e.c, e.r));
-      setView(Array.isArray(g0.w) && g0.w.length === 4 ? g0.w : [-10, 10, -6, 6], g0.z, gNum(g0.h, 360));
-      q('.gwf').checked = g0.wf !== false; q('.gax').checked = g0.ax !== false; q('.gm').value = g0.m === 'map' ? 'map' : 'dc';
-      loadParams(g0.p); applyKind(); update();
-    } else {
-      q('.gwf').checked = true; q('.gax').checked = true;
-      loadPreset(kind, 0);
-    }
-
-    // place the window in the middle; drag it by its title bar, resize it from the lower right corner
-    { const r = box.getBoundingClientRect(); box.style.left = Math.max(8, (innerWidth - r.width) / 2) + 'px'; box.style.top = Math.max(8, (innerHeight - r.height) / 2) + 'px'; }
-    let moving = false, mx = 0, my = 0;
-    head.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || e.target.closest('button')) return;
-      moving = true; const r = box.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top;
-      head.setPointerCapture(e.pointerId); e.preventDefault();
-    });
-    head.addEventListener('pointermove', e => {
-      if (!moving) return;
-      box.style.left = Math.max(80 - box.offsetWidth, Math.min(innerWidth - 80, e.clientX - mx)) + 'px';
-      box.style.top = Math.max(0, Math.min(innerHeight - 40, e.clientY - my)) + 'px';
-    });
-    const stopMove = () => { moving = false; };
-    head.addEventListener('pointerup', stopMove); head.addEventListener('pointercancel', stopMove);
+    const base = G_DEFAULTS[kind]();
+    chrome();
+    fill(src0 ? {w: g4(src0.w, base.w), h: gNum(src0.h, base.h), z: Array.isArray(src0.z) ? src0.z : null, e: Array.isArray(src0.e) && src0.e.length ? src0.e : base.e} : base);
+    floatDialog(box, head, 800, Math.round(innerHeight * 0.9));
+    const ro = new ResizeObserver(() => schedule()); ro.observe(box);
 
     let closed = false;
-    const close = v => { if (closed) return; closed = true; clearTimeout(t); d.remove(); res(v); };
+    const close = v => { if (closed) return; closed = true; clearTimeout(t); ro.disconnect(); d.remove(); res(v); };
     d.addEventListener('click', e => {
-      const b = e.target.closest('[data-a]'), a = b && b.dataset.a; if (!a) return;
-      if (a === 'ae') { addRow('', '', []); ge.lastChild.querySelector('.gs').focus(); }
-      else if (a === 'rx') { b.closest('.gr').remove(); schedule(); }
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'ae') { addRow('', '', ''); ge.lastChild.querySelector('.gs').focus(); }
+      else if (a === 'rx') { e.target.closest('.gr').remove(); schedule(); }
       else if (a === 'rm') close({remove: true});
       else if (a === 'n') close(null);
       else if (a === 'y') {
         const {built, data} = read();
-        if (!valid(data)) { note.textContent = BADVIEW + (kind === '3d' ? ' and z.' : '.'); return; }
+        if (!valid(data)) { note.textContent = 'The view needs “from” smaller than “to” in both directions (numbers).'; return; }
         if (built.errs.length) { note.textContent = built.errs[0]; return; }
-        if (!built.items.length) { note.textContent = 'Add at least one line.'; return; }
+        if (!data.e.length) { note.textContent = 'Add at least one expression.'; return; }
+        if (src0 && gNum(src0.wd, 0) >= 200) data.wd = src0.wd;   // keep the width chosen by dragging
         close({data});
       }
     });
     d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(null); } });
-    q('.gs') && q('.gs').focus();
+    update(); q('gs') && q('gs').focus();
   });
 }
 
@@ -3110,17 +3164,206 @@ async function editGraphEl(el) {
   else { el.setAttribute('data-graph', JSON.stringify(out.data)); mountGraph(el, true); }
   scrollTo(0, y);
 }
+async function removeGraphEl(el) {
+  if (!await confirmBox('Remove this figure from the page?', 'Remove')) return;
+  const p = el.parentElement; el.remove();
+  if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove();
+}
 async function insertGraph() {
   const r = savedRange, y = scrollY;
   const out = await graphDialog(null);
   if (!out || !out.data) return;
-  const html = `<div class="igraph" data-graph="${esc(JSON.stringify(out.data))}">Interactive figure</div><p><br></p>`;
+  const html = `<div class="igraph" data-graph="${esc(JSON.stringify(out.data))}">Interactive graph</div><p><br></p>`;
   restore(r);
   const root = $('docBody'), sel = getSelection();
   if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
   else if (root) root.insertAdjacentHTML('beforeend', html);
   mountGraphs(root, true);
   scrollTo(0, y);
+}
+
+
+/* ==========================================================================
+   16c. DRAWINGS (SVG)
+   Any other picture: topology squares (torus, Klein bottle, Möbius strip,
+   projective plane), commutative squares, Venn diagrams, or your own SVG code.
+   Stored in the page as <div class="svgpic"><svg>…</svg></div>. Double-click a
+   drawing while editing to change it. Use stroke="currentColor" in your own
+   code so the drawing follows the page colour.
+   ========================================================================== */
+const svgF = n => String(Math.round(n * 10) / 10);
+const svgTip = (tx, ty, dx, dy) => {   // arrow head with its tip at (tx, ty)
+  const bx = tx - dx * 10, by = ty - dy * 10, px = -dy * 5, py = dx * 5;
+  return '<polygon points="' + svgF(tx) + ',' + svgF(ty) + ' ' + svgF(bx + px) + ',' + svgF(by + py) + ' ' + svgF(bx - px) + ',' + svgF(by - py) + '" fill="currentColor" stroke="none"/>';
+};
+const svgHeads = (cx, cy, dx, dy, n) => {   // n heads in a row, centred on (cx, cy): one head = "a", two heads = "b"
+  let s = '';
+  for (let k = 0; k < n; k++) s += svgTip(cx + dx * (4.5 * n - 9 * k), cy + dy * (4.5 * n - 9 * k), dx, dy);
+  return s;
+};
+const svgArrow = (x1, y1, x2, y2) => {
+  const L = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / L, dy = (y2 - y1) / L;
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + svgF(x2 - dx * 8) + '" y2="' + svgF(y2 - dy * 8) + '"/>' + svgTip(x2, y2, dx, dy);
+};
+const svgOpen = (w, h) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" fill="none" stroke="currentColor" stroke-width="2" font-family="serif" font-size="18">';
+const svgText = (x, y, t) => '<text x="' + x + '" y="' + y + '" text-anchor="middle" fill="currentColor" stroke="none">' + t + '</text>';
+// A square whose sides are glued. E = {b, t, l, r}: each [name, direction (+1 = right / up, -1 = left / down), heads] or missing (free side)
+function svgSquare(E) {
+  const L = 50, R = 190, T = 40, B = 180, MX = 120, MY = 110;
+  const edge = {b: [L, B, R, B, MX, B, 1, 0, MX, B + 24], t: [L, T, R, T, MX, T, 1, 0, MX, T - 10], l: [L, B, L, T, L, MY, 0, -1, L - 18, MY + 6], r: [R, B, R, T, R, MY, 0, -1, R + 18, MY + 6]};
+  let s = svgOpen(240, 220) + '<rect x="' + L + '" y="' + T + '" width="140" height="140" stroke-width="1" stroke-dasharray="4 3" opacity=".5"/>';
+  for (const k of 'btlr') {
+    const f = E[k]; if (!f) continue;
+    const [x1, y1, x2, y2, mx, my, dx, dy, tx, ty] = edge[k], [name, dir, heads] = f;
+    s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke-width="3"/>' + svgHeads(mx, my, dx * dir, dy * dir, heads) + svgText(tx, ty, name);
+  }
+  return s + '</svg>';
+}
+const SVG_TEMPLATES = [
+  ['Torus (square, sides glued)', () => svgSquare({b: ['b', 1, 2], t: ['b', 1, 2], l: ['a', 1, 1], r: ['a', 1, 1]})],
+  ['Klein bottle (square, sides glued)', () => svgSquare({b: ['b', 1, 2], t: ['b', 1, 2], l: ['a', 1, 1], r: ['a', -1, 1]})],
+  ['Möbius strip (square, sides glued)', () => svgSquare({l: ['a', 1, 1], r: ['a', -1, 1]})],
+  ['Cylinder (square, sides glued)', () => svgSquare({l: ['a', 1, 1], r: ['a', 1, 1]})],
+  ['Projective plane (square, sides glued)', () => svgSquare({b: ['a', 1, 1], r: ['b', 1, 2], t: ['a', -1, 1], l: ['b', -1, 2]})],
+  ['Commutative square', () => svgOpen(260, 190) + svgText(40, 50, 'A') + svgText(220, 50, 'B') + svgText(40, 166, 'C') + svgText(220, 166, 'D') +
+    svgArrow(62, 44, 198, 44) + svgArrow(40, 62, 40, 138) + svgArrow(220, 62, 220, 138) + svgArrow(62, 160, 198, 160) +
+    svgText(130, 34, 'f') + svgText(22, 104, 'g') + svgText(238, 104, 'h') + svgText(130, 184, 'k') + '</svg>'],
+  ['Venn diagram (two sets)', () => svgOpen(280, 200) + '<circle cx="105" cy="100" r="65" fill="#2d70b3" fill-opacity=".25" stroke="#2d70b3"/><circle cx="175" cy="100" r="65" fill="#c74440" fill-opacity=".25" stroke="#c74440"/>' +
+    svgText(70, 105, 'A') + svgText(210, 105, 'B') + svgText(140, 105, 'A∩B') + '</svg>'],
+  ['Blank drawing', () => svgOpen(300, 200) + '<rect x="10" y="10" width="280" height="180" rx="8"/><circle cx="150" cy="100" r="40"/><text x="150" y="106" text-anchor="middle" fill="currentColor" stroke="none">edit me</text></svg>']
+];
+
+// Resolves {html}, {remove:true} or null
+function svgDialog(initial) {
+  return new Promise(res => {
+    const inp = 'padding:4px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;min-height:30px';
+    const d = modal(
+      '<div role="dialog" aria-modal="true" style="display:flex;flex-direction:column;padding:0;overflow:hidden;background:#fff;color:#111;border-radius:12px;box-sizing:border-box">' +
+        '<div class="ghead" style="display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-bottom:1px solid #d9e0ea;background:#f3f6fa;flex:none;user-select:none"><h4 style="margin:0;flex:1;font-size:16px"></h4><span style="font-size:12px;color:#667">drag here to move · drag the corner to resize</span>' +
+          '<button class="btn" data-a="n" type="button" aria-label="Close" title="Close" style="font-size:20px;line-height:1;padding:2px 11px">×</button></div>' +
+        '<div class="gbody" style="flex:1;min-height:0;overflow:auto;padding:12px 14px">' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px"><select class="sx" aria-label="Template" style="' + inp + '"><option value="">Start from a template…</option>' +
+            SVG_TEMPLATES.map((x, i) => '<option value="' + i + '">' + esc(x[0]) + '</option>').join('') + '</select>' +
+            '<span style="font-size:12px;color:#556">Or paste or write SVG code. Use stroke="currentColor" so the drawing follows the page colour.</span></div>' +
+          '<textarea class="sc" spellcheck="false" rows="8" style="width:100%;box-sizing:border-box;font:13px/1.4 ui-monospace,Consolas,monospace;padding:8px;border:1px solid #bbb;border-radius:8px;color:#111;background:#fff;min-height:110px" placeholder="<svg viewBox=&quot;0 0 200 100&quot;>…</svg>"></textarea>' +
+          '<div class="sn" style="font-size:12px;color:#b42318;min-height:16px;margin:4px 0"></div>' +
+          '<div class="sp" style="text-align:center;color:#111;overflow:auto"></div></div>' +
+        '<div style="flex:none;display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:10px 14px;border-top:1px solid #d9e0ea">' +
+          (initial ? '<button class="btn" data-a="rm" type="button">Remove drawing</button><span style="flex:1"></span>' : '') +
+          '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">' + (initial ? 'Update' : 'Insert') + '</button></div>' +
+      '</div>');
+    const box = d.firstElementChild, head = d.querySelector('.ghead'), ta = d.querySelector('.sc'), note = d.querySelector('.sn'), prev = d.querySelector('.sp'), sx = d.querySelector('.sx');
+    head.querySelector('h4').textContent = initial ? 'Edit drawing' : 'New drawing';
+    ta.value = initial || '';
+    floatDialog(box, head, 760, Math.round(innerHeight * 0.88));
+    const clean2 = () => {   // sanitized markup, or null with a message
+      const code = ta.value.trim();
+      if (!code) { note.textContent = ''; return null; }
+      const h = sanitize(code);
+      if (h === null) { note.textContent = 'The editor is still loading, try again in a moment.'; return null; }
+      if (!/<svg[\s>]/i.test(h)) { note.textContent = 'No <svg> drawing found (unsafe parts are removed automatically).'; return null; }
+      note.textContent = ''; return h;
+    };
+    const show = () => { const h = clean2(); prev.innerHTML = h || ''; return h; };
+    ta.addEventListener('input', show);
+    sx.addEventListener('change', () => { const tp = SVG_TEMPLATES[+sx.value]; sx.value = ''; if (tp) { ta.value = tp[1](); show(); } });
+    let closed = false;
+    const close = v => { if (closed) return; closed = true; d.remove(); res(v); };
+    d.addEventListener('click', e => {
+      const a = e.target.dataset.a;
+      if (a === 'n') close(null);
+      else if (a === 'rm') close({remove: true});
+      else if (a === 'y') { const h = show(); if (h) close({html: h}); else if (!note.textContent) note.textContent = 'Choose a template or paste SVG code first.'; }
+    });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(null); } });
+    show(); ta.focus();
+  });
+}
+function markSvgPics() {   // while editing, a drawing is one block: double-click it to change it
+  app.querySelectorAll('.doc .svgpic').forEach(x => { x.contentEditable = 'false'; x.title = 'Double-click to edit this drawing'; });
+}
+async function insertSvg() {
+  const r = savedRange, y = scrollY;
+  const out = await svgDialog('');
+  if (!out || !out.html) return;
+  const html = '<div class="svgpic">' + out.html + '</div><p><br></p>';
+  restore(r);
+  const root = $('docBody'), sel = getSelection();
+  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
+  else if (root) root.insertAdjacentHTML('beforeend', html);
+  markSvgPics(); scrollTo(0, y);
+}
+app.addEventListener('dblclick', async e => {
+  const root = $('docBody'), pic = editing && !srcMode && root && e.target.closest ? e.target.closest('.svgpic') : null;
+  if (!pic || !root.contains(pic)) return;
+  e.preventDefault();
+  const y = scrollY, svg = pic.querySelector('svg'), out = await svgDialog(svg ? svg.outerHTML : '');
+  if (!out) return;
+  if (out.remove) { const p = pic.parentElement; pic.remove(); if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove(); }
+  else if (out.html) pic.innerHTML = out.html;
+  scrollTo(0, y);
+});
+
+
+/* ==========================================================================
+   16d. LINKS
+   The 🔗 button asks for the text to show AND the address. Select text first
+   to link it; put the cursor inside a link to change or remove it.
+   ========================================================================== */
+// Accepts https://…, http://…, mailto:…, an e-mail address, www.example.com or #c1-s2 (another page of the notes)
+function normHref(u) {
+  u = String(u || '').trim();
+  if (!u || /\s/.test(u)) return null;
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(u)) return u;
+  if (/^#[\w-]+$/.test(u)) return u;
+  if (/^[^\s@\/]+@[^\s@\/]+\.[a-z]{2,}$/i.test(u)) return 'mailto:' + u;
+  if (/^(www\.)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(u)) return 'https://' + u;
+  return null;
+}
+// Resolves {href, text}, {remove:true} or null
+function linkDialog(init) {
+  return new Promise(res => {
+    const d = modal('<div role="dialog" aria-modal="true"><h4></h4>' +
+      '<label style="display:block;font-size:14px">Text to show<input type="text" class="lt" autocomplete="off"></label>' +
+      '<label style="display:block;font-size:14px">Link address<input type="text" class="lu" spellcheck="false" autocomplete="off" placeholder="https://…   or   name@mail.com   or   #c1-s2"></label>' +
+      '<div class="ln" style="font-size:12px;color:#b42318;min-height:16px;margin:4px 0"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">' + (init.existing ? '<button class="btn" data-a="rm" type="button">Remove link</button><span style="flex:1"></span>' : '') +
+      '<button class="btn" data-a="n" type="button">Cancel</button><button class="btn pri" data-a="y" type="button">OK</button></div></div>');
+    d.querySelector('h4').textContent = init.existing ? 'Edit link' : 'Insert link';
+    const t = d.querySelector('.lt'), u = d.querySelector('.lu'), note = d.querySelector('.ln');
+    t.value = init.text || ''; u.value = init.href || 'https://';
+    const done = v => { d.remove(); res(v); };
+    const go = () => {
+      const href = normHref(u.value);
+      if (!href) { note.textContent = 'Enter a web address (https://…), an e-mail address, or a page link such as #c1-s2.'; u.focus(); return; }
+      done({href, text: clean(t.value) || href.replace(/^mailto:/i, '')});
+    };
+    d.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'y') go(); else if (a === 'rm') done({remove: true}); else if (a === 'n' || e.target === d) done(null); });
+    d.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') done(null); });
+    (init.text ? u : t).focus();
+    if (init.text) u.select();
+  });
+}
+async function linkAction() {
+  const root = $('docBody'); if (!root) return;
+  const r = savedRange, node = r && r.commonAncestorContainer;
+  let a = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+  a = a && a.closest ? a.closest('a') : null;
+  if (a && !root.contains(a)) a = null;
+  const out = await linkDialog({text: clean(a ? a.textContent : (r ? r.toString() : '')), href: a ? a.getAttribute('href') : '', existing: !!a});
+  if (!out) return;
+  if (a && a.isConnected) {   // change or remove a link that is already there
+    if (out.remove) a.replaceWith(...a.childNodes);
+    else { a.setAttribute('href', out.href); if (out.text !== clean(a.textContent)) a.textContent = out.text; }
+    return;
+  }
+  if (out.remove) return;
+  restore(r);
+  const sel = getSelection();
+  if (sel.rangeCount && !sel.isCollapsed && clean(sel.toString()) === out.text) { exec('createLink', out.href); return; }   // same words selected: just link them
+  const html = '<a href="' + esc(out.href) + '">' + esc(out.text) + '</a>&nbsp;';   // otherwise insert the new text as a link
+  if (sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
+  else root.insertAdjacentHTML('beforeend', html);
 }
 
 
