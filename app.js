@@ -3661,7 +3661,7 @@ function buildChat() {
       tb('clear', '🗑', 'Start a new conversation') + tb('min', '–', 'Minimise') + tb('close', '×', 'Close') + '</div>' +
     '<div class="cbbody"><div class="cbmsgs" aria-live="polite"></div>' +
       '<div class="cbform"><select class="cbmode" aria-label="Kind of answer"><option value="quick">Quick answer</option><option value="deep">Explain in depth</option></select>' +
-      '<textarea rows="2" maxlength="1500" placeholder="Ask a maths question…" aria-label="Your question"></textarea>' +
+      '<textarea rows="2" maxlength="1500" placeholder="Share your confusion…" aria-label="Your question"></textarea>' +
       '<button type="button" class="cbsend">Send</button></div></div>' +
     '<div class="wbgrip" title="Drag to resize" aria-label="Resize the tutor window"></div>';
   document.body.appendChild(el);
@@ -3732,7 +3732,7 @@ function toggleChat() {
   if (!cb.el.hidden) cb.focus();
 }
 cbFab = document.createElement('button');
-cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = '✧ Ask';
+cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = 'AI';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
