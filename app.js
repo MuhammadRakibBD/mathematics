@@ -3283,14 +3283,53 @@ function mountGraph(el, edit) {
   const end = () => { if (drag && kind === 'cx') draw(false); drag = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 
+  const sliderRefs = {};
   built.vars.forEach(n => {   // one slider for every letter that is not a variable of the picture
     const row = mk('div', 'ig-sl'), val = mk('span', '', String(vals[n])), r = mk('input');
     r.type = 'range'; r.min = conf[n].min; r.max = conf[n].max; r.step = (conf[n].max - conf[n].min) / 400 || 0.01; r.value = vals[n];
     r.setAttribute('aria-label', 'Value of ' + n);
     r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); rebuild(); draw(true); });
     r.addEventListener('change', () => draw(false));
+    sliderRefs[n] = {range: r, value: val};
     row.append(mk('b', '', n + ' ='), r, val); el.appendChild(row);
   });
+
+  // Animate the first free parameter (a, b, k, etc.) so students can see
+  // how a family of equations changes continuously.
+  if (built.vars.length) {
+    const n = built.vars[0], p = conf[n], ref = sliderRefs[n];
+    const play = add('▶', 'Animate the first parameter', () => {
+      if (st.paramTimer) {
+        cancelAnimationFrame(st.paramTimer);
+        st.paramTimer = 0;
+        play.textContent = '▶';
+        play.classList.remove('on');
+        return;
+      }
+      play.textContent = 'Ⅱ';
+      play.classList.add('on');
+      let last = 0;
+      const tick = now => {
+        if (!el.isConnected || !st.paramTimer) {
+          st.paramTimer = 0;
+          play.textContent = '▶';
+          play.classList.remove('on');
+          return;
+        }
+        if (!last || now - last > 32) {
+          const span = p.max - p.min || 1;
+          vals[n] = p.min + ((vals[n] - p.min + span / 180) % span);
+          ref.range.value = vals[n];
+          ref.value.textContent = String(Math.round(vals[n] * 1000) / 1000);
+          rebuild();
+          draw(true);
+          last = now;
+        }
+        st.paramTimer = requestAnimationFrame(tick);
+      };
+      st.paramTimer = requestAnimationFrame(tick);
+    });
+  }
   if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
   rebuild();
   new ResizeObserver(() => draw(false)).observe(cv);
@@ -3325,7 +3364,25 @@ const G_PRESETS = {
     ['Torus knot (sliders p, q)', {e: [{s: '((2+cos(q*t/p))*cos(t), (2+cos(q*t/p))*sin(t), sin(q*t/p))', r: ['0', '12*pi'], c: '#2d70b3'}], p: {p: {v: 2, min: 1, max: 6}, q: {v: 3, min: 1, max: 7}}}],
     ['Helicoid', {e: [{s: '(v*cos(u), v*sin(u), u/2)', r: ['0', '4*pi', '-2', '2'], c: '#388c46'}]}],
     ['Catenoid', {e: [{s: '(cosh(v)*cos(u), cosh(v)*sin(u), v)', r: ['0', '2*pi', '-1.5', '1.5'], c: '#2d70b3'}]}],
-    ['Hyperboloid of one sheet', {e: [{s: '(cosh(v)*cos(u), cosh(v)*sin(u), sinh(v))', r: ['0', '2*pi', '-1.2', '1.2'], c: '#6042a6'}]}]
+    ['Hyperboloid of one sheet', {e: [{s: '(cosh(v)*cos(u), cosh(v)*sin(u), sinh(v))', r: ['0', '2*pi', '-1.2', '1.2'], c: '#6042a6'}]}],
+    ['Elliptic paraboloid', {w: [-3, 3, -3, 3], z: [-1, 12], e: [{s: 'z=x^2/2+y^2'}]}],
+    ['Hyperbolic paraboloid (saddle)', {w: [-3, 3, -3, 3], z: [-9, 9], e: [{s: 'z=x^2-y^2'}]}],
+    ['Elliptic cone', {w: [-3, 3, -3, 3], z: [-5, 5], e: [{s: 'z=sqrt(x^2+y^2)'}]}],
+    ['Double cone', {w: [-3, 3, -3, 3], z: [-5, 5], e: [{s: 'z=sqrt(x^2+y^2)'}, {s: 'z=-sqrt(x^2+y^2)', c: '#c74440'}]}],
+    ['Ellipsoid (spherical coordinates)', {e: [{s: '(2*sin(v)*cos(u), 1.5*sin(v)*sin(u), 3*cos(v))', r: G_UV, c: '#2d70b3'}]}],
+    ['Elliptic cylinder', {w: [-3, 3, -3, 3], z: [-3, 3], e: [{s: '(2*cos(u), sin(u), v)', r: ['0', '2*pi', '-3', '3'], c: '#388c46'}]}],
+    ['Circular cylinder', {e: [{s: '(2*cos(u), 2*sin(u), v)', r: ['0', '2*pi', '-3', '3'], c: '#2d70b3'}]}],
+    ['Hyperboloid of two sheets', {e: [{s: '(sinh(v)*cos(u), sinh(v)*sin(u), 2*cosh(v))', r: ['0', '2*pi', '-1.2', '1.2'], c: '#6042a6'}]}],
+    ['Enneper minimal surface', {e: [{s: '(u-u^3/3+u*v^2, v-v^3/3+v*u^2, u^2-v^2)', r: ['-1.4', '1.4', '-1.4', '1.4'], c: '#fa7e19'}]}],
+    ['Scherk minimal surface (patch)', {e: [{s: '(u, v, log(cos(v)/cos(u)))', r: ['-1.2', '1.2', '-1.2', '1.2'], c: '#388c46'}]}],
+    ['Monkey saddle', {w: [-2, 2, -2, 2], z: [-12, 12], e: [{s: 'z=x^3-3*x*y^2'}]}],
+    ['Cylindrical coordinates: spiral ramp', {e: [{s: '(v*cos(u), v*sin(u), u/2)', r: ['0', '4*pi', '0.2', '2.5'], c: '#c74440'}]}],
+    ['Riemann surface of log(z) (schematic)', {e: [{s: '(v*cos(u), v*sin(u), u/2)', r: ['-2*pi', '2*pi', '0.25', '2.5'], c: '#6042a6'}]}],
+    ['Two-sheeted square-root surface (schematic)', {e: [{s: '(v*cos(u), v*sin(u), u/pi)', r: ['0', '4*pi', '0.2', '2.5'], c: '#2d70b3'}]}],
+    ['Pseudosphere (tractricoid patch)', {e: [{s: '(cos(u)/cosh(v), sin(u)/cosh(v), v-tanh(v))', r: ['0', '2*pi', '-2', '2'], c: '#388c46'}]}],
+    ['Dini surface', {e: [{s: '(cos(u)*sin(v), sin(u)*sin(v), cos(v)+log(tan(v/2))+0.2*u)', r: ['0', '4*pi', '0.25', '2.7'], c: '#fa7e19'}]}],
+    ['Spherical coordinates: sphere', {e: [{s: '(2*sin(v)*cos(u), 2*sin(v)*sin(u), 2*cos(v))', r: G_UV, c: '#2d70b3'}]}],
+    ['Torus in cylindrical coordinates', {e: [{s: '((2+0.7*cos(v))*cos(u), (2+0.7*cos(v))*sin(u), 0.7*sin(v))', r: G_UV, c: '#6042a6'}]}]
   ],
   'cx': [
     ['f(z) = z²', {w: [-3, 3, -2.2, 2.2], e: [{s: 'z^2'}]}],
@@ -3378,7 +3435,7 @@ function graphDialog(existing) {
 
     const HELP = {
       '2d': 'Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
-      '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate, ⟳ turns it. Every other letter becomes a slider. Use the Examples list for sphere, torus, Möbius strip, Klein bottle, knots and more.',
+      '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
       'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
     };
     const fixRow = r => {
