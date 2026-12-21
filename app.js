@@ -23,6 +23,7 @@
    16b. Interactive figures (2D, 3D, complex, manifolds, topology)
    16c. AI maths tutor (floating chat window)
    16e. Interactive Figure Lab (floating window, for all visitors)
+   16f. Font switch (original font / Times New Roman, for all visitors)
    17. Start-up
    ========================================================================== */
 {
@@ -3999,6 +4000,53 @@ flFab.type = 'button'; flFab.className = 'flfab'; flFab.textContent = '🔬';
 flFab.title = 'Interactive Figure Lab: explore 2D graphs, 3D surfaces and complex functions'; flFab.setAttribute('aria-label', 'Open or close the Interactive Figure Lab');
 flFab.addEventListener('click', toggleFigLab);
 document.body.appendChild(flFab);
+
+/* ==========================================================================
+   16f. FONT SWITCH
+   An "Aa" button in the page heading, right beside the Google search box, for
+   ALL visitors. Two choices for the whole website: the site's existing font,
+   or Times New Roman. The choice is remembered on this device. Code and
+   equation-entry boxes keep their monospace font. (If the search box is not
+   in index.html, the button floats at the bottom right instead.)
+   ========================================================================== */
+const FONT_KEY = 'mathSiteFont';
+let fontFab = null;
+
+{
+  const st = document.createElement('style');
+  st.textContent = `
+html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Times New Roman",Times,"Liberation Serif",serif !important}
+.fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid rgba(120,130,150,.55);border-radius:8px;background:#fff;color:#1c2633;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center}
+.fontbtn:hover{background:#eef3f9}
+.fontbtn.on{background:#1f9d55;border-color:#1f9d55;color:#fff}
+.fontbtn.float{position:fixed;right:15px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border:0;border-radius:50%;background:#8a5a00;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.fontbtn.float.on{background:#1f9d55}
+`;
+  document.head.appendChild(st);
+}
+
+const useTimes = () => document.documentElement.classList.contains('ff-times');
+function setTimesFont(on) {
+  document.documentElement.classList.toggle('ff-times', on);
+  try { localStorage.setItem(FONT_KEY, on ? 'times' : 'default'); } catch (e) {}
+  if (!fontFab) return;
+  fontFab.classList.toggle('on', on);
+  fontFab.title = on ? 'Font: Times New Roman (click for the original font)' : 'Font: original (click for Times New Roman)';
+  fontFab.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+fontFab = document.createElement('button');
+fontFab.type = 'button'; fontFab.className = 'fontbtn'; fontFab.textContent = 'Aa';
+fontFab.setAttribute('aria-label', 'Switch the website font between the original font and Times New Roman');
+fontFab.addEventListener('click', () => setTimesFont(!useTimes()));
+{
+  const gbox = $('googleSearchBox');
+  if (gbox && gbox.parentNode) {
+    gbox.insertAdjacentElement('afterend', fontFab);   // in the heading, right beside the Google search box
+    const gq = $('googleQ'), h = gq ? gq.getBoundingClientRect().height : 0;
+    if (h >= 28 && h <= 60) fontFab.style.height = Math.round(h) + 'px';   // same height as the search field
+  } else { fontFab.classList.add('float'); document.body.appendChild(fontFab); }
+}
+{ let saved = null; try { saved = localStorage.getItem(FONT_KEY); } catch (e) {} setTimesFont(saved === 'times'); }
 
 /* ==========================================================================
    16d. STABLE EDITING ENGINE
