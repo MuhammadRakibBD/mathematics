@@ -24,7 +24,7 @@
    16c. AI maths tutor (floating chat window)
    16e. Interactive Figure Lab (floating window, for all visitors)
    16f. Font switch (original font / Times New Roman, for all visitors)
-   16g. Colour themes (original blue / maroon / dark mode, for all visitors)
+   16g. Colour themes (original blue / maroon, for all visitors)
    17. Start-up
    ========================================================================== */
 {
@@ -232,6 +232,12 @@ function askAdd(heading, rows, placeholder) {
 .overall-ring .fg{stroke:#1f9d55;stroke-linecap:round;transition:stroke-dasharray .3s}
 .overall-pct{font-size:23px;font-weight:800;text-anchor:middle;dominant-baseline:middle;fill:#fff;transform:rotate(90deg);transform-origin:50% 50%}
 @media(max-width:560px){.hero .hero-layout{gap:10px}.overall-ring{width:58px;height:58px}.overall-pct{font-size:20px}}
+/* home hero: mathematical artwork instead of the plain gradient; its colours follow the colour theme */
+html body .hero{position:relative;overflow:hidden;isolation:isolate;background:var(--art-mid,#18468f)!important;background-image:none!important}
+.hero .hero-art{position:absolute;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+.hero .in{position:relative;z-index:1}
+@media(max-width:700px){.hero .hero-art{opacity:.5}}
+.hero .hero-copy h1,.hero .hero-copy p{text-shadow:0 2px 14px rgba(0,0,0,.28)}
 
 /* dashboard */
 .dash-head{max-width:1240px;margin:0 auto 16px;padding:0 max(5vw,16px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -576,6 +582,73 @@ function overallProg() {
 
 // ---------- progress widgets ----------
 const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
+// Mathematical artwork behind the home heading. All colours come from the --art-* page variables (see 16g), so it changes with the theme.
+function heroArt() {
+  const f = n => +n.toFixed(1), V = (n, d) => 'var(--art-' + n + ',' + d + ')';
+  const ink = V('ink', '#d6eaff');
+  // flowing ribbons: lines that glide between two crossing sine waves
+  const ribbon = (y0, a1, w1, p1, a2, w2, p2, n, op) => {
+    let out = '';
+    for (let k = 0; k < n; k++) {
+      const t = k / (n - 1); let d = '';
+      for (let x = 0; x <= 1200; x += 12) {
+        const A = y0 + a1 * Math.sin(x / w1 + p1), B = y0 + 14 + a2 * Math.sin(x / w2 + p2);
+        d += (x ? 'L' : 'M') + x + ' ' + f(A * (1 - t) + B * t) + ' ';
+      }
+      out += '<path d="' + d + '" opacity="' + op + '"/>';
+    }
+    return out;
+  };
+  // wire-frame surface: a smooth bump with a faint ripple
+  const P = (u, v) => {
+    const r = Math.sqrt(u * u + v * v), z = Math.exp(-r * r / 1.7) * (1 + 0.13 * Math.cos(2.6 * r));
+    return [880 + (u - v) * 18, 128 + (u + v) * 8 - z * 72];
+  };
+  let mesh = '';
+  for (let i = -16; i <= 16; i++) {
+    const c = i / 5; let a = '', b = '';
+    for (let j = -40; j <= 40; j++) {
+      const q = j / 12.5, p1 = P(c, q), p2 = P(q, c);
+      a += (j > -40 ? 'L' : 'M') + f(p1[0]) + ' ' + f(p1[1]) + ' ';
+      b += (j > -40 ? 'L' : 'M') + f(p2[0]) + ' ' + f(p2[1]) + ' ';
+    }
+    mesh += '<path d="' + a + '"/><path d="' + b + '"/>';
+  }
+  const serif = "font-family=\"'Cambria Math','Times New Roman',Georgia,serif\"";
+  return '<svg class="hero-art" viewBox="0 10 1200 215" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">'
+    + '<defs>'
+    + '<linearGradient id="haBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:' + V('top', '#0b2a5e') + '"/><stop offset=".5" style="stop-color:' + V('mid', '#18468f') + '"/><stop offset="1" style="stop-color:' + V('bot', '#2f80c8') + '"/></linearGradient>'
+    + '<radialGradient id="haGlow" cx=".5" cy=".5" r=".5"><stop offset="0" style="stop-color:' + V('glow', '#6db3ff') + ';stop-opacity:.45"/><stop offset="1" style="stop-color:' + V('glow', '#6db3ff') + ';stop-opacity:0"/></radialGradient>'
+    + '<radialGradient id="haBall" cx=".35" cy=".3" r=".75"><stop offset="0" style="stop-color:' + ink + ';stop-opacity:.38"/><stop offset="1" style="stop-color:' + ink + ';stop-opacity:.03"/></radialGradient>'
+    + '<pattern id="haGrid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" style="stroke:' + ink + '" stroke-width=".6" opacity=".07"/></pattern>'
+    + '</defs>'
+    + '<rect width="1200" height="240" fill="url(#haBg)"/>'
+    + '<rect width="1200" height="240" fill="url(#haGrid)"/>'
+    + '<ellipse cx="880" cy="120" rx="260" ry="130" fill="url(#haGlow)"/><ellipse cx="260" cy="250" rx="380" ry="110" fill="url(#haGlow)" opacity=".55"/>'
+    // ribbons
+    + '<g fill="none" stroke-width=".7" style="stroke:' + ink + '">' + ribbon(172, 24, 150, 0.4, 20, 175, 3.2, 10, 0.42) + ribbon(190, 18, 120, 2.2, 26, 210, 0.3, 8, 0.28) + '</g>'
+    // surface
+    + '<g fill="none" stroke-width=".65" opacity=".62" style="stroke:' + ink + '">' + mesh + '</g>'
+    // 2D axes (top left)
+    + '<g fill="none" stroke-width="1" opacity=".38" style="stroke:' + ink + '"><path d="M44 92V12M44 92H214"/><path d="M39 20l5-9 5 9M205 87l9 5-9 5"/><circle cx="44" cy="92" r="52" stroke-dasharray="3 4" opacity=".7"/></g>'
+    + '<g ' + serif + ' font-style="italic" font-size="15" opacity=".6" style="fill:' + ink + '"><text x="52" y="20">y</text><text x="206" y="108">x</text></g>'
+    // unit circle and triangle (bottom left)
+    + '<g fill="none" stroke-width="1" opacity=".3" style="stroke:' + ink + '"><path d="M24 226H150" stroke-dasharray="4 4"/><path d="M24 226L112 152M112 152L132 218"/><path d="M130 226A106 106 0 0 0 84 130" /><circle cx="112" cy="152" r="2.6" style="fill:' + ink + '"/><circle cx="24" cy="226" r="2.6" style="fill:' + ink + '"/></g>'
+    // formulas
+    + '<g ' + serif + ' style="fill:' + ink + '">'
+    + '<text x="610" y="58" font-size="34" opacity=".92"><tspan font-style="italic">e</tspan><tspan dy="-13" font-size="21" font-style="italic">iπ</tspan><tspan dy="13"> + 1 = 0</tspan></text>'
+    + '<text x="996" y="84" font-size="56" opacity=".9">∫</text><text x="1019" y="38" font-size="19" font-style="italic" opacity=".9">b</text><text x="1009" y="104" font-size="19" font-style="italic" opacity=".9">a</text><text x="1038" y="76" font-size="27" font-style="italic" opacity=".92">f(x) dx</text>'
+    + '<text x="705" y="190" font-size="64" opacity=".9">∑</text><text x="720" y="136" font-size="22" opacity=".85">∞</text><text x="705" y="212" font-size="19" font-style="italic" opacity=".85">n=0</text><text x="772" y="187" font-size="32" font-style="italic" opacity=".92">a<tspan dy="9" font-size="19">n</tspan></text>'
+    + '</g>'
+    // sphere (top right)
+    + '<g fill="none" stroke-width="1" opacity=".7" style="stroke:' + ink + '"><circle cx="1158" cy="52" r="30" fill="url(#haBall)"/><ellipse cx="1158" cy="52" rx="30" ry="9.5"/><ellipse cx="1158" cy="52" rx="11" ry="30"/><ellipse cx="1158" cy="40" rx="26" ry="7" opacity=".5"/><ellipse cx="1158" cy="64" rx="26" ry="7" opacity=".5"/></g>'
+    // 3D axes
+    + '<g transform="translate(0 -16)" fill="none" stroke-width="1.1" opacity=".75" style="stroke:' + ink + '"><path d="M962 214V168M962 214L1018 204M962 214L930 234"/><path d="M957 176l5-9 5 9M1009 199l10 5-11 3M934 226l-4 9 10-3"/></g>'
+    + '<g transform="translate(0 -16)" ' + serif + ' font-style="italic" font-size="14" opacity=".8" style="fill:' + ink + '"><text x="970" y="172">z</text><text x="1022" y="207">y</text><text x="920" y="238">x</text></g>'
+    // sparkles
+    + '<g opacity=".6" style="fill:' + ink + '"><circle cx="560" cy="30" r="1.6"/><circle cx="1090" cy="150" r="1.3"/><circle cx="640" cy="120" r="1.2"/><circle cx="1000" cy="150" r="1.4"/><circle cx="330" cy="40" r="1.3"/></g>'
+    + '</svg>';
+}
 function overallRing() {
   const p = overallProg(), r = 39, circ = 2 * Math.PI * r, filled = p.pct / 100 * circ;
   return `<div class="overall-progress" aria-label="Overall performance: ${p.pct} percent" title="Overall performance: ${p.pct}%"><div class="overall-ring"><svg viewBox="0 0 100 100" role="img" aria-hidden="true"><circle class="bg" cx="50" cy="50" r="${r}"/><circle class="fg" cx="50" cy="50" r="${r}" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}"/><text class="overall-pct" x="50" y="50">${p.pct}%</text></svg></div></div>`;
@@ -821,7 +894,7 @@ function home() {
   const hbar = canEdit
     ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], hasDeletedCourse ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>`
     : '';
-  app.innerHTML = `<section class="hero"><div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shownCourses().map(dashCourse).join('')}</div>${hbar}`;
+  app.innerHTML = `<section class="hero">${heroArt()}<div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shownCourses().map(dashCourse).join('')}</div>${hbar}`;
 }
 
 // ---------- sidebar ----------
@@ -4053,24 +4126,28 @@ fontFab.addEventListener('click', () => setTimesFont(!useTimes()));
    16g. COLOUR THEMES
    A small round icon in the page heading, right beside the "Aa" font button,
    for ALL visitors. Each click moves to the next theme:
-     1. Original blue   (the site as it is)
-     2. Maroon          (every blue of the site becomes a matching maroon)
-     3. Dark mode       (dark backgrounds, light text; the floating tools,
-                         dialogs and highlights keep their own light colours)
+     1. Original blue   (the site as it is, blue artwork header)
+     2. Maroon          (every blue of the site becomes a matching maroon,
+                         maroon-to-blue artwork header)
    It reads the site's own stylesheets and writes an override stylesheet, so
-   it follows whatever colours index.html uses. The choice is remembered on
-   this device. (If the Aa button floats, this one floats above it.)
+   it follows whatever colours index.html uses. The home-page header artwork
+   takes its background colours from ART_COLORS below, so it changes with the
+   theme too. The choice is remembered on this device. (If the Aa button
+   floats, this one floats above it.)
    ========================================================================== */
 const THEME_KEY = 'mathSiteTheme';
-const THEMES = ['blue', 'maroon', 'dark'];
-const THEME_NAMES = {blue: 'Original blue', maroon: 'Maroon', dark: 'Dark mode'};
+const THEMES = ['blue', 'maroon'];
+const THEME_NAMES = {blue: 'Original blue', maroon: 'Maroon'};
+// Colours of the home-page artwork for each theme (top, middle, bottom of the background, line tint, glow)
+const ART_COLORS = {
+  blue:   {top: '#0b2a5e', mid: '#18468f', bot: '#2f80c8', ink: '#d6eaff', glow: '#6db3ff'},
+  maroon: {top: '#86082f', mid: '#4a1a58', bot: '#17469a', ink: '#f2dcff', glow: '#c77dff'}
+};
 let themeBtn = null, curTheme = 'blue';
 
 {
   const st = document.createElement('style');
   st.textContent = `
-html.th-dark{color-scheme:dark;background:#12161c}
-html.th-dark body{background-color:#12161c;color:#e4e9f0}
 .themebtn{min-width:36px !important;padding:0 8px !important}
 .themebtn svg{display:block}
 .themebtn.float{bottom:258px}
@@ -4119,54 +4196,32 @@ function thParse(tok) {
 }
 const thOut = c => 'hsla(' + c.h.toFixed(0) + ',' + (Math.min(1, Math.max(0, c.s)) * 100).toFixed(1) + '%,' + (Math.min(1, Math.max(0, c.l)) * 100).toFixed(1) + '%,' + (+c.a.toFixed(3)) + ')';
 
-// What a property is for, so dark mode knows whether to darken it (background) or lighten it (text)
-function thRole(prop) {
-  if (/^background/.test(prop)) return 'bg';
-  if (/^(color|fill|stroke|caret-color|text-decoration-color|-webkit-text-fill-color)$/.test(prop)) return 'fg';
-  if (/^(border|outline|column-rule)/.test(prop)) return 'bd';
-  if (/shadow/.test(prop)) return 'sh';
-  if (/^--/.test(prop)) return /bg|back|surface|panel|card|paper/.test(prop) ? 'bg' : /text|ink|fg|font/.test(prop) ? 'fg' : /border|line|rule/.test(prop) ? 'bd' : 'auto';
-  return 'sh';
-}
-function thColor(c, role, theme) {
-  if (theme === 'maroon') {
-    if (c.s > 0.12 && c.h >= 195 && c.h <= 265) return {...c, h: 345, s: Math.min(1, c.s * 1.05)};   // blue family -> maroon, same lightness
-    return c;
-  }
-  // dark mode
-  if (role === 'auto') role = c.l >= 0.6 ? 'bg' : c.l <= 0.4 ? 'fg' : 'sh';
-  if (role === 'bg') {
-    if (c.s >= 0.4 && c.l >= 0.2 && c.l <= 0.65) return {...c, l: c.l * 0.8};                 // accents (header, buttons, progress) stay visible
-    return {...c, s: c.s * 0.8, l: c.l >= 0.5 ? 0.09 + (1 - c.l) * 0.14 : c.l * 0.5};
-  }
-  if (role === 'fg') return c.l < 0.5 ? {...c, l: Math.min(0.95, 0.78 + (0.5 - c.l) * 0.34)} : c;
-  if (role === 'bd') return {...c, l: c.l >= 0.5 ? 0.2 + (1 - c.l) * 0.25 : c.l * 0.8};
+// Maroon: every blue of the site becomes a matching maroon, same lightness
+function thColor(c) {
+  if (c.s > 0.12 && c.h >= 195 && c.h <= 265) return {...c, h: 345, s: Math.min(1, c.s * 1.05)};
   return c;
 }
 const TH_COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|\b(?:white|black)\b/gi;
-function thRemap(val, prop, theme) {
+function thRemap(val) {
   if (!/#|rgb|hsl|white|black/i.test(val)) return val;
   const keep = []; const v = val.replace(/url\([^)]*\)/gi, m => { keep.push(m); return '\u0000' + (keep.length - 1) + '\u0000'; });
-  const role = thRole(prop);
-  const out = v.replace(TH_COLOR, tok => { const c = thParse(tok); return c ? thOut(thColor(c, role, theme)) : tok; });
+  const out = v.replace(TH_COLOR, tok => { const c = thParse(tok); return c ? thOut(thColor(c)) : tok; });
   return out.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
 }
-// Floating tools, dialogs and highlights keep their own (light) colours in dark mode
-const TH_SKIP_DARK = /\.(?:wb|cb|fl|dlg|gdlg|ig-|igraph|hlpop|emenu|palpop|fontbtn|themebtn)|\bmark\b|\.hl\b|\.qpbar|\.lv\b/;
 
-function thCss(rules, theme) {
+function thCss(rules) {
   let css = '';
   for (const r of rules) {
     if (r.type === 1) {
       let decl = '';
       for (let i = 0; i < r.style.length; i++) {
-        const prop = r.style[i], val = r.style.getPropertyValue(prop), nv = thRemap(val, prop, theme);
+        const prop = r.style[i], val = r.style.getPropertyValue(prop), nv = thRemap(val);
         if (nv !== val) decl += prop + ':' + nv + ' !important;';
       }
-      if (decl && !(theme === 'dark' && TH_SKIP_DARK.test(r.selectorText))) css += r.selectorText + '{' + decl + '}';
+      if (decl) css += r.selectorText + '{' + decl + '}';
     } else if (r.type === 4 || r.type === 12) {   // @media / @supports
       if (r.type === 4 && /print/i.test(r.conditionText || (r.media && r.media.mediaText) || '')) continue;
-      const inner = thCss(r.cssRules, theme);
+      const inner = thCss(r.cssRules);
       if (inner) css += (r.type === 4 ? '@media ' : '@supports ') + (r.conditionText || (r.media && r.media.mediaText) || '') + '{' + inner + '}';
     }
   }
@@ -4175,21 +4230,22 @@ function thCss(rules, theme) {
 
 const TH_ICON = {
   blue: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#4f9be8" stroke="#fff" stroke-width="1.5"/></svg>',
-  maroon: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#a31f3d" stroke="#fff" stroke-width="1.5"/></svg>',
-  dark: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.6 10.6A5.6 5.6 0 0 1 5.4 2.4a5.6 5.6 0 1 0 6.2 8.2z" fill="#fff"/></svg>'
+  maroon: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#a31f3d" stroke="#fff" stroke-width="1.5"/></svg>'
 };
 
 function applyTheme(t, save) {
   if (!THEMES.includes(t)) t = 'blue';
   curTheme = t;
   document.documentElement.setAttribute('data-theme', t);
-  document.documentElement.classList.toggle('th-dark', t === 'dark');
+  // artwork colours: set on the page itself (not in a stylesheet) so the maroon recolouring below never touches them
+  const art = ART_COLORS[t];
+  for (const k in art) document.documentElement.style.setProperty('--art-' + k, art[k]);
   document.getElementById('themeCss')?.remove();   // so the site's own colours are read, not ours
   if (t !== 'blue') {
     let css = '';
     for (const sh of document.styleSheets) {
       let rules = null; try { rules = sh.cssRules; } catch (e) { continue; }   // other websites' stylesheets cannot be read
-      if (rules) css += thCss(rules, t);
+      if (rules) css += thCss(rules);
     }
     const s = document.createElement('style'); s.id = 'themeCss'; s.textContent = css; document.head.appendChild(s);
   }
@@ -4211,7 +4267,7 @@ if (fontFab && fontFab.parentNode && !fontFab.classList.contains('float')) fontF
 else { themeBtn.classList.add('float'); document.body.appendChild(themeBtn); }
 {
   let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
-  applyTheme(THEMES.includes(saved) ? saved : 'blue', false);
+  applyTheme(THEMES.includes(saved) ? saved : 'blue', false);   // an old saved "dark" choice simply falls back to blue
   window.addEventListener('load', () => { if (curTheme !== 'blue') applyTheme(curTheme, false); });   // again once every stylesheet has arrived
 }
 
