@@ -310,10 +310,12 @@ function askAdd(heading, rows, placeholder) {
 .zoomed .wrap > div{max-width:none !important;min-width:0}
 .zoomed .paper{max-width:none !important;width:auto !important}
 
-/* an inline equation is one unbreakable piece: it moves to the next line as a whole, never splits (w | 0) */
-.doc .eqi,.doc .eqi *{overflow-wrap:normal !important;word-break:keep-all !important;hyphens:none !important}
-.doc .eqi{display:inline-block;white-space:nowrap;max-width:100%;vertical-align:baseline}
-#docBody math:not([display="block"]){white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+/* an inline equation behaves like one word: it flows with the line, follows alignment and justification,
+   and moves to the next line as a whole, never splitting (w | 0) */
+.doc .eqi{display:inline;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;hyphens:none;cursor:default}
+.doc .eqi *{overflow-wrap:normal;word-break:keep-all;hyphens:none}
+#docBody math:not([display="block"]){display:inline math;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;vertical-align:baseline;font-family:inherit;font-size:inherit;line-height:inherit;color:inherit}
+.editing .doc math{user-select:all;-webkit-user-select:all}
 `;
   document.head.appendChild(st);
 }
@@ -941,13 +943,24 @@ function fitTools() {
   while (t.scrollWidth > t.clientWidth + 1 && fs > 8) { fs -= 0.5; t.style.setProperty('--tfs', fs + 'px'); }
 }
 window.addEventListener('resize', fitTools);
-// Every inline equation sits in its own unbreakable <span class="eqi">
-function wrapMath() {
-  app.querySelectorAll('#docBody math:not([display="block"])').forEach(m => {
-    if (m.parentElement && m.parentElement.classList.contains('eqi')) return;
-    const w = document.createElement('span'); w.className = 'eqi'; m.before(w); w.appendChild(m);
+
+// Every inline equation sits in its own <span class="eqi"> (one word-like unit). While editing, each equation is
+// locked (contenteditable=false), so styles, alignment and justification treat it as a single character and can
+// never cut into the MathML. Double-click an equation to change it.
+function lockMath(root) {
+  (root || app).querySelectorAll('#docBody math, .doc math').forEach(m => {
+    if (m.getAttribute('display') !== 'block' && !(m.parentElement && m.parentElement.classList.contains('eqi'))) {
+      const w = document.createElement('span'); w.className = 'eqi'; m.before(w); w.appendChild(m);
+    }
+    if (editing) {
+      m.setAttribute('contenteditable', 'false');
+      const p = m.parentElement;
+      if (p && p.classList.contains('eqi')) p.setAttribute('contenteditable', 'false');
+    }
   });
 }
+function wrapMath() { lockMath(); }
+
 function wrapTables() {
   app.querySelectorAll('.doc table').forEach(t => {
     if (!t.parentElement.classList.contains('tw')) { const w = document.createElement('div'); w.className = 'tw'; t.before(w); w.appendChild(t); }
@@ -1057,6 +1070,8 @@ const keepSel = () => {
 const stripGraphs = h => {
   const d = document.createElement('div'); d.innerHTML = h;
   d.querySelectorAll('.igraph').forEach(g => { g.innerHTML = 'Interactive figure'; g.removeAttribute('contenteditable'); g.removeAttribute('style'); });
+  // equations are locked only while editing: remove the lock before saving
+  d.querySelectorAll('math[contenteditable],.eqi[contenteditable]').forEach(x => x.removeAttribute('contenteditable'));
   return d.innerHTML;
 };
 const currentHtml = () => srcMode ? $('srcBox').value : stripGraphs($('docBody').innerHTML);
@@ -1348,6 +1363,7 @@ function applySelect(name, v) {
   else if (name === 'size') setFontSize(+v);
   else if (name === 'lh') selectedBlocks().forEach(b => { b.style.lineHeight = v === '1' ? '' : v; });
   else if (name === 'sp') selectedBlocks().forEach(b => { b.style.marginBottom = v + 'px'; });
+  lockMath($('docBody'));   // keep every equation locked after a style change
 }
 app.addEventListener('change', e => {
   if (!editing || !e.target.closest) return;
@@ -2165,6 +2181,7 @@ async function insertEquation() {
       sel.removeAllRanges(); sel.addRange(c); savedRange = c.cloneRange();
     } else if (root) root.appendChild(frag);
   }
+  lockMath(root);   // the new equation becomes one solid, word-like unit
   scrollTo(0, y);   // closing the dialog and refocusing the page must not move the view
 }
 
@@ -2186,7 +2203,9 @@ app.addEventListener('dblclick', async e => {
   const out = await equationDialog(m);
   if (!out) return;
   if (out.remove) {
-    const p = m.parentElement; m.remove();
+    const holder = m.parentElement && m.parentElement.classList.contains('eqi') ? m.parentElement : null;
+    const p = (holder || m).parentElement;
+    (holder || m).remove();
     if (p && p.tagName === 'P' && !p.textContent.trim() && !p.children.length) p.remove();
     scrollTo(0, y); return;
   }
@@ -2194,7 +2213,8 @@ app.addEventListener('dblclick', async e => {
   const fresh = tmp.firstElementChild;
   if (fresh) {
     m.replaceWith(fresh);
-    const r = document.createRange(); r.setStartAfter(fresh); r.collapse(true);   // caret goes after the equation, so saving returns to this line
+    lockMath(root);   // wrap and lock the updated equation again
+    const r = document.createRange(); r.setStartAfter(fresh.parentElement && fresh.parentElement.classList.contains('eqi') ? fresh.parentElement : fresh); r.collapse(true);   // caret goes after the equation, so saving returns to this line
     const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange();
   }
   scrollTo(0, y);
@@ -3730,7 +3750,7 @@ cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = 'AI';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
-   
+
 /* ==========================================================================
    17. START-UP
    ========================================================================== */
