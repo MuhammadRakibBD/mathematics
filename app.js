@@ -24,6 +24,7 @@
    16c. AI maths tutor (floating chat window)
    16e. Interactive Figure Lab (floating window, for all visitors)
    16f. Font switch (original font / Times New Roman, for all visitors)
+   16g. Colour themes (original blue / maroon / dark mode, for all visitors)
    17. Start-up
    ========================================================================== */
 {
@@ -4019,7 +4020,7 @@ html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Time
 .fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid #fff;border-radius:8px;background:transparent !important;color:#fff !important;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
 .fontbtn:hover{background:transparent !important;opacity:.75}
 .fontbtn.on{background:transparent !important;color:#fff !important;border-color:#fff;text-decoration:underline}
-.fontbtn.float{position:fixed;right:10px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border-radius:50%}
+.fontbtn.float{position:fixed;right:15px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border-radius:50%}
 .fontbtn.float.on{background:transparent !important}
 `;
   document.head.appendChild(st);
@@ -4047,6 +4048,172 @@ fontFab.addEventListener('click', () => setTimesFont(!useTimes()));
   } else { fontFab.classList.add('float'); document.body.appendChild(fontFab); }
 }
 { let saved = null; try { saved = localStorage.getItem(FONT_KEY); } catch (e) {} setTimesFont(saved === 'times'); }
+
+/* ==========================================================================
+   16g. COLOUR THEMES
+   A small round icon in the page heading, right beside the "Aa" font button,
+   for ALL visitors. Each click moves to the next theme:
+     1. Original blue   (the site as it is)
+     2. Maroon          (every blue of the site becomes a matching maroon)
+     3. Dark mode       (dark backgrounds, light text; the floating tools,
+                         dialogs and highlights keep their own light colours)
+   It reads the site's own stylesheets and writes an override stylesheet, so
+   it follows whatever colours index.html uses. The choice is remembered on
+   this device. (If the Aa button floats, this one floats above it.)
+   ========================================================================== */
+const THEME_KEY = 'mathSiteTheme';
+const THEMES = ['blue', 'maroon', 'dark'];
+const THEME_NAMES = {blue: 'Original blue', maroon: 'Maroon', dark: 'Dark mode'};
+let themeBtn = null, curTheme = 'blue';
+
+{
+  const st = document.createElement('style');
+  st.textContent = `
+html.th-dark{color-scheme:dark;background:#12161c}
+html.th-dark body{background-color:#12161c;color:#e4e9f0}
+.themebtn{min-width:36px !important;padding:0 8px !important}
+.themebtn svg{display:block}
+.themebtn.float{bottom:258px}
+`;
+  document.head.appendChild(st);
+}
+
+// ---------- colour maths ----------
+const thRgbToHsl = (r, g, b) => {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+  }
+  return {h, s, l};
+};
+// Reads one colour as written in CSS (#hex, rgb(), hsl(), white, black); null when it cannot be read
+function thParse(tok) {
+  tok = tok.trim().toLowerCase();
+  if (tok === 'white') return {h: 0, s: 0, l: 1, a: 1};
+  if (tok === 'black') return {h: 0, s: 0, l: 0, a: 1};
+  if (tok[0] === '#') {
+    let x = tok.slice(1);
+    if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
+    if (x.length !== 6 && x.length !== 8) return null;
+    const n = [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16));
+    if (n.some(Number.isNaN)) return null;
+    return {...thRgbToHsl(n[0], n[1], n[2]), a: x.length === 8 ? parseInt(x.slice(6, 8), 16) / 255 : 1};
+  }
+  const m = tok.match(/^(rgba?|hsla?)\((.*)\)$/);
+  if (!m) return null;
+  const p = m[2].split(/[\s,\/]+/).filter(Boolean);
+  if (p.length < 3) return null;
+  const a = p[3] === undefined ? 1 : (p[3].endsWith('%') ? parseFloat(p[3]) / 100 : parseFloat(p[3]));
+  if (m[1][0] === 'r') {
+    const n = p.slice(0, 3).map(v => v.endsWith('%') ? parseFloat(v) * 2.55 : parseFloat(v));
+    if (n.some(Number.isNaN) || Number.isNaN(a)) return null;
+    return {...thRgbToHsl(n[0], n[1], n[2]), a};
+  }
+  const h = parseFloat(p[0]), s = parseFloat(p[1]) / 100, l = parseFloat(p[2]) / 100;
+  if ([h, s, l, a].some(Number.isNaN)) return null;
+  return {h: ((h % 360) + 360) % 360, s, l, a};
+}
+const thOut = c => 'hsla(' + c.h.toFixed(0) + ',' + (Math.min(1, Math.max(0, c.s)) * 100).toFixed(1) + '%,' + (Math.min(1, Math.max(0, c.l)) * 100).toFixed(1) + '%,' + (+c.a.toFixed(3)) + ')';
+
+// What a property is for, so dark mode knows whether to darken it (background) or lighten it (text)
+function thRole(prop) {
+  if (/^background/.test(prop)) return 'bg';
+  if (/^(color|fill|stroke|caret-color|text-decoration-color|-webkit-text-fill-color)$/.test(prop)) return 'fg';
+  if (/^(border|outline|column-rule)/.test(prop)) return 'bd';
+  if (/shadow/.test(prop)) return 'sh';
+  if (/^--/.test(prop)) return /bg|back|surface|panel|card|paper/.test(prop) ? 'bg' : /text|ink|fg|font/.test(prop) ? 'fg' : /border|line|rule/.test(prop) ? 'bd' : 'auto';
+  return 'sh';
+}
+function thColor(c, role, theme) {
+  if (theme === 'maroon') {
+    if (c.s > 0.12 && c.h >= 195 && c.h <= 265) return {...c, h: 345, s: Math.min(1, c.s * 1.05)};   // blue family -> maroon, same lightness
+    return c;
+  }
+  // dark mode
+  if (role === 'auto') role = c.l >= 0.6 ? 'bg' : c.l <= 0.4 ? 'fg' : 'sh';
+  if (role === 'bg') {
+    if (c.s >= 0.4 && c.l >= 0.2 && c.l <= 0.65) return {...c, l: c.l * 0.8};                 // accents (header, buttons, progress) stay visible
+    return {...c, s: c.s * 0.8, l: c.l >= 0.5 ? 0.09 + (1 - c.l) * 0.14 : c.l * 0.5};
+  }
+  if (role === 'fg') return c.l < 0.5 ? {...c, l: Math.min(0.95, 0.78 + (0.5 - c.l) * 0.34)} : c;
+  if (role === 'bd') return {...c, l: c.l >= 0.5 ? 0.2 + (1 - c.l) * 0.25 : c.l * 0.8};
+  return c;
+}
+const TH_COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|\b(?:white|black)\b/gi;
+function thRemap(val, prop, theme) {
+  if (!/#|rgb|hsl|white|black/i.test(val)) return val;
+  const keep = []; const v = val.replace(/url\([^)]*\)/gi, m => { keep.push(m); return '\u0000' + (keep.length - 1) + '\u0000'; });
+  const role = thRole(prop);
+  const out = v.replace(TH_COLOR, tok => { const c = thParse(tok); return c ? thOut(thColor(c, role, theme)) : tok; });
+  return out.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
+}
+// Floating tools, dialogs and highlights keep their own (light) colours in dark mode
+const TH_SKIP_DARK = /\.(?:wb|cb|fl|dlg|gdlg|ig-|igraph|hlpop|emenu|palpop|fontbtn|themebtn)|\bmark\b|\.hl\b|\.qpbar|\.lv\b/;
+
+function thCss(rules, theme) {
+  let css = '';
+  for (const r of rules) {
+    if (r.type === 1) {
+      let decl = '';
+      for (let i = 0; i < r.style.length; i++) {
+        const prop = r.style[i], val = r.style.getPropertyValue(prop), nv = thRemap(val, prop, theme);
+        if (nv !== val) decl += prop + ':' + nv + ' !important;';
+      }
+      if (decl && !(theme === 'dark' && TH_SKIP_DARK.test(r.selectorText))) css += r.selectorText + '{' + decl + '}';
+    } else if (r.type === 4 || r.type === 12) {   // @media / @supports
+      if (r.type === 4 && /print/i.test(r.conditionText || (r.media && r.media.mediaText) || '')) continue;
+      const inner = thCss(r.cssRules, theme);
+      if (inner) css += (r.type === 4 ? '@media ' : '@supports ') + (r.conditionText || (r.media && r.media.mediaText) || '') + '{' + inner + '}';
+    }
+  }
+  return css;
+}
+
+const TH_ICON = {
+  blue: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#4f9be8" stroke="#fff" stroke-width="1.5"/></svg>',
+  maroon: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#a31f3d" stroke="#fff" stroke-width="1.5"/></svg>',
+  dark: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.6 10.6A5.6 5.6 0 0 1 5.4 2.4a5.6 5.6 0 1 0 6.2 8.2z" fill="#fff"/></svg>'
+};
+
+function applyTheme(t, save) {
+  if (!THEMES.includes(t)) t = 'blue';
+  curTheme = t;
+  document.documentElement.setAttribute('data-theme', t);
+  document.documentElement.classList.toggle('th-dark', t === 'dark');
+  document.getElementById('themeCss')?.remove();   // so the site's own colours are read, not ours
+  if (t !== 'blue') {
+    let css = '';
+    for (const sh of document.styleSheets) {
+      let rules = null; try { rules = sh.cssRules; } catch (e) { continue; }   // other websites' stylesheets cannot be read
+      if (rules) css += thCss(rules, t);
+    }
+    const s = document.createElement('style'); s.id = 'themeCss'; s.textContent = css; document.head.appendChild(s);
+  }
+  if (themeBtn) {
+    const next = THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
+    themeBtn.innerHTML = TH_ICON[t];
+    themeBtn.title = 'Colour: ' + THEME_NAMES[t] + ' (click for ' + THEME_NAMES[next] + ')';
+    themeBtn.setAttribute('aria-label', 'Colour theme: ' + THEME_NAMES[t] + '. Click to change to ' + THEME_NAMES[next]);
+  }
+  if (save) try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+  // interactive figures take their line colour from the page text: draw them again
+  document.querySelectorAll('#docBody .igraph').forEach(el => { try { mountGraph(el, !!el.closest('.editing')); } catch (e) {} });
+}
+
+themeBtn = document.createElement('button');
+themeBtn.type = 'button'; themeBtn.className = 'fontbtn themebtn';
+themeBtn.addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(curTheme) + 1) % THEMES.length], true));
+if (fontFab && fontFab.parentNode && !fontFab.classList.contains('float')) fontFab.insertAdjacentElement('afterend', themeBtn);   // beside the "Aa" button
+else { themeBtn.classList.add('float'); document.body.appendChild(themeBtn); }
+{
+  let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+  applyTheme(THEMES.includes(saved) ? saved : 'blue', false);
+  window.addEventListener('load', () => { if (curTheme !== 'blue') applyTheme(curTheme, false); });   // again once every stylesheet has arrived
+}
 
 /* ==========================================================================
    16d. STABLE EDITING ENGINE
