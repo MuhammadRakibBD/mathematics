@@ -22,6 +22,7 @@
    16. Whiteboard (floating, draggable, corner-resizable)
    16b. Interactive figures (2D, 3D, complex, manifolds, topology)
    16c. AI maths tutor (floating chat window)
+   16e. Interactive Figure Lab (floating window, for all visitors)
    17. Start-up
    ========================================================================== */
 {
@@ -3816,6 +3817,188 @@ cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = 'AI';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
+
+/* ==========================================================================
+   16e. INTERACTIVE FIGURE LAB
+   A floating window (🔬 button, bottom right, above the 🤖 tutor button) for
+   ALL visitors. Anyone can play with 2D graphs, 3D surfaces / manifolds and
+   complex functions: type equations, change sliders, drag to rotate or pan.
+   Nothing is saved to the page, so it never changes the notes. Drag it by
+   its title bar, resize it from the corner grip. It stays open (with its
+   figure) while you move between pages.
+   ========================================================================== */
+const FL_KEY = 'mathFigLabBox';
+let fl = null, flFab = null;
+
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.flfab{position:fixed;right:15px;bottom:138px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#0f766e;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.flfab:hover{background:#13978c}
+.flfab.on{background:#1f9d55}
+.flwin .wbbar{background:#0f766e}
+.flwin.min .flbody{display:none}
+.flbody{flex:1;min-height:0;overflow:auto;padding:8px 10px 26px;background:#fff;color:#111;font-size:13px;user-select:text;-webkit-user-select:text}
+.flbody input,.flbody select{min-height:28px !important;margin:0 !important;padding:2px 6px;border:1px solid #bbb;border-radius:6px;color:#111;background:#fff;box-sizing:border-box;font-size:13px;width:auto}
+.flbody input[type=color]{width:36px;height:32px;padding:0;border:0;background:none}
+.flbody input[type=checkbox]{min-height:0 !important;width:auto}
+.flbody .flrow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:3px 0}
+.flbody .flbtn{width:auto !important;min-height:26px !important;padding:2px 10px !important;border:1px solid #bbb;border-radius:6px;background:#f2f5f9;color:#111;font-size:12px;cursor:pointer}
+.flbody .flbtn:hover{background:#e3e9f1}
+.flbody .flnote{font-size:12px;color:#b42318;min-height:14px}
+.flbody .flhelp{font-size:11.5px;line-height:1.35;color:#556;margin:4px 0}
+.flbody .igraph{margin:8px 0}
+`;
+  document.head.appendChild(st);
+}
+
+function buildFigLab() {
+  const el = document.createElement('div');
+  el.className = 'wbwin flwin'; el.tabIndex = -1;
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Interactive Figure Lab');
+  el.innerHTML =
+    '<div class="wbbar"><span class="wbttl">🔬 Interactive Figure Lab</span><span class="wbtools"></span>' +
+      '<button type="button" data-t="min" title="Minimise" aria-label="Minimise">–</button>' +
+      '<button type="button" data-t="close" title="Close" aria-label="Close">×</button></div>' +
+    '<div class="flbody">' +
+      '<div class="flrow"><select class="gk" aria-label="Kind of figure"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option></select>' +
+        '<select class="gpre" aria-label="Examples" style="max-width:100%"></select>' +
+        '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"></div>' +
+      '<div class="ge"></div>' +
+      '<button class="flbtn" data-a="ae" type="button">＋ Line</button>' +
+      '<div class="flnote"></div>' +
+      '<div class="gprev"></div>' +
+      '<div class="gp"></div>' +
+      '<div class="flrow" style="font-size:12px">View: x <input class="xa" style="width:56px"> to <input class="xb" style="width:56px"> y <input class="ya" style="width:56px"> to <input class="yb" style="width:56px">' +
+        '<span class="gz">z <input class="za" style="width:56px"> to <input class="zb" style="width:56px"></span> height <input class="hh" style="width:56px"> px' +
+        '<span class="go3"><label style="margin-left:8px"><input class="gwf" type="checkbox"> mesh</label> <label style="margin-left:6px"><input class="gax" type="checkbox"> axes</label></span>' +
+        '<span class="goc" style="margin-left:8px">Show <select class="gm"><option value="dc">Domain colouring</option><option value="map">Image of a grid</option></select></span></div>' +
+      '<details><summary style="cursor:pointer;font-size:12px;color:#334">Help: what can I type?</summary><div class="flhelp"></div></details>' +
+    '</div>' +
+    '<div class="wbgrip" title="Drag to resize" aria-label="Resize the figure lab"></div>';
+  document.body.appendChild(el);
+
+  const q = s => el.querySelector(s);
+  const bar = q('.wbbar'), grip = q('.wbgrip'), ge = q('.ge'), gp = q('.gp'), note = q('.flnote'), prev = q('.gprev'), help = q('.flhelp'), kSel = q('.gk'), pSel = q('.gpre');
+  const fw = makeFloating(el, bar, grip, FL_KEY, 480, 600, 80);
+  let kind = '2d', pstate = {}, shown = null, t = null;
+
+  const HELP = {
+    '2d': 'Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom.',
+    '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider.',
+    'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Hue shows the argument, brightness the size: zeros are dark, poles are bright. Every other letter becomes a slider.'
+  };
+  const loadParams = p => { pstate = {}; Object.entries(isObj(p) ? p : {}).forEach(([n, v]) => { pstate[n] = {v: gNum(v && v.v, 1), min: gNum(v && v.min, -5), max: gNum(v && v.max, 5)}; }); shown = null; };
+  const fixRow = r => {
+    r.querySelector('.gc').style.display = kind === 'cx' ? 'none' : '';
+    r.querySelector('.grg').style.display = kind === 'cx' ? 'none' : 'flex';
+    r.querySelectorAll('.grg input').forEach((x, i) => { x.style.display = i < 2 || kind === '3d' ? '' : 'none'; });
+    r.querySelector('.gs').placeholder = kind === '3d' ? 'z=…  or  (X, Y, Z)' : kind === 'cx' ? 'f(z)=…' : 'y=…';
+  };
+  const addRow = (s, c, rg) => {
+    const r = document.createElement('div'); r.className = 'gr flrow';
+    r.innerHTML = '<input class="gc" type="color">' +
+      '<input class="gs" type="text" spellcheck="false" style="flex:1;min-width:150px;font-family:ui-monospace,Consolas,monospace">' +
+      '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="t or u: from" placeholder="t/u from" style="width:64px"><input title="t or u: to" placeholder="to" style="width:64px"><input title="v: from" placeholder="v from" style="width:64px"><input title="v: to" placeholder="to" style="width:64px"></span>' +
+      '<button class="flbtn" data-a="rx" type="button" title="Remove this line" aria-label="Remove this line">×</button>';
+    r.querySelector('.gc').value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
+    r.querySelector('.gs').value = s || '';
+    (Array.isArray(rg) ? rg : []).forEach((v, i) => { const x = r.querySelectorAll('.grg input')[i]; if (x) x.value = v; });
+    ge.appendChild(r); fixRow(r);
+  };
+  const rows = () => [...ge.querySelectorAll('.gr')].map(r => {
+    const rg = [...r.querySelectorAll('.grg input')].map(x => x.value.trim().slice(0, 40));
+    while (rg.length && !rg[rg.length - 1]) rg.pop();
+    const o = {s: r.querySelector('.gs').value.trim().slice(0, 300), c: r.querySelector('.gc').value};
+    if (rg.length) o.r = rg;
+    return o;
+  }).filter(r => r.s).slice(0, 20);
+  const setView = (w, z, h) => {
+    ['xa', 'xb', 'ya', 'yb'].forEach((k, i) => { q('.' + k).value = w[i]; });
+    q('.za').value = z ? z[0] : -5; q('.zb').value = z ? z[1] : 5;
+    q('.hh').value = h || 360;
+  };
+  const applyKind = () => {
+    kSel.value = kind;
+    pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
+    help.innerHTML = HELP[kind];
+    q('.gz').style.display = kind === '3d' ? '' : 'none';
+    q('.go3').style.display = kind === '3d' ? '' : 'none';
+    q('.goc').style.display = kind === 'cx' ? '' : 'none';
+    ge.querySelectorAll('.gr').forEach(fixRow);
+  };
+  const loadPreset = (k, i) => {
+    const p = G_PRESETS[k][i][1];
+    ge.innerHTML = '';
+    p.e.forEach(e => addRow(e.s, e.c, e.r));
+    setView(p.w || (k === '2d' ? [-10, 10, -6, 6] : [-5, 5, -5, 5]), p.z, 360);
+    loadParams(p.p);
+    q('.gm').value = p.m || 'dc';
+    applyKind(); update();
+  };
+  const syncParams = built => {   // one line of settings for each slider letter
+    const key = built.vars.join(',');
+    if (key === shown) return; shown = key; gp.innerHTML = '';
+    built.vars.forEach(n => {
+      const p = pstate[n] || (pstate[n] = {v: 1, min: -5, max: 5});
+      const r = document.createElement('div'); r.className = 'flrow'; r.style.fontSize = '12px';
+      r.innerHTML = '<b style="width:22px">' + esc(n) + '</b>value <input data-k="v" style="width:60px"> min <input data-k="min" style="width:60px"> max <input data-k="max" style="width:60px">';
+      r.querySelectorAll('input').forEach(i => { i.value = p[i.dataset.k]; i.addEventListener('input', () => { p[i.dataset.k] = gNum(i.value, p[i.dataset.k]); schedule(); }); });
+      gp.appendChild(r);
+    });
+  };
+  const read = () => {
+    const num = k => parseFloat(q('.' + k).value);
+    const w = ['xa', 'xb', 'ya', 'yb'].map(num), e = rows(), built = gBuild({k: kind, e});
+    const p = {}; built.vars.forEach(n => { p[n] = {...(pstate[n] || {v: 1, min: -5, max: 5})}; });
+    const data = {k: kind, t: q('.gt').value.trim().slice(0, 200), h: Math.min(1400, Math.max(160, parseFloat(q('.hh').value) || 360)), w, e, p, pw: 100};
+    if (kind === '3d') { data.z = ['za', 'zb'].map(num); data.wf = q('.gwf').checked; data.ax = q('.gax').checked; }
+    if (kind === 'cx') data.m = q('.gm').value;
+    return {built, data};
+  };
+  const valid = data => data.w.every(Number.isFinite) && data.w[0] < data.w[1] && data.w[2] < data.w[3] && (!data.z || (data.z.every(Number.isFinite) && data.z[0] < data.z[1]));
+  function update() {
+    const {built, data} = read(); syncParams(built);
+    note.textContent = valid(data) ? built.errs.join(' · ') : 'The view needs “from” smaller than “to” (numbers) for x, y' + (kind === '3d' ? ' and z.' : '.');
+    if (!valid(data)) return;
+    prev.innerHTML = '';
+    const fig = document.createElement('div'); fig.className = 'igraph'; fig.style.color = '#111';
+    fig.setAttribute('data-graph', JSON.stringify(data));
+    prev.appendChild(fig); mountGraph(fig, false);
+  }
+  function schedule() { clearTimeout(t); t = setTimeout(update, 150); }
+
+  el.addEventListener('input', schedule);
+  el.addEventListener('change', e => {
+    if (e.target === kSel) { kind = kSel.value; loadPreset(kind, 0); }
+    else if (e.target === pSel && pSel.value !== '') { loadPreset(kind, +pSel.value); pSel.value = ''; }
+  });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
+    if (b.dataset.a === 'ae') { addRow('', '', []); ge.lastChild.querySelector('.gs').focus(); }
+    else if (b.dataset.a === 'rx') { b.closest('.gr').remove(); schedule(); }
+    else if (b.dataset.t === 'close') closeFigLab();
+    else if (b.dataset.t === 'min') { el.classList.toggle('min'); b.textContent = el.classList.contains('min') ? '▢' : '–'; b.title = el.classList.contains('min') ? 'Restore' : 'Minimise'; fw.clamp(); }
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') closeFigLab(); });
+
+  q('.gwf').checked = true; q('.gax').checked = true;
+  loadPreset(kind, 0);
+  fl = {el, focus: () => { const s = q('.gs'); if (s) s.focus(); }};
+}
+
+function closeFigLab() { if (fl) fl.el.hidden = true; flFab?.classList.remove('on'); }
+function toggleFigLab() {
+  if (!fl) buildFigLab();
+  else fl.el.hidden = !fl.el.hidden;
+  flFab.classList.toggle('on', !fl.el.hidden);
+  if (!fl.el.hidden) fl.focus();
+}
+flFab = document.createElement('button');
+flFab.type = 'button'; flFab.className = 'flfab'; flFab.textContent = '🔬';
+flFab.title = 'Interactive Figure Lab: explore 2D graphs, 3D surfaces and complex functions'; flFab.setAttribute('aria-label', 'Open or close the Interactive Figure Lab');
+flFab.addEventListener('click', toggleFigLab);
+document.body.appendChild(flFab);
 
 /* ==========================================================================
    16d. STABLE EDITING ENGINE
