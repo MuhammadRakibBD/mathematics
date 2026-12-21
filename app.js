@@ -438,7 +438,7 @@ const num = id => (NUM || (NUM = buildNum()))[id];
 // ---------- titles (numbers always follow the current order, so they are recomputed for display) ----------
 const renum = (h, no) => no ? String(h).replace(/^(\s*)\d+(?:\.\d+)*(\.?)(?=\s)/, (m, sp, d) => sp + no + d) : h;
 const chTitle = c => renum(ovTitle(c.id, c.title), num(c.id));
-const chShort = c => renum(ov(c.id)?.title ? ovTitle(c.id, c.title) : c.short, num(c.id));
+const chShort = c => renum(ov(c.id)?.title ? esc(textOf(ovTitle(c.id, c.title))) : c.short, num(c.id));
 const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
 const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
 const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.?\s*/, '');
