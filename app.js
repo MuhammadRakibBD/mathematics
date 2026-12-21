@@ -3532,6 +3532,7 @@ async function editGraphEl(el) {
   if (out.remove) el.remove();
   else { el.setAttribute('data-graph', JSON.stringify(out.data)); mountGraph(el, true); }
   scrollTo(0, y);
+}
    
 async function insertGraph() 
 {
