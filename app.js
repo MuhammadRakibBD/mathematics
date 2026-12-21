@@ -4016,9 +4016,9 @@ let fontFab = null;
   const st = document.createElement('style');
   st.textContent = `
 html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Times New Roman",Times,"Liberation Serif",serif !important}
-.fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid currentColor;border-radius:8px;background:transparent !important;color:inherit;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
+.fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid #fff;border-radius:8px;background:transparent !important;color:#fff !important;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
 .fontbtn:hover{background:transparent !important;opacity:.75}
-.fontbtn.on{background:transparent !important;color:#1f9d55;border-color:#1f9d55}
+.fontbtn.on{background:transparent !important;color:#fff !important;border-color:#fff;text-decoration:underline}
 .fontbtn.float{position:fixed;right:15px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border-radius:50%}
 .fontbtn.float.on{background:transparent !important}
 `;
