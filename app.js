@@ -3532,17 +3532,24 @@ async function editGraphEl(el) {
   if (out.remove) el.remove();
   else { el.setAttribute('data-graph', JSON.stringify(out.data)); mountGraph(el, true); }
   scrollTo(0, y);
-}
-async function insertGraph() {
+   
+async function insertGraph() 
+{
   const r = savedRange, y = scrollY;
   const out = await graphDialog(null);
   if (!out || !out.data) return;
-  const html = `<div class="igraph" data-graph="${esc(JSON.stringify(out.data))}">Interactive figure</div><p><br></p>`;
   restore(r);
-  const root = $('docBody'), sel = getSelection();
-  if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
-  else if (root) root.insertAdjacentHTML('beforeend', html);
-  mountGraphs(root, true);
+  const root = $('docBody'); if (!root) return;
+  commit();                                   // so that Undo removes only the figure
+  const fig = document.createElement('div');
+  fig.className = 'igraph';
+  fig.setAttribute('data-graph', JSON.stringify(out.data));
+  const gap = document.createElement('p'); gap.innerHTML = '<br>';   // a line to keep typing on
+  const blk = blockOf(root, getSelection().anchorNode);
+  if (blk) blk.after(fig, gap); else root.append(fig, gap);
+  mountGraph(fig, true);
+  setCaret(gap);
+  commit();
   scrollTo(0, y);
 }
 
