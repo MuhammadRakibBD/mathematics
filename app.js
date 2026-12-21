@@ -70,7 +70,7 @@ let qT;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 const normWs = clean;
-const exec = (c, v) => document.execCommand(c, false, v);
+const exec = (c, v) => editorExec(c, v);
 const sanitize = h => window.DOMPurify
   ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style', 'script', 'iframe', 'form', 'input']})
   : null;
@@ -880,6 +880,7 @@ function page(c, s) {
   sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom(); paintBars();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
   mountGraphs($('docBody'), isEd);
+  if (isEd && !srcMode) initEditor($('docBody'));
 }
 
 // ---------- editor toolbar ----------
@@ -1131,11 +1132,12 @@ async function linkAction() {
   if (!out) return;
   if (a) {
     if (out.remove) a.replaceWith(...Array.from(a.childNodes));
-    else { a.setAttribute('href', out.url); a.textContent = out.text; }
+    else { a.setAttribute('href', out.url); if (out.text !== clean(a.textContent)) a.textContent = out.text; }
     return;
   }
   if (out.remove) return;
   restore(r);
+  if (r && !r.collapsed && out.text === clean(text)) { exec('createLink', out.url); return; }
   const html = '<a href="' + esc(out.url) + '">' + esc(out.text) + '</a>&nbsp;';
   const sel = getSelection();
   if (root && sel.rangeCount && root.contains(sel.anchorNode)) exec('insertHTML', html);
@@ -1361,8 +1363,8 @@ function applySelect(name, v) {
   if (name === 'style') exec('formatBlock', '<' + v + '>');
   else if (name === 'font') cssExec('fontName', v);
   else if (name === 'size') setFontSize(+v);
-  else if (name === 'lh') selectedBlocks().forEach(b => { b.style.lineHeight = v === '1' ? '' : v; });
-  else if (name === 'sp') selectedBlocks().forEach(b => { b.style.marginBottom = v + 'px'; });
+  else if (name === 'lh') leafBlocks().forEach(b => { b.style.lineHeight = v === '1' ? '' : v; });
+  else if (name === 'sp') leafBlocks().forEach(b => { b.style.marginBottom = v + 'px'; });
   lockMath($('docBody'));   // keep every equation locked after a style change
 }
 app.addEventListener('change', e => {
@@ -2167,8 +2169,7 @@ async function insertEquation() {
   const root = $('docBody'), sel = getSelection();
   const inside = root && sel.rangeCount && root.contains(sel.anchorNode);
   if (out.display) {   // a centred equation: let the browser split the paragraph for it
-    const html = '<p>' + out.html + '</p>';
-    if (inside) exec('insertHTML', html); else if (root) root.insertAdjacentHTML('beforeend', html);
+    insertDisplayMath(out.html, inside);
   } else {
     // an equation inside a line is put into the page directly (not with execCommand, which mangles it at the end of a paragraph)
     const t = document.createElement('template');
@@ -2255,7 +2256,7 @@ function wrapRange(root, start, end) {
     if (b <= a || !/\S/.test(n.nodeValue.slice(lo, hi))) continue;
     const par = n.parentElement, mth = par && par.closest('math');
     if (mth && root.contains(mth)) {   // formulas are highlighted as a whole
-      if (!doneMath.has(mth) && !mth.closest('mark.hl')) { doneMath.add(mth); const m = markEl(); mth.before(m); m.appendChild(mth); }
+      if (!doneMath.has(mth) && !mth.closest('mark.hl')) { doneMath.add(mth); const m = markEl(); const u = mth.closest('.eqi') || mth; u.before(m); m.appendChild(u); }
       continue;
     }
     const inMark = par && par.closest('mark.hl');
@@ -3750,6 +3751,343 @@ cbFab.type = 'button'; cbFab.className = 'cbfab'; cbFab.textContent = 'AI';
 cbFab.title = 'Maths tutor: ask a question'; cbFab.setAttribute('aria-label', 'Open or close the maths tutor');
 cbFab.addEventListener('click', toggleChat);
 document.body.appendChild(cbFab);
+
+/* ==========================================================================
+   16d. STABLE EDITING ENGINE
+   Equations stay locked, single units. The browser's own block commands split
+   text around locked elements, so block formatting is done here on the DOM,
+   and inline formatting treats each equation as one ordinary character.
+   ========================================================================== */
+const BLOCKS = 'p,h1,h2,h3,h4,h5,h6,blockquote,li,div,td,th,pre,figcaption';
+const NOT_INLINE = BLOCKS + ',ul,ol,table,hr,dl,figure,details,section,article,math[display="block"]';
+const UNIT = '.eqi,math,.igraph';
+const nativeExec = (c, v) => document.execCommand(c, false, v);
+let undoStack = [], undoAt = -1, undoRoot = null, undoTimer = null, undoWatch = null;
+
+// ---------- positions counted in characters; an equation or picture counts as one ----------
+function atomsOf(root) {
+  const out = [];
+  const walk = n => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { if (c.length) out.push(c); }
+      else if (c.nodeType === 1) { if (c.matches(UNIT + ',img')) out.push(c); else walk(c); }
+    }
+  };
+  walk(root);
+  return out;
+}
+const sizeOf = n => n.nodeType === 3 ? n.length : 1;
+function offsetOf(root, node, off) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  let unit = el && el.closest(UNIT);
+  if (unit && root.contains(unit)) {   // a point inside an equation moves to its edge
+    unit = unit.parentElement.closest('.eqi') || unit;
+    node = unit.parentNode; off = [...node.childNodes].indexOf(unit) + (off ? 1 : 0);
+  }
+  const point = document.createRange(); point.setStart(node, off);
+  const r = document.createRange(); let pos = 0;
+  for (const a of atomsOf(root)) {
+    if (a === node) return pos + off;
+    r.selectNode(a);
+    if (point.compareBoundaryPoints(Range.END_TO_START, r) < 0) break;
+    pos += sizeOf(a);
+  }
+  return pos;
+}
+function pointAt(root, k, isEnd) {
+  let pos = 0;
+  for (const a of atomsOf(root)) {
+    const len = sizeOf(a);
+    if (isEnd ? k <= pos + len : k < pos + len) {
+      if (a.nodeType === 3) return [a, Math.max(0, k - pos)];
+      return [a.parentNode, [...a.parentNode.childNodes].indexOf(a) + (k > pos ? 1 : 0)];
+    }
+    pos += len;
+  }
+  return [root, root.childNodes.length];
+}
+function saveSel(root) {
+  const s = getSelection();
+  if (!s.rangeCount) return null;
+  const r = s.getRangeAt(0);
+  if (!root.contains(r.commonAncestorContainer)) return null;
+  return [offsetOf(root, r.startContainer, r.startOffset), offsetOf(root, r.endContainer, r.endOffset)];
+}
+function loadSel(root, p) {
+  if (!p) return;
+  const r = document.createRange(), collapsed = p[0] === p[1];
+  const a = pointAt(root, p[0], collapsed), b = collapsed ? a : pointAt(root, p[1], true);
+  r.setStart(...a); r.setEnd(...b);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  savedRange = r.cloneRange();
+}
+
+// ---------- repair the structure without changing what is shown ----------
+function tidy(root) {
+  root.querySelectorAll('.eqi .eqi').forEach(x => x.replaceWith(...x.childNodes));
+  root.querySelectorAll('.eqi > math[display="block"]').forEach(m => m.parentElement.replaceWith(m));
+  root.querySelectorAll('.eqi').forEach(x => { if (!x.querySelector('math')) x.replaceWith(...x.childNodes); });
+  // loose text and equations directly in the page become one paragraph per run
+  let run = [];
+  const flush = () => {
+    if (run.some(n => n.nodeType === 1 || n.nodeValue.trim())) {
+      const p = document.createElement('p'); run[0].before(p); p.append(...run);
+    }
+    run = [];
+  };
+  [...root.childNodes].forEach(n => {
+    if (n.nodeType === 3 || (n.nodeType === 1 && !n.matches(NOT_INLINE))) run.push(n); else flush();
+  });
+  flush();
+  // a non-breaking space glued between an equation and a word stops the line from wrapping or justifying
+  root.querySelectorAll('.eqi').forEach(x => {
+    const a = x.nextSibling, b = x.previousSibling;
+    if (a && a.nodeType === 3 && /^\u00a0\S/.test(a.nodeValue)) a.replaceData(0, 1, ' ');
+    if (b && b.nodeType === 3 && /\S\u00a0$/.test(b.nodeValue)) b.replaceData(b.length - 1, 1, ' ');
+  });
+  lockMath(root);
+}
+
+// ---------- undo / redo (our own, because direct DOM changes are invisible to the browser's) ----------
+function snapshot(root) {
+  const c = root.cloneNode(true);
+  c.querySelectorAll('.igraph').forEach(g => { g.innerHTML = ''; });
+  c.querySelectorAll('img.sel').forEach(i => i.classList.remove('sel'));
+  return c.innerHTML;
+}
+function commit() {
+  clearTimeout(undoTimer);
+  if (!undoRoot || !undoRoot.isConnected) return;
+  const html = snapshot(undoRoot), sel = saveSel(undoRoot), cur = undoStack[undoAt];
+  if (cur && cur.html === html) { if (sel) cur.sel = sel; return; }
+  undoStack.splice(undoAt + 1);
+  undoStack.push({html, sel});
+  if (undoStack.length > 150) undoStack.shift();
+  undoAt = undoStack.length - 1;
+}
+function travel(dir) {
+  commit();
+  const next = undoStack[undoAt + dir];
+  if (!next) return;
+  undoAt += dir;
+  undoRoot.innerHTML = next.html;
+  lockMath(undoRoot); mountGraphs(undoRoot, true);
+  undoWatch.takeRecords();
+  undoRoot.focus(); loadSel(undoRoot, next.sel);
+}
+function initEditor(root) {
+  if (!root) return;
+  if (undoWatch) undoWatch.disconnect();
+  clearTimeout(undoTimer);
+  tidy(root);
+  undoRoot = root; undoStack = []; undoAt = -1; commit();
+  undoWatch = new MutationObserver(() => { clearTimeout(undoTimer); undoTimer = setTimeout(commit, 350); });
+  undoWatch.observe(root, {childList: true, subtree: true, characterData: true, attributes: true});
+}
+
+// ---------- block formatting: children are moved, never rebuilt ----------
+function leafBlocks() {
+  const root = $('docBody'), s = getSelection();
+  if (!root || !s.rangeCount) return [];
+  const rg = s.getRangeAt(0);
+  if (!root.contains(rg.commonAncestorContainer)) return [];
+  const end = offsetOf(root, rg.endContainer, rg.endOffset);
+  const all = [...root.querySelectorAll(BLOCKS)].filter(b =>
+    !b.matches('.igraph,.tw') && !b.closest('.eqi,math') && (b.matches('li') || !b.querySelector(BLOCKS)));
+  if (rg.collapsed) {
+    let n = rg.startContainer;
+    while (n && n !== root && !all.includes(n)) n = n.parentNode;
+    return n && n !== root ? [n] : [];
+  }
+  return all.filter(b => rg.intersectsNode(b) && offsetOf(root, b, 0) < end);
+}
+function rename(el, tag) {
+  const n = document.createElement(tag);
+  [...el.attributes].forEach(a => n.setAttribute(a.name, a.value));
+  n.append(...el.childNodes); el.replaceWith(n);
+  return n;
+}
+function setBlockTag(b, tag) {
+  if (b.matches('li,td,th')) {   // keep the cell or list item, change what is inside it
+    const inner = b.querySelector(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > blockquote,:scope > p');
+    if (inner) { if (tag === 'p') inner.replaceWith(...inner.childNodes); else rename(inner, tag); return; }
+    if (tag === 'p') return;
+    const w = document.createElement(tag);
+    w.append(...[...b.childNodes].filter(n => !(n.nodeType === 1 && n.matches('ul,ol'))));
+    b.prepend(w); return;
+  }
+  const q = b.parentElement;
+  if (q.matches('blockquote') && q !== undoRoot && q.children.length === 1) { q.replaceWith(b); }
+  if (b.tagName !== tag.toUpperCase()) rename(b, tag);
+}
+// Splits a list so that "li" can be taken out without moving its neighbours
+function liftItem(li) {
+  const list = li.parentElement, after = list.cloneNode(false);
+  while (li.nextSibling) after.appendChild(li.nextSibling);
+  const outer = list.parentElement;
+  if (outer.matches('li')) {   // nested: go up one level
+    if (after.firstChild) li.appendChild(after);
+    outer.after(li);
+  } else {
+    const p = document.createElement('p');
+    if (li.getAttribute('style')) p.setAttribute('style', li.getAttribute('style'));
+    const sub = [...li.children].filter(c => c.matches('ul,ol'));
+    p.append(...[...li.childNodes].filter(n => !sub.includes(n)));
+    list.after(p); p.after(...sub);
+    if (after.firstChild) (sub[sub.length - 1] || p).after(after);
+    li.remove();
+  }
+  if (!list.firstElementChild) list.remove();
+}
+function toggleList(tag, blocks) {
+  const items = blocks.map(b => b.closest('li') || b);
+  if (items.every(b => b.matches('li') && b.parentElement.matches(tag))) { items.forEach(liftItem); return; }
+  let list = null;
+  items.forEach(b => {
+    if (b.matches('li')) { if (!b.parentElement.matches(tag)) rename(b.parentElement, tag); list = null; return; }
+    const li = document.createElement('li');
+    if (b.getAttribute('style')) li.setAttribute('style', b.getAttribute('style'));
+    li.append(...b.childNodes);
+    const cell = b.matches('td,th');
+    if (!cell && list && list.nextElementSibling === b) { list.appendChild(li); b.remove(); return; }
+    list = document.createElement(tag); list.appendChild(li);
+    if (cell) b.appendChild(list); else b.replaceWith(list);
+  });
+}
+function indentBlock(b, dir) {
+  if (b.matches('li')) {
+    if (dir < 0) { liftItem(b); return; }
+    const prev = b.previousElementSibling;
+    if (!prev) return;
+    let sub = prev.querySelector(':scope > ul,:scope > ol');
+    if (!sub) { sub = b.parentElement.cloneNode(false); prev.appendChild(sub); }
+    sub.appendChild(b); return;
+  }
+  const em = Math.max(0, (parseFloat(b.style.marginLeft) || 0) + 2 * dir);
+  b.style.marginLeft = em ? em + 'em' : '';
+}
+const ALIGN = {justifyLeft: 'left', justifyCenter: 'center', justifyRight: 'right', justifyFull: 'justify'};
+const LISTS = {insertUnorderedList: 'ul', insertOrderedList: 'ol'};
+
+// ---------- inline formatting: every equation is swapped for one private character, then put back ----------
+function withUnits(root, run) {
+  const kept = [];
+  root.querySelectorAll('.eqi,math').forEach(u => {
+    if (u.parentElement.closest('.eqi,math')) return;
+    const mark = document.createTextNode(String.fromCharCode(0xE000 + kept.length));
+    kept.push(u); u.replaceWith(mark);
+  });
+  try { return run(); }
+  finally {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), texts = [];
+    while (walker.nextNode()) texts.push(walker.currentNode);
+    texts.forEach(t => {
+      for (let i = t.length - 1; i >= 0; i--) {
+        const u = kept[t.data.charCodeAt(i) - 0xE000];
+        if (!u) continue;
+        const rest = t.splitText(i); rest.deleteData(0, 1); t.after(u);
+      }
+    });
+  }
+}
+
+// Every formatting command of the toolbar, mini toolbar and keyboard comes through here
+function editorExec(cmd, val) {
+  const root = $('docBody');
+  if (!root || !editing) return nativeExec(cmd, val);
+  if (cmd === 'undo') return travel(-1);
+  if (cmd === 'redo') return travel(1);
+  if (!root.contains(getSelection().anchorNode)) restore(savedRange);
+  if (!root.contains(getSelection().anchorNode)) return false;
+  if (cmd === 'insertHTML') { const ok = nativeExec(cmd, val); lockMath(root); return ok; }
+  commit();
+  const block = cmd === 'formatBlock' || cmd === 'indent' || cmd === 'outdent' || ALIGN[cmd] || LISTS[cmd];
+  if (!block && getSelection().isCollapsed) return nativeExec(cmd, val);   // "type in bold from here"
+  if (block) tidy(root);
+  const sel = saveSel(root);
+  let ok = true;
+  if (block) {
+    const blocks = leafBlocks();
+    if (cmd === 'formatBlock') { const tag = String(val).replace(/[<>]/g, ''); if (tag) blocks.forEach(b => setBlockTag(b, tag)); }
+    else if (LISTS[cmd]) toggleList(LISTS[cmd], blocks);
+    else if (ALIGN[cmd]) blocks.forEach(b => {
+      b.querySelectorAll('[style*="text-align"]').forEach(x => { x.style.textAlign = ''; });
+      b.removeAttribute('align'); b.style.textAlign = ALIGN[cmd];
+    });
+    else blocks.forEach(b => indentBlock(b, cmd === 'indent' ? 1 : -1));
+  } else ok = withUnits(root, () => { loadSel(root, sel); return nativeExec(cmd, val); });
+  lockMath(root);
+  loadSel(root, sel);
+  commit();
+  return ok;
+}
+
+// A display equation gets its own paragraph, splitting the current one at the cursor
+function insertDisplayMath(mathHtml, inside) {
+  const root = $('docBody'); if (!root) return;
+  commit();
+  const p = document.createElement('p'); p.innerHTML = mathHtml;
+  const blk = inside ? leafBlocks()[0] : null;
+  if (!blk) root.appendChild(p);
+  else if (blk.matches('li,td,th')) blk.appendChild(p);
+  else {
+    const rg = getSelection().getRangeAt(0); rg.deleteContents();
+    const tail = document.createRange(); tail.setStart(rg.startContainer, rg.startOffset); tail.setEnd(blk, blk.childNodes.length);
+    const rest = blk.cloneNode(false); rest.appendChild(tail.extractContents());
+    blk.after(p);
+    if (rest.textContent.trim() || rest.querySelector('math,img')) p.after(rest);
+    if (!blk.textContent.trim() && !blk.querySelector('math,img')) blk.remove();
+  }
+  if (!p.nextElementSibling) p.insertAdjacentHTML('afterend', '<p><br></p>');
+  lockMath(root);
+  const c = document.createRange(); c.setStart(p.nextElementSibling, 0); c.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(c); savedRange = c.cloneRange();
+  commit();
+}
+
+// ---------- keyboard and browser-menu formatting ----------
+const inEditor = () => { const r = $('docBody'); return !!(editing && !srcMode && r && r.contains(getSelection().anchorNode)); };
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !inEditor()) return;
+  const k = e.key.toLowerCase();
+  const cmd = k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : e.shiftKey ? null : {y: 'redo', b: 'bold', i: 'italic', u: 'underline'}[k];
+  if (cmd) { e.preventDefault(); editorExec(cmd); }
+}, true);
+const INPUT_CMD = {formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strikeThrough', formatSuperscript: 'superscript', formatSubscript: 'subscript', formatJustifyLeft: 'justifyLeft', formatJustifyCenter: 'justifyCenter', formatJustifyRight: 'justifyRight', formatJustifyFull: 'justifyFull', formatIndent: 'indent', formatOutdent: 'outdent', insertOrderedList: 'insertOrderedList', insertUnorderedList: 'insertUnorderedList', historyUndo: 'undo', historyRedo: 'redo'};
+document.addEventListener('beforeinput', e => {
+  const cmd = INPUT_CMD[e.inputType];
+  if (cmd && inEditor()) { e.preventDefault(); editorExec(cmd); }
+});
+
+// ---------- copy, cut and paste keep equations as equations ----------
+function copySelection(e) {
+  if (!inEditor() || getSelection().isCollapsed) return;
+  const box = document.createElement('div'); box.appendChild(getSelection().getRangeAt(0).cloneContents());
+  if (!box.querySelector('math')) return;
+  box.querySelectorAll('[contenteditable]').forEach(x => x.removeAttribute('contenteditable'));
+  e.clipboardData.setData('text/html', box.innerHTML);
+  box.querySelectorAll('math').forEach(m => { const t = m.getAttribute('data-tex'); if (t) m.replaceWith('$' + t + '$'); });
+  e.clipboardData.setData('text/plain', box.textContent);
+  e.preventDefault();
+  if (e.type === 'cut') { commit(); nativeExec('delete'); commit(); }
+}
+document.addEventListener('copy', copySelection);
+document.addEventListener('cut', copySelection);
+document.addEventListener('paste', e => {
+  const html = e.clipboardData && e.clipboardData.getData('text/html');
+  if (!html || !/<math[\s>]/i.test(html) || !inEditor()) return;
+  const safe = sanitize(html); if (safe === null) return;
+  e.preventDefault(); commit();
+  const root = $('docBody'), rg = getSelection().getRangeAt(0); rg.deleteContents();
+  const t = document.createElement('template'); t.innerHTML = safe.trim();
+  const last = t.content.lastChild; if (!last) return;
+  const blk = [...t.content.children].some(c => c.matches(NOT_INLINE)) ? leafBlocks()[0] : null;
+  if (blk) (blk.closest('ul,ol,table') || blk).after(t.content); else rg.insertNode(t.content);
+  rg.setStartAfter(last); rg.collapse(true);
+  getSelection().removeAllRanges(); getSelection().addRange(rg);
+  tidy(root); commit();
+});
+
 
 /* ==========================================================================
    17. START-UP
