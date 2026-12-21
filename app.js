@@ -3834,7 +3834,7 @@ let fl = null, flFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
-.flfab{position:fixed;right:10px;bottom:138px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#0f766e;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.flfab{position:fixed;right:15px;bottom:138px;z-index:74;width:50px;height:50px;min-height:0 !important;padding:0 !important;border-radius:50%;border:0;background:#0f766e;color:#fff;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 .flfab:hover{background:#13978c}
 .flfab.on{background:#1f9d55}
 .flwin .wbbar{background:#0f766e}
@@ -4019,7 +4019,7 @@ html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Time
 .fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid #fff;border-radius:8px;background:transparent !important;color:#fff !important;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
 .fontbtn:hover{background:transparent !important;opacity:.75}
 .fontbtn.on{background:transparent !important;color:#fff !important;border-color:#fff;text-decoration:underline}
-.fontbtn.float{position:fixed;right:15px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border-radius:50%}
+.fontbtn.float{position:fixed;right:10px;bottom:198px;z-index:74;width:50px !important;height:50px;margin:0;border-radius:50%}
 .fontbtn.float.on{background:transparent !important}
 `;
   document.head.appendChild(st);
