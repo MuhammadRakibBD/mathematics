@@ -2873,10 +2873,11 @@ const G_REAL = {
     sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, floor: Math.floor, ceil: Math.ceil,
     round: Math.round, sign: Math.sign, min: Math.min, max: Math.max, pow: Math.pow, mod: (a, b) => ((a % b) + b) % b},
   cst: {pi: Math.PI, e: Math.E},
-  res: new Set(['x', 'y', 'u', 'v', 't']),   // names that are variables of the picture, not sliders
+  res: new Set(['x', 'y', 'z', 'u', 'v', 't']),   // names that are variables of the picture, not sliders
   get: n => env => env[n],
   par: n => env => env.p[n]
 };
+const G_CMP = {'<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b + 1e-12, '>=': (a, b) => a >= b - 1e-12, '=': (a, b) => Math.abs(a - b) < 1e-9};
 const cxMul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
 const cxDiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
 const cxExp = a => { const r = Math.exp(a[0]); return [r * Math.cos(a[1]), r * Math.sin(a[1])]; };
@@ -2907,7 +2908,7 @@ const G_CPLX = {
 
 // A small, safe expression parser (no eval). Returns {f: env => value, vars: slider letters, used: picture variables}
 function gCompile(src, alg = G_REAL) {
-  const s = String(src).trim().replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi');
+  const s = String(src).trim().replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/≤/g, '<=').replace(/≥/g, '>=');
   if (!s) throw new Error('empty');
   const toks = [], re = /\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z]+)|(.))/y;
   let m;
@@ -2917,7 +2918,7 @@ function gCompile(src, alg = G_REAL) {
       const lo = m[2].toLowerCase();
       if (G_OWN(alg.fn, lo) || G_OWN(alg.cst, lo)) toks.push({id: lo});
       else for (const ch of m[2]) toks.push({id: ch});   // "ax" means a*x
-    } else if (/[-+*\/^(),]/.test(m[3])) toks.push({op: m[3]});
+    } else if (/[-+*\/^(),{}:<>=|]/.test(m[3])) toks.push({op: m[3]});
     else throw new Error('unknown symbol “' + m[3] + '”');
   }
   let i = 0; const vars = new Set(), used = new Set();
@@ -2947,10 +2948,37 @@ function gCompile(src, alg = G_REAL) {
     if (isOp('^')) { i++; const e = unary(); return v => alg.pow(l(v), e(v)); }
     return l;
   };
+  const need = c => { if (!isOp(c)) throw new Error('missing ' + c); i++; };
+  // a value, or a condition such as 0 <= x < 3
+  const cond = () => {
+    let a = expr(); const tests = [];
+    while (isOp('<') || isOp('>') || isOp('=')) {
+      let o = toks[i++].op; if (o !== '=' && isOp('=')) { i++; o += '='; }
+      const l = a, r = expr(), cmp = G_CMP[o]; tests.push(v => cmp(l(v), r(v))); a = r;
+    }
+    return {a, test: tests.length ? v => tests.every(t => t(v)) : null};
+  };
+  // {cond: value, cond: value, otherwise}
+  const piecewise = () => {
+    const parts = [];
+    do {
+      const c = cond();
+      if (!c.test) { parts.push([null, c.a]); continue; }
+      let val = () => 1; if (isOp(':')) { i++; val = expr(); }
+      parts.push([c.test, val]);
+    } while (isOp(',') && ++i);
+    need('}');
+    return v => {
+      for (let k = 0; k < parts.length; k++) if (!parts[k][0] || parts[k][0](v)) { const r = parts[k][1](v); v.br = k; return r; }
+      v.br = -1; return NaN;
+    };
+  };
   const primary = () => {
     const t = toks[i++]; if (!t) throw new Error('the formula ends too early');
     if (t.n !== undefined) { const n = alg.num(t.n); return () => n; }
     if (t.op === '(') { const a = expr(); if (!isOp(')')) throw new Error('missing )'); i++; return a; }
+    if (t.op === '|') { const a = expr(); need('|'); return v => alg.fn.abs(a(v)); }
+    if (t.op === '{' && alg === G_REAL) return piecewise();
     if (t.id) {
       if (G_OWN(alg.fn, t.id)) {
         const f = alg.fn[t.id], args = [];
@@ -2974,8 +3002,8 @@ function gCompile(src, alg = G_REAL) {
 function gSplitTop(s) {
   const out = []; let depth = 0, last = 0;
   for (let i = 0; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')') { if (--depth < 0) return [s]; }
+    if (s[i] === '(' || s[i] === '{') depth++;
+    else if (s[i] === ')' || s[i] === '}') { if (--depth < 0) return [s]; }
     else if (s[i] === ',' && depth === 0) { out.push(s.slice(last, i)); last = i + 1; }
   }
   out.push(s.slice(last));
@@ -2984,11 +3012,39 @@ function gSplitTop(s) {
 const gParts = (s, n) => (s[0] === '(' && s[s.length - 1] === ')') ? (p => p.length === n ? p : null)(gSplitTop(s.slice(1, -1))) : null;
 
 // One typed line -> {k: kind of line, cs: compiled parts}
+// trailing {conditions} restrict where a line is drawn
+function gPeel(s) {
+  s = String(s || '').trim(); const cons = []; let m;
+  while ((m = s.match(/\{([^{}:]*[<>=≤≥][^{}:]*)\}\s*$/))) { cons.unshift(m[1]); s = s.slice(0, m.index).trim(); }
+  return [s, cons];
+}
+// the first =, <, >, <=, >= that is outside all brackets
+function gRel(s) {
+  for (let i = 0, d = 0; i < s.length; i++) {
+    if ('({'.includes(s[i])) d++;
+    else if (')}'.includes(s[i])) d--;
+    else if (!d && '<>=≤≥'.includes(s[i])) {
+      const two = '<>'.includes(s[i]) && s[i + 1] === '=';
+      const op = two ? s[i] + '=' : s[i] === '≤' ? '<=' : s[i] === '≥' ? '>=' : s[i];
+      return {op, l: s.slice(0, i).trim(), r: s.slice(i + (two ? 2 : 1)).trim()};
+    }
+  }
+  return null;
+}
+const gWith = fn => s => { const [body, cons] = gPeel(s), it = fn(body); it.w = cons.map(c => gCompile('{' + c + '}')); return it; };
+const gPass = (it, env) => it.w.every(c => c.f(env) === 1);
 function gItem2(s) {
   s = String(s || '').trim(); let m, p;
-  if ((m = s.match(/^(?:y|f\s*\(\s*x\s*\))\s*=\s*(.+)$/i))) return {k: 'f', cs: [gCompile(m[1])]};
-  if ((m = s.match(/^x\s*=\s*(.+)$/i))) return {k: 'v', cs: [gCompile(m[1])]};
-  if ((m = s.match(/^r\s*=\s*(.+)$/i))) return {k: 'r', cs: [gCompile(m[1])]};         // polar: t is the angle
+  const q = gRel(s);
+  if (q) {
+    if (q.op === '=') {
+      const L = q.l.toLowerCase(), c = gCompile(q.r);
+      if (/^(y|f\s*\(\s*x\s*\))$/.test(L) && !c.used.has('y')) return {k: 'f', cs: [c]};
+      if (L === 'x' && !c.used.has('x') && !c.used.has('y')) return {k: 'v', cs: [c]};
+      if (L === 'r') return {k: 'r', cs: [c]};
+    }
+    return {k: 'rel', op: q.op, cs: [gCompile(q.l), gCompile(q.r)]};
+  }
   if ((p = gParts(s, 2))) { const cs = p.map(x => gCompile(x)); return {k: cs.some(c => c.used.has('t')) ? 'pt' : 'p', cs}; }
   return {k: 'f', cs: [gCompile(s)]};
 }
@@ -3022,13 +3078,13 @@ function gBuild(g) {
     if (!e || !String(e.s || '').trim()) return;
     if (k === 'cx' && items.length) return;   // one function per complex picture
     try {
-      const it = k === '2d' ? gItem2(e.s) : k === '3d' ? gItem3(e.s) : gItemC(e.s);
+      const it = k === '2d' ? gWith(gItem2)(e.s) : k === '3d' ? gWith(gItem3)(e.s) : gItemC(e.s);
       it.col = gColor(e.c);
       it.R = (G_DEF_R[it.k] || []).slice();
       (Array.isArray(e.r) ? e.r : []).slice(0, 4).forEach((str, j) => { if (String(str ?? '').trim() && j < 4) it.R[j] = gConstVal(str, it.R[j]); });
       if (it.R.length >= 2 && !(it.R[0] < it.R[1])) throw new Error('the first range must go from a smaller to a larger number');
       if (it.R.length >= 4 && !(it.R[2] < it.R[3])) throw new Error('the v range must go from a smaller to a larger number');
-      it.cs.forEach(c => c.vars.forEach(v => vars.add(v)));
+      it.cs.concat(it.w || []).forEach(c => c.vars.forEach(v => vars.add(v)));
       items.push(it);
     } catch (err) { errs.push('Line ' + (i + 1) + ': ' + err.message); }
   });
@@ -3037,7 +3093,8 @@ function gBuild(g) {
 
 // 3D: turn every line into small flat pieces (quads, line segments, dots) in data coordinates
 function gMeshAll(built, vals, g) {
-  const out = [], env = {x: 0, y: 0, u: 0, v: 0, t: 0, p: vals};
+  const out = [], env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+  const pass = (it, a, b, c) => { env.x = a; env.y = b; env.z = c; return gPass(it, env); };
   const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : [-5, 5, -5, 5];
   const zr = Array.isArray(g.z) && g.z.length === 2 && g.z.every(Number.isFinite) && g.z[0] < g.z[1] ? g.z : [-Infinity, Infinity];
   const ok = (a, b, c) => Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && Math.abs(a) < 1e6 && Math.abs(b) < 1e6 && Math.abs(c) < 1e6;
@@ -3056,7 +3113,7 @@ function gMeshAll(built, vals, g) {
         for (let j = 0; j <= N; j++) {
           env.y = w[2] + (w[3] - w[2]) * j / N;
           const z = cs[0].f(env);
-          P[i][j] = Number.isFinite(z) && z >= zr[0] && z <= zr[1] ? [env.x, env.y, z] : null;
+          P[i][j] = Number.isFinite(z) && z >= zr[0] && z <= zr[1] && pass(it, env.x, env.y, z) ? [env.x, env.y, z] : null;
         }
       }
       quads(P, rgb);
@@ -3067,7 +3124,7 @@ function gMeshAll(built, vals, g) {
         for (let j = 0; j <= N2; j++) {
           env.v = it.R[2] + (it.R[3] - it.R[2]) * j / N2;
           const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env);
-          P[i][j] = ok(a, b, c) ? [a, b, c] : null;
+          P[i][j] = ok(a, b, c) && pass(it, a, b, c) ? [a, b, c] : null;
         }
       }
       quads(P, rgb);
@@ -3075,13 +3132,13 @@ function gMeshAll(built, vals, g) {
       const N = 600; let prev = null;
       for (let i = 0; i <= N; i++) {
         env.t = it.R[0] + (it.R[1] - it.R[0]) * i / N;
-        const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env), q = ok(a, b, c) ? [a, b, c] : null;
+        const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env), q = ok(a, b, c) && pass(it, a, b, c) ? [a, b, c] : null;
         if (q && prev) out.push({t: 'l', p: [prev, q], rgb});
         prev = q;
       }
     } else if (it.k === 'pp') {
       const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env);
-      if (ok(a, b, c)) out.push({t: 'd', p: [a, b, c], rgb});
+      if (ok(a, b, c) && pass(it, a, b, c)) out.push({t: 'd', p: [a, b, c], rgb});
     }
   });
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -3126,11 +3183,13 @@ function gDraw2(cv, built, view, vals, fg) {
   const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
   const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
   gGrid(c, W, H, view, fg, X, Y);
-  const env = {x: 0, y: 0, u: 0, v: 0, t: 0, p: vals};
+  const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+  const keep = (it, x, y) => { env.x = x; env.y = y; return Number.isFinite(x) && Number.isFinite(y) && gPass(it, env); };
   const line = (N, at) => {   // draws a curve through at(0..N), lifting the pen where it is undefined or jumps
-    c.beginPath(); let pen = false, px = 0, py = 0;
+    c.beginPath(); let pen = false, px = 0, py = 0, br;
     for (let i = 0; i <= N; i++) {
       const q = at(i); if (!q) { pen = false; continue; }
+      if (q[2] !== br) { pen = false; br = q[2]; }   // never join two different pieces
       const a = X(q[0]), b = Y(q[1]);
       if (!isFinite(a) || !isFinite(b) || Math.abs(a) > 1e7 || Math.abs(b) > 1e7) { pen = false; continue; }
       if (!pen || Math.hypot(a - px, b - py) > Math.max(W, H) * 1.5) c.moveTo(a, b); else c.lineTo(a, b);
@@ -3138,21 +3197,75 @@ function gDraw2(cv, built, view, vals, fg) {
     }
     c.stroke();
   };
+  // y = f(x), with open and closed endpoints where a piece starts, stops or jumps
+  const fun = it => {
+    const at = x => {
+      env.x = x; env.br = 0; const y = it.cs[0].f(env), br = env.br; env.y = y;
+      const ok = Number.isFinite(y) && Math.abs(y) < 1e9 && gPass(it, env);
+      return {x, y, ok, key: ok ? br : 'no'};
+    };
+    const n = Math.ceil(W), pts = [], ends = [];
+    for (let i = 0; i <= n; i++) pts.push(at(view.x0 + (view.x1 - view.x0) * i / n));
+    line(n, i => pts[i].ok ? [pts[i].x, pts[i].y, pts[i].key] : null);
+    for (let i = 1; i <= n; i++) {
+      let a = pts[i - 1], b = pts[i];
+      if (a.key === b.key) continue;
+      for (let k = 0; k < 40; k++) { const m = at((a.x + b.x) / 2); if (m.key === a.key) a = m; else b = m; }
+      if (a.ok && b.ok && Math.abs(a.y - b.y) < 1e-4) continue;   // the pieces meet
+      const exact = at(+((a.x + b.x) / 2).toFixed(7));
+      [a, b].forEach(e => { if (e.ok) ends.push([e, exact.ok && Math.abs(exact.y - e.y) < 1e-4]); });
+    }
+    ends.sort((p, q) => p[1] - q[1]).forEach(([e, solid]) => {
+      c.beginPath(); c.arc(X(e.x), Y(e.y), 4.5, 0, Math.PI * 2);
+      c.fillStyle = solid ? it.col : '#fff'; c.fill(); c.stroke();
+    });
+  };
+  // equations like x^2+y^2=9 and shaded inequalities like y <= 2x+1
+  const region = it => {
+    const step = 4, nx = Math.ceil(W / step), ny = Math.ceil(H / step), G = [];
+    const xAt = px => view.x0 + px / sx, yAt = py => view.y0 + (H - py) / sy;
+    const g = (x, y) => { env.x = x; env.y = y; return it.cs[0].f(env) - it.cs[1].f(env); };
+    for (let i = 0; i <= nx; i++) { G[i] = []; for (let j = 0; j <= ny; j++) G[i][j] = g(xAt(i * step), yAt(j * step)); }
+    if (it.op !== '=') {
+      c.globalAlpha = 0.2;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        const x = xAt((i + .5) * step), y = yAt((j + .5) * step);
+        if (G_CMP[it.op](g(x, y), 0) && keep(it, x, y)) c.fillRect(i * step, j * step, step, step);
+      }
+      c.globalAlpha = 1;
+    }
+    const strict = it.op === '<' || it.op === '>';
+    c.beginPath();
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const K = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], P = [];
+      K.forEach((a, k) => {
+        const b = K[(k + 1) % 4], u = G[a[0]][a[1]], v = G[b[0]][b[1]];
+        if (Number.isFinite(u) && Number.isFinite(v) && (u > 0) !== (v > 0)) { const t = u / (u - v); P.push([(a[0] + (b[0] - a[0]) * t) * step, (a[1] + (b[1] - a[1]) * t) * step]); }
+      });
+      for (let k = 0; k + 1 < P.length; k += 2) {
+        const mx = (P[k][0] + P[k + 1][0]) / 2, my = (P[k][1] + P[k + 1][1]) / 2;
+        if (strict && Math.floor((mx + my) / 8) % 2) continue;   // dashed: boundary not included
+        if (!keep(it, xAt(mx), yAt(my))) continue;
+        c.moveTo(P[k][0], P[k][1]); c.lineTo(P[k + 1][0], P[k + 1][1]);
+      }
+    }
+    c.stroke();
+  };
   built.items.forEach(it => {
     c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4; c.lineJoin = 'round';
     try {
-      if (it.k === 'f') {
-        line(Math.ceil(W), i => { const x = view.x0 + (view.x1 - view.x0) * i / Math.ceil(W); env.x = x; const y = it.cs[0].f(env); return Number.isFinite(y) && Math.abs(y) < 1e9 ? [x, y] : null; });
-      } else if (it.k === 'v') {
-        env.x = 0; const xv = it.cs[0].f(env);
-        if (isFinite(xv)) { c.beginPath(); c.moveTo(X(xv), 0); c.lineTo(X(xv), H); c.stroke(); }
+      if (it.k === 'rel') region(it);
+      else if (it.k === 'f') fun(it);
+      else if (it.k === 'v') {
+        env.x = 0; const xv = it.cs[0].f(env), n = Math.ceil(H);
+        line(n, i => { const y = view.y0 + (view.y1 - view.y0) * i / n; return keep(it, xv, y) ? [xv, y] : null; });
       } else if (it.k === 'p') {
         const a = it.cs[0].f(env), b = it.cs[1].f(env);
-        if (isFinite(a) && isFinite(b)) { c.beginPath(); c.arc(X(a), Y(b), 5, 0, Math.PI * 2); c.fill(); }
+        if (keep(it, a, b)) { c.beginPath(); c.arc(X(a), Y(b), 5, 0, Math.PI * 2); c.fill(); }
       } else if (it.k === 'pt') {
-        line(1200, i => { env.t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; const a = it.cs[0].f(env), b = it.cs[1].f(env); return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null; });
+        line(1200, i => { env.t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; const a = it.cs[0].f(env), b = it.cs[1].f(env); return keep(it, a, b) ? [a, b] : null; });
       } else if (it.k === 'r') {
-        line(1200, i => { const t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; env.t = t; const r = it.cs[0].f(env); return Number.isFinite(r) ? [r * Math.cos(t), r * Math.sin(t)] : null; });
+        line(1200, i => { const t = it.R[0] + (it.R[1] - it.R[0]) * i / 1200; env.t = t; const r = it.cs[0].f(env); const x = r * Math.cos(t), y = r * Math.sin(t); return keep(it, x, y) ? [x, y] : null; });
       }
     } catch (e) {}
   });
@@ -3417,6 +3530,11 @@ const mountGraphs = (root, edit) => { if (root) root.querySelectorAll('.igraph')
 const G_T = ['0', '2*pi'], G_UV = ['0', '2*pi', '0', '2*pi'];
 const G_PRESETS = {
   '2d': [
+    ['Piecewise function', {w: [-6, 6, -4, 8], e: [{s: 'y={x<0: -x, 0<=x<2: x^2, x>=2: 6-x}'}]}],
+    ['Taxi fare (step function)', {w: [-1, 8, -20, 220], e: [{s: 'y={0<x<=2: 60, x>2: 60+20*ceil(x-2)}'}]}],
+    ['Progressive tax (slabs)', {w: [-5, 100, -2, 20], e: [{s: 'y={0<=x<=30: 0, 30<x<=60: 0.1*(x-30), x>60: 3+0.2*(x-60)}'}]}],
+    ['Feasible region (production limits)', {w: [-2, 12, -2, 12], e: [{s: 'y<=10-x {x>=0} {y>=0} {y<=14-2x}'}, {s: '2x+y=14 {x>=0} {y>=0}', c: '#c74440'}, {s: 'x+y=10 {x>=0} {y>=0}', c: '#388c46'}]}],
+    ['Projectile until it lands', {w: [-2, 45, -2, 16], e: [{s: 'y=x*tan(a)-9.8*x^2/(2*v^2*cos(a)^2) {x>=0} {y>=0}'}], p: {a: {v: 0.8, min: 0.1, max: 1.5}, v: {v: 19, min: 5, max: 20}}}],
     ['Parabola (sliders a, b)', {w: [-6, 6, -4, 8], e: [{s: 'y=a*x^2+b'}], p: {a: {v: 1, min: -3, max: 3}, b: {v: 0, min: -4, max: 4}}}],
     ['Sine wave (sliders a, b)', {w: [-10, 10, -4, 4], e: [{s: 'y=a*sin(b*x)'}], p: {a: {v: 2, min: -4, max: 4}, b: {v: 1, min: 0, max: 5}}}],
     ['Circle (parametric)', {w: [-6, 6, -4, 4], e: [{s: '(3*cos(t), 3*sin(t))', r: G_T}]}],
@@ -3510,7 +3628,7 @@ function graphDialog(existing) {
     q('.gtt').textContent = g0 ? 'Edit interactive figure' : 'New interactive figure';
 
     const HELP = {
-      '2d': 'Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
+      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
       '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
       'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
     };
@@ -3959,7 +4077,7 @@ function buildFigLab() {
   let kind = '2d', pstate = {}, shown = null, t = null;
 
   const HELP = {
-    '2d': 'Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom.',
+    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom.',
     '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider.',
     'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Hue shows the argument, brightness the size: zeros are dark, poles are bright. Every other letter becomes a slider.'
   };
