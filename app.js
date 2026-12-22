@@ -5375,6 +5375,665 @@ G_PRESETS.tf = [
 
 
 /* ==========================================================================
+   16j. LINEAR AND ABSTRACT ALGEBRA (more line types for Transformations)
+   Vector spaces, span, basis, kernel and image, norms, metrics, inner
+   products, function and Hilbert spaces, groups and rings.
+   ========================================================================== */
+{
+  const RED = '#c74440', GREEN = '#388c46', BLUE = '#2d70b3', PURPLE = '#6042a6', ORANGE = '#fa7e19', GREY = '#888888';
+  const num = v => Number.isFinite(v) ? String(+v.toFixed(3)) : '–';
+  const vec = v => '(' + v.map(num).join(', ') + ')';
+  const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number.isFinite(v) ? v : lo)));
+  const sl = (v, min, max, step) => ({v, min, max, step});
+  const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+  const mod = (a, n) => ((a % n) + n) % n;
+
+  // counts: how many numbers the line may have; own: built-in sliders; ints: {position: slider} for whole numbers
+  const TYPES = {
+    span:        {counts: [4, 6, 9], own: {a: sl(1, -3, 3, 0.05), b: sl(1, -3, 3, 0.05), c: sl(1, -3, 3, 0.05)}},
+    basis:       {counts: [6]},
+    kernel:      {counts: [4, 9]},
+    linear3:     {counts: [9], own: {s: sl(1, 0, 1, 0.01)}},
+    svd:         {counts: [4], own: {s: sl(1, 0, 1, 0.01)}},
+    compose:     {counts: [8], own: {s: sl(1, 0, 1, 0.01)}},
+    quadform:    {counts: [3]},
+    quotient:    {counts: [4], own: {s: sl(0, -3, 3, 0.05)}},
+    dual:        {counts: [2]},
+    norm:        {counts: [0], own: {p: sl(2, 0.3, 12, 0.05)}},
+    metric:      {counts: [2], name: ['euclidean', 'taxicab', 'chebyshev', 'railway', 'discrete'], own: {r: sl(2, 0.1, 6, 0.05)}},
+    inner:       {counts: [4, 7]},
+    gramschmidt: {counts: [4, 9], own: {k: sl(9, 1, 9, 1)}},
+    funcspace:   {fn: 2, range: [-Math.PI, Math.PI], own: {a: sl(1, -3, 3, 0.05), b: sl(1, -3, 3, 0.05)}},
+    funcdist:    {fn: 2, range: [0, 1]},
+    hilbert:     {fn: 1, range: [-1, 1], own: {N: sl(3, 0, 20, 1)}},
+    zn:          {counts: [2], ints: {0: sl(12, 1, 60, 1), 1: sl(3, 0, 60, 1)}},
+    dihedral:    {counts: [1], ints: {0: sl(4, 3, 12, 1)}, own: {k: sl(1, 0, 11, 1), m: sl(0, 0, 1, 1)}},
+    perm:        {counts: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], own: {j: sl(1, 1, 12, 1)}},
+    cayley:      {counts: [1], name: ['add', 'units'], ints: {0: sl(6, 2, 24, 1)}},
+    ring:        {counts: [1], ints: {0: sl(6, 2, 20, 1)}},
+    hom:         {counts: [3], ints: {0: sl(12, 1, 36, 1), 1: sl(4, 1, 36, 1), 2: sl(1, 0, 36, 1)}}
+  };
+  const NAMES = Object.keys(TYPES);
+
+  const build0 = tfBuild, draw0 = tfDraw;
+
+  tfBuild = g => {
+    const e = (Array.isArray(g.e) ? g.e : []).find(x => x && String(x.s || '').trim());
+    const m = e && String(e.s).match(/^\s*([a-z0-9]+)\s*:?\s*(.*)$/i);
+    const t = m && m[1].toLowerCase();
+    if (!t || !Object.prototype.hasOwnProperty.call(TYPES, t)) return build0(g);
+    const out = {k: 'tf', items: [], vars: [], defs: {}, errs: []}, T = TYPES[t];
+    try {
+      let rest = m[2].trim(), name = '';
+      if (T.name) {
+        const bits = gSplitTop(rest);
+        name = String(bits.shift() || '').trim().toLowerCase();
+        if (!T.name.includes(name)) throw new Error(t + ': begin with one of ' + T.name.join(', '));
+        rest = bits.join(',');
+      }
+      let parts;
+      if (T.fn) {
+        parts = rest.split(';').filter(s => s.trim());
+        if (parts.length !== T.fn) throw new Error(t + ': give ' + T.fn + ' function(s) of t' + (T.fn > 1 ? ' separated by ;' : ''));
+      } else {
+        parts = rest ? gSplitTop(rest.replace(/;/g, ',')).filter(s => String(s).trim()) : [];
+        if (!T.counts.includes(parts.length)) throw new Error(t + ': needs ' + (T.counts.length > 4 ? T.counts[0] + ' to ' + T.counts[T.counts.length - 1] : T.counts.join(' or ')) + ' numbers, found ' + parts.length);
+      }
+      const cs = parts.map(p => gCompile(p)), vars = new Set(), own = T.own || {};
+      cs.forEach(c => {
+        c.vars.forEach(v => vars.add(v));
+        const bad = [...c.used].find(v => !T.fn || v !== 't');
+        if (bad) throw new Error('“' + bad + '” cannot be used here' + (T.fn ? ' (write the function with t)' : ' (enter numbers or slider letters)'));
+      });
+      Object.keys(own).forEach(n => { if (vars.has(n)) throw new Error('the letter ' + n + ' is reserved for a built-in slider'); });
+      // the c slider of span: only exists when there is a third vector
+      const ownNames = Object.keys(own).filter(n => !(t === 'span' && n === 'c' && parts.length === 4));
+      ownNames.forEach(n => { out.defs[n] = {...own[n]}; });
+      if (t === 'gramschmidt') { const n = parts.length === 9 ? 3 : 2; out.defs.k = sl(n, 1, n, 1); }
+      Object.entries(T.ints || {}).forEach(([i, d]) => {
+        const s = String(parts[i]).trim();
+        if (/^[A-Za-z]+$/.test(s) && vars.has(s)) out.defs[s] = {...d};
+      });
+      const R = (T.range || []).slice();
+      if (R.length) (Array.isArray(e.r) ? e.r : []).slice(0, 2).forEach((v, i) => { if (String(v ?? '').trim()) R[i] = gConstVal(v, R[i]); });
+      if (R.length && !(R[0] < R[1])) throw new Error('“from” must be smaller than “to”');
+      out.vars = ownNames.concat([...vars].sort());
+      out.items = [{t, cs, R, name, col: gColor(e.c)}];
+    } catch (err) { out.errs.push(err.message); }
+    return out;
+  };
+
+  // ---------- small linear algebra ----------
+  const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0);
+  const rref = M => {   // rows of numbers -> {rank, pivots, null: basis of the kernel}
+    const A = M.map(r => r.slice()), rows = A.length, cols = A[0].length, pivots = [];
+    const tol = 1e-9 * Math.max(1, ...A.flat().map(Math.abs));
+    let r = 0;
+    for (let c = 0; c < cols && r < rows; c++) {
+      let best = r;
+      for (let i = r + 1; i < rows; i++) if (Math.abs(A[i][c]) > Math.abs(A[best][c])) best = i;
+      if (Math.abs(A[best][c]) <= tol) continue;
+      [A[r], A[best]] = [A[best], A[r]];
+      const p = A[r][c]; A[r] = A[r].map(x => x / p);
+      for (let i = 0; i < rows; i++) if (i !== r) { const f = A[i][c]; A[i] = A[i].map((x, j) => x - f * A[r][j]); }
+      pivots.push(c); r++;
+    }
+    const ker = [];
+    for (let f = 0; f < cols; f++) {
+      if (pivots.includes(f)) continue;
+      const v = Array(cols).fill(0); v[f] = 1;
+      pivots.forEach((c, i) => { v[c] = -A[i][f]; });
+      ker.push(v);
+    }
+    return {rank: r, pivots, null: ker};
+  };
+  const columns = M => M[0].map((_, j) => M.map(r => r[j]));
+  const apply = (M, v) => M.map(r => dot(r, v));
+  const square = q => { const n = Math.round(Math.sqrt(q.length)); return Array.from({length: n}, (_, i) => q.slice(i * n, i * n + n)); };
+  const orth = vs => {   // orthonormal basis of the span
+    const out = [];
+    vs.forEach(v => {
+      let w = v.slice();
+      out.forEach(e => { const k = dot(w, e); w = w.map((x, i) => x - k * e[i]); });
+      const n = Math.sqrt(dot(w, w));
+      if (n > 1e-7) out.push(w.map(x => x / n));
+    });
+    return out;
+  };
+
+  // ---------- drawing helpers ----------
+  // fits the view box into (left, 0, width, height); dragging moves by exactly the distance dragged
+  const frame = (ctx, left, width, height, limit = 6) => {
+    const {c, W, H, view, home, fg} = ctx;
+    const zoom = (view.x1 - view.x0) / (home.x1 - home.x0), base = Math.min(width / (2 * limit), height / (2 * limit * 0.72)), k = base / zoom;
+    const pk = W / (view.x1 - view.x0);
+    const ox = left + width / 2 - ((view.x0 + view.x1) / 2 - (home.x0 + home.x1) / 2) * pk;
+    const oy = height / 2 + ((view.y0 + view.y1) / 2 - (home.y0 + home.y1) / 2) * pk;
+    const P = (x, y) => [ox + x * k, oy - y * k];
+    const seg = (a, b, col, w = 2, al = 1) => { c.strokeStyle = col; c.lineWidth = w; c.globalAlpha = al; c.beginPath(); c.moveTo(...P(...a)); c.lineTo(...P(...b)); c.stroke(); c.globalAlpha = 1; };
+    const poly = (pts, col, al = 0.2, edge = true) => {
+      c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(...p))); c.closePath();
+      c.fillStyle = col; c.globalAlpha = al; c.fill(); c.globalAlpha = 1;
+      if (edge) { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); }
+    };
+    const dotAt = (p, col, r = 4) => { c.fillStyle = col; c.beginPath(); c.arc(...P(...p), r, 0, G_2PI); c.fill(); };
+    const text = (s, p, col = fg) => { const [x, y] = P(...p); c.fillStyle = col; c.font = 'bold 13px sans-serif'; c.fillText(s, x + 6, y - 6); };
+    const arrow = (v, col, label, from = [0, 0], w = 3) => {
+      const to = [from[0] + v[0], from[1] + v[1]], a = P(...from), b = P(...to), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1) { dotAt(to, col); if (label) text(label, to, col); return; }
+      seg(from, to, col, w);
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, h = Math.min(11, L);
+      c.fillStyle = col; c.beginPath(); c.moveTo(...b);
+      c.lineTo(b[0] - h * ux + h * 0.45 * uy, b[1] - h * uy - h * 0.45 * ux);
+      c.lineTo(b[0] - h * ux - h * 0.45 * uy, b[1] - h * uy + h * 0.45 * ux); c.fill();
+      if (label) text(label, to, col);
+    };
+    const line = (p, v, col, w = 2, al = 1) => { const n = Math.hypot(...v); if (n < 1e-9) return; const u = [v[0] / n * 60, v[1] / n * 60]; seg([p[0] - u[0], p[1] - u[1]], [p[0] + u[0], p[1] + u[1]], col, w, al); };
+    const grid = () => { for (let i = -12; i <= 12; i++) { seg([i, -12], [i, 12], fg, 1, i ? 0.1 : 0.45); seg([-12, i], [12, i], fg, 1, i ? 0.1 : 0.45); } };
+    const clip = fn => { c.save(); c.beginPath(); c.rect(left, 0, width, height); c.clip(); fn(); c.restore(); };
+    return {P, k, seg, poly, dotAt, text, arrow, line, grid, clip};
+  };
+
+  // 3D: drag turns the picture, ＋ and − zoom
+  const space = (ctx, left, width, height, limit) => {
+    const {c, W, view, home, fg} = ctx, hw = home.x1 - home.x0;
+    const zoom = (view.x1 - view.x0) / hw;
+    const yaw = -0.7 - ((view.x0 + view.x1) - (home.x0 + home.x1)) / 2 / hw * 6;
+    const pitch = Math.max(-1.5, Math.min(1.5, 0.45 + ((view.y0 + view.y1) - (home.y0 + home.y1)) / 2 / hw * 6));
+    const k = Math.min(width, height) / (2.6 * limit) / zoom;
+    const P = ([x, y, z]) => {
+      const X = x * Math.cos(yaw) - y * Math.sin(yaw), Y = x * Math.sin(yaw) + y * Math.cos(yaw);
+      return [left + width / 2 + X * k, height / 2 - (z * Math.cos(pitch) + Y * Math.sin(pitch)) * k];
+    };
+    const seg = (a, b, col, w = 2, al = 1) => { c.strokeStyle = col; c.lineWidth = w; c.globalAlpha = al; c.beginPath(); c.moveTo(...P(a)); c.lineTo(...P(b)); c.stroke(); c.globalAlpha = 1; };
+    const poly = (pts, col, al = 0.2) => { c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(p))); c.closePath(); c.fillStyle = col; c.globalAlpha = al; c.fill(); c.globalAlpha = 1; };
+    const arrow = (v, col, label, from = [0, 0, 0], w = 3) => {
+      const to = v.map((x, i) => x + from[i]), a = P(from), b = P(to), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      seg(from, to, col, w);
+      c.fillStyle = col;
+      if (L > 1) {
+        const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, h = Math.min(11, L);
+        c.beginPath(); c.moveTo(...b); c.lineTo(b[0] - h * ux + h * 0.45 * uy, b[1] - h * uy - h * 0.45 * ux); c.lineTo(b[0] - h * ux - h * 0.45 * uy, b[1] - h * uy + h * 0.45 * ux); c.fill();
+      }
+      if (label) { c.font = 'bold 13px sans-serif'; c.fillText(label, b[0] + 6, b[1] - 6); }
+    };
+    const axes = () => ['x', 'y', 'z'].forEach((n, i) => {
+      const a = [0, 0, 0], b = [0, 0, 0]; a[i] = -limit; b[i] = limit; seg(a, b, fg, 1, 0.35);
+      const [x, y] = P(b); c.fillStyle = fg; c.font = '12px sans-serif'; c.fillText(n, x + 3, y);
+    });
+    // draw a subspace with orthonormal basis B (1 line, 2 plane, 3 all of space)
+    const subspace = (B, col) => {
+      const R = limit * 0.85;
+      if (B.length === 1) seg(B[0].map(x => -R * x), B[0].map(x => R * x), col, 4, 0.8);
+      else if (B.length === 2) {
+        const at = (s, t) => B[0].map((x, i) => s * x + t * B[1][i]);
+        poly([at(-R, -R), at(R, -R), at(R, R), at(-R, R)], col, 0.18);
+        for (let i = -4; i <= 4; i++) { const s = i * R / 4; seg(at(s, -R), at(s, R), col, 1, 0.35); seg(at(-R, s), at(R, s), col, 1, 0.35); }
+      } else if (B.length === 3) {
+        const q = R * 0.8;
+        for (const i of [-q, q]) for (const j of [-q, q]) { seg([i, j, -q], [i, j, q], col, 1, 0.5); seg([i, -q, j], [i, q, j], col, 1, 0.5); seg([-q, i, j], [q, i, j], col, 1, 0.5); }
+      }
+    };
+    const clip = fn => { c.save(); c.beginPath(); c.rect(left, 0, width, height); c.clip(); fn(); c.restore(); };
+    return {P, seg, poly, arrow, axes, subspace, clip};
+  };
+
+  // wrapped text on a soft panel at the bottom; returns nothing
+  const info = (ctx, lines) => {
+    const {c, W, H, fg} = ctx;
+    c.font = '13px sans-serif';
+    const rows = [];
+    lines.forEach(s => {
+      let row = '';
+      String(s).split(' ').forEach(word => {
+        const next = row ? row + ' ' + word : word;
+        if (row && c.measureText(next).width > W - 24) { rows.push(row); row = word; } else row = next;
+      });
+      rows.push(row);
+    });
+    const h = rows.length * 17 + 8, rgb = String(fg).match(/\d+/g) || [0, 0, 0], light = +rgb[0] + +rgb[1] + +rgb[2] > 380;
+    c.fillStyle = light ? 'rgba(20,24,34,.85)' : 'rgba(255,255,255,.88)'; c.fillRect(0, H - h, W, h);
+    c.fillStyle = fg; rows.forEach((r, i) => c.fillText(r, 10, H - h + 17 + i * 17));
+  };
+  // room kept free for that panel
+  const room = ctx => ctx.H - (ctx.W < 500 ? 120 : 80);
+  const caption = (ctx, s, x, y = 18) => { const {c, fg} = ctx; c.font = 'bold 13px sans-serif'; c.fillStyle = fg; c.fillText(s, x, y); };
+
+  const table = (ctx, labels, cell, colourOf, ringOf) => {
+    const {c, W, fg} = ctx, n = labels.length, size = Math.min((W - 90) / (n + 1), (room(ctx) - 12) / (n + 1), 46);
+    const left = (W - size * (n + 1)) / 2, top = 8;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = Math.max(8, Math.min(15, size * 0.45)) + 'px sans-serif';
+    for (let i = -1; i < n; i++) for (let j = -1; j < n; j++) {
+      const x = left + (j + 1) * size, y = top + (i + 1) * size;
+      if (i >= 0 && j >= 0) { const v = cell(labels[i], labels[j]); c.fillStyle = colourOf(v, labels[i], labels[j]); c.fillRect(x, y, size - 1, size - 1); c.fillStyle = '#111'; c.fillText(v, x + size / 2, y + size / 2); }
+      else if (i >= 0 || j >= 0) { const v = labels[Math.max(i, j)]; const ring = ringOf && ringOf(v); if (ring) { c.fillStyle = ring; c.fillRect(x, y, size - 1, size - 1); } c.fillStyle = ring ? '#fff' : fg; c.fillText(v, x + size / 2, y + size / 2); }
+    }
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  };
+
+  const integrate = (a0, a1, f, M = 1200) => { const d = (a1 - a0) / M; let s = 0; for (let i = 0; i < M; i++) { const v = f(a0 + (i + 0.5) * d); if (Number.isFinite(v)) s += v; } return s * d; };
+
+  // ---------- one drawing routine per type; q = the numbers typed, vals = slider values ----------
+  const DRAW = {
+    span(ctx, q, vals) {
+      const three = q.length === 9, vs = [];
+      for (let i = 0; i < q.length; i += three ? 3 : 2) vs.push(q.slice(i, i + (three ? 3 : 2)));
+      const names = ['v₁', 'v₂', 'v₃'], cols = [RED, GREEN, PURPLE], co = [vals.a ?? 1, vals.b ?? 1, vals.c ?? 1];
+      const sum = vs[0].map((_, i) => vs.reduce((s, v, j) => s + co[j] * v[i], 0));
+      const rank = rref(vs).rank, indep = rank === vs.length;
+      if (three) {
+        const S = space(ctx, 0, ctx.W, room(ctx), 5);
+        S.clip(() => { S.axes(); S.subspace(orth(vs), ctx.col); vs.forEach((v, i) => S.arrow(v, cols[i], names[i])); S.arrow(sum, ORANGE, 'w'); });
+      } else {
+        const F = frame(ctx, 0, ctx.W, room(ctx));
+        F.clip(() => {
+          F.grid();
+          if (rank === 1) F.line([0, 0], vs.find(v => Math.hypot(...v) > 1e-9), ctx.col, 7, 0.3);
+          if (rank === 2) F.poly([[-30, -30], [30, -30], [30, 30], [-30, 30]], ctx.col, 0.08, false);
+          let at = [0, 0];
+          vs.forEach((v, j) => { const s = [co[j] * v[0], co[j] * v[1]]; F.arrow(s, cols[j], '', at, 1.5); at = [at[0] + s[0], at[1] + s[1]]; });
+          vs.forEach((v, i) => F.arrow(v, cols[i], names[i])); F.arrow(sum, ORANGE, 'w');
+        });
+      }
+      const what = ['only the zero vector', 'a line through 0', 'a plane through 0', 'all of R³'][rank];
+      info(ctx, ['w = ' + co.slice(0, vs.length).map((k, i) => num(k) + '·' + names[i]).join(' + ') + ' = ' + vec(sum),
+        'Span = ' + what + ', dim = ' + rank + '.  The vectors are linearly ' + (indep ? 'independent (a basis of their span).' : 'dependent.')]);
+    },
+    basis(ctx, q) {
+      const [a, b, c2, d, x, y] = q, det = a * d - c2 * b, F = frame(ctx, 0, ctx.W, room(ctx));
+      const ok = Math.abs(det) > 1e-9, s = (x * d - c2 * y) / det, t = (a * y - x * b) / det;
+      F.clip(() => {
+        F.grid();
+        if (ok) {
+          for (let i = -10; i <= 10; i++) { F.line([i * a, i * b], [c2, d], ctx.col, 1, i ? 0.35 : 0.9); F.line([i * c2, i * d], [a, b], ctx.col, 1, i ? 0.35 : 0.9); }
+          F.arrow([s * a, s * b], RED, '', [0, 0], 1.5); F.arrow([t * c2, t * d], GREEN, '', [s * a, s * b], 1.5);
+        }
+        F.arrow([a, b], RED, 'b₁'); F.arrow([c2, d], GREEN, 'b₂'); F.arrow([x, y], ORANGE, 'v');
+      });
+      info(ctx, ok ? ['Standard basis: v = ' + vec([x, y]) + '.   New basis B = {b₁, b₂}: [v]_B = ' + vec([s, t]), 'So v = ' + num(s) + '·b₁ + ' + num(t) + '·b₂. Two independent vectors in R²: dimension 2.']
+        : ['b₁ and b₂ are parallel, so they are NOT a basis of R²: the coordinates of v do not exist or are not unique.']);
+    },
+    kernel(ctx, q) {
+      const M = square(q), n = M.length, R = rref(M), ker = R.null, im = R.pivots.map(j => columns(M)[j]);
+      const h = room(ctx), half = ctx.W / 2;
+      if (n === 2) {
+        const A = frame(ctx, 0, half, h, 4), B = frame(ctx, half, half, h, 4);
+        A.clip(() => {
+          A.grid();
+          if (ker.length === 2) A.poly([[-30, -30], [30, -30], [30, 30], [-30, 30]], RED, 0.2, false);
+          if (ker.length === 1) {
+            const v = ker[0];
+            for (let i = -8; i <= 8; i++) if (i) A.line([-i * v[1] / Math.hypot(...v), i * v[0] / Math.hypot(...v)], v, GREY, 1, 0.5);
+            A.line([0, 0], v, RED, 4);
+          }
+          if (!ker.length) A.dotAt([0, 0], RED, 6);
+        });
+        B.clip(() => {
+          B.grid();
+          if (R.rank === 2) B.poly([[-30, -30], [30, -30], [30, 30], [-30, 30]], ctx.col, 0.15, false);
+          if (R.rank === 1) B.line([0, 0], im[0], ctx.col, 4);
+          if (!R.rank) B.dotAt([0, 0], ctx.col, 6);
+          B.arrow([M[0][0], M[1][0]], PURPLE, 'Ae₁'); B.arrow([M[0][1], M[1][1]], GREEN, 'Ae₂');
+        });
+      } else {
+        const A = space(ctx, 0, half, h, 3), B = space(ctx, half, half, h, 3);
+        A.clip(() => { A.axes(); A.subspace(orth(ker), RED); });
+        B.clip(() => { B.axes(); B.subspace(orth(im), ctx.col); columns(M).forEach((v, i) => B.arrow(v, [PURPLE, GREEN, ORANGE][i], 'Ae' + '₁₂₃'[i])); });
+      }
+      caption(ctx, 'Domain: ker A (red)', 8); caption(ctx, 'Codomain: im A', half + 8);
+      ctx.c.strokeStyle = ctx.fg; ctx.c.globalAlpha = 0.3; ctx.c.beginPath(); ctx.c.moveTo(half, 0); ctx.c.lineTo(half, h); ctx.c.stroke(); ctx.c.globalAlpha = 1;
+      info(ctx, ['Rank–nullity: dim ker (' + ker.length + ') + rank (' + R.rank + ') = ' + n + '.   ' + (ker.length ? 'Kernel basis: ' + ker.map(vec).join(', ') : 'Kernel = {0}, so A is one-to-one and onto.'),
+        ker.length && n === 2 && ker.length === 1 ? 'Each grey line (a coset of ker A) is sent to a single point of the image.' : R.rank ? 'Image basis: ' + im.map(vec).join(', ') : 'Image = {0}.']);
+    },
+    linear3(ctx, q, vals) {
+      const s = vals.s ?? 1, M = square(q.map((x, i) => (i % 4 ? 0 : 1) * (1 - s) + x * s));
+      const S = space(ctx, 0, ctx.W, room(ctx), 4), pts = [];
+      for (let i = 0; i < 8; i++) pts.push(apply(M, [i & 1, (i >> 1) & 1, (i >> 2) & 1]));
+      S.clip(() => {
+        S.axes();
+        [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]].forEach(([i, j]) => S.seg(pts[i], pts[j], ctx.col, 2));
+        [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].forEach(f => S.poly(f.map(i => pts[i]), ctx.col, 0.08));
+        columns(M).forEach((v, i) => S.arrow(v, [RED, GREEN, PURPLE][i], 'Ae' + '₁₂₃'[i]));
+      });
+      const [[a, b, c], [d, e, f], [g, h, i]] = M, det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+      info(ctx, ['det = ' + num(det) + ' (signed volume of the image of the unit cube).   rank = ' + rref(M).rank + ',  trace = ' + num(a + e + i),
+        'Drag to rotate. Slider s morphs from the identity (s = 0) to A (s = 1).']);
+    },
+    svd(ctx, q, vals) {
+      const s = vals.s ?? 1, [a, b, c, d] = q, F = frame(ctx, 0, ctx.W, room(ctx), 4);
+      const p = a * a + c * c, r = a * b + c * d, t = b * b + d * d, th = 0.5 * Math.atan2(2 * r, p - t);
+      const v1 = [Math.cos(th), Math.sin(th)], v2 = [-Math.sin(th), Math.cos(th)];
+      const M = [1 - s + s * a, s * b, s * c, 1 - s + s * d], T = v => [M[0] * v[0] + M[1] * v[1], M[2] * v[0] + M[3] * v[1]];
+      const circle = Array.from({length: 97}, (_, i) => [Math.cos(i * G_2PI / 96), Math.sin(i * G_2PI / 96)]);
+      F.clip(() => {
+        F.grid(); F.poly(circle, GREY, 0.08); F.poly(circle.map(T), ctx.col, 0.18);
+        F.arrow(v1, GREY, 'v₁'); F.arrow(v2, GREY, 'v₂'); F.arrow(T(v1), RED, 'Av₁'); F.arrow(T(v2), GREEN, 'Av₂');
+      });
+      const root = Math.sqrt((p - t) * (p - t) + 4 * r * r), s1 = Math.sqrt((p + t + root) / 2), s2 = Math.sqrt(Math.max(0, (p + t - root) / 2));
+      info(ctx, ['Singular values σ₁ = ' + num(s1) + ', σ₂ = ' + num(s2) + '.   Operator norm ‖A‖ = σ₁.   Condition number = ' + (s2 > 1e-9 ? num(s1 / s2) : '∞'),
+        'The unit circle maps to an ellipse with half-axes σ₁ and σ₂.']);
+    },
+    compose(ctx, q, vals) {
+      const s = vals.s ?? 1, h = room(ctx), half = ctx.W / 2;
+      const A = [[q[0], q[1]], [q[2], q[3]]], B = [[q[4], q[5]], [q[6], q[7]]];
+      const mul = (X, Y) => X.map(r => columns(Y).map(col => dot(r, col)));
+      const shape = [[0, 0], [0.5, 0], [0.5, 0.8], [1.1, 0.8], [1.1, 1.2], [0.5, 1.2], [0.5, 1.6], [1.4, 1.6], [1.4, 2], [0, 2]];
+      const AB = mul(A, B), BA = mul(B, A);
+      [[AB, 0, 'AB: first B, then A', ctx.col], [BA, half, 'BA: first A, then B', ORANGE]].forEach(([M, left, label, col]) => {
+        const F = frame(ctx, left, half, h, 4);
+        const N = M.map((r, i) => r.map((x, j) => (i === j ? 1 - s : 0) + s * x));
+        F.clip(() => { F.grid(); F.poly(shape, GREY, 0.15); F.poly(shape.map(v => apply(N, v)), col, 0.35); });
+        caption(ctx, label, left + 8);
+      });
+      const show = M => '[' + M.map(r => r.map(num).join(' ')).join(' ; ') + ']';
+      const same = AB.flat().every((x, i) => Math.abs(x - BA.flat()[i]) < 1e-9);
+      info(ctx, ['AB = ' + show(AB) + ',   BA = ' + show(BA), same ? 'Here A and B commute.' : 'AB ≠ BA: matrices form a non-commutative ring.']);
+    },
+    quadform(ctx, q) {
+      const [a, b, c2] = q, F = frame(ctx, 0, ctx.W, room(ctx), 4);
+      const tr = a + c2, det = a * c2 - b * b, root = Math.sqrt(Math.max(0, tr * tr - 4 * det)), l1 = (tr + root) / 2, l2 = (tr - root) / 2;
+      const th = 0.5 * Math.atan2(2 * b, a - c2), e1 = [Math.cos(th), Math.sin(th)], e2 = [-Math.sin(th), Math.cos(th)];
+      F.clip(() => {
+        F.grid();
+        [-4, -1, 1, 4, 9].forEach(level => {
+          // in polar form r² · Q(direction) = level
+          let pen = false; const {c} = ctx; c.beginPath();
+          for (let i = 0; i <= 720; i++) {
+            const t = i * G_2PI / 720, x = Math.cos(t), y = Math.sin(t), v = a * x * x + 2 * b * x * y + c2 * y * y, r2 = level / v;
+            if (!(r2 > 0) || r2 > 400) { pen = false; continue; }
+            const p = F.P(Math.sqrt(r2) * x, Math.sqrt(r2) * y);
+            if (pen) c.lineTo(...p); else c.moveTo(...p); pen = true;
+          }
+          c.strokeStyle = level > 0 ? ctx.col : RED; c.lineWidth = level === 1 ? 3.5 : 1.5; c.stroke();
+        });
+        F.line([0, 0], e1, PURPLE, 1.5, 0.7); F.line([0, 0], e2, GREEN, 1.5, 0.7); F.arrow(e1, PURPLE, 'e₁'); F.arrow(e2, GREEN, 'e₂');
+      });
+      const eps = 1e-9, kind = l2 > eps ? 'positive definite (defines an inner product)' : l1 < -eps ? 'negative definite' : l1 > eps && l2 < -eps ? 'indefinite (saddle)' : l1 <= eps && l2 >= -eps ? 'zero' : l1 > eps ? 'positive semidefinite' : 'negative semidefinite';
+      info(ctx, ['Q(x, y) = ' + num(a) + 'x² + ' + num(2 * b) + 'xy + ' + num(c2) + 'y².   Eigenvalues ' + num(l1) + ', ' + num(l2) + ': ' + kind + '.',
+        'Level curves Q = 1 (thick), 4, 9 and −1, −4 (red). Dashed directions are the principal axes (spectral theorem).']);
+    },
+    quotient(ctx, q, vals) {
+      const [wx, wy, vx, vy] = q, F = frame(ctx, 0, ctx.W, room(ctx)), n = Math.hypot(wx, wy), s = vals.s ?? 0;
+      if (n < 1e-9) return info(ctx, ['W needs a non-zero direction vector.']);
+      const rep = [vx + s * wx, vy + s * wy];
+      F.clip(() => {
+        F.grid();
+        for (let i = -12; i <= 12; i++) if (i) F.line([-i * wy / n, i * wx / n], [wx, wy], GREY, 1, 0.45);
+        F.line([0, 0], [wx, wy], RED, 3.5); F.line([vx, vy], [wx, wy], ctx.col, 3.5);
+        F.arrow([vx, vy], ctx.col, 'v'); F.arrow(rep, ORANGE, 'v + s·w'); F.text('W', [wx / n * 3, wy / n * 3], RED); F.text('v + W', [vx - wx / n * 3, vy - wy / n * 3], ctx.col);
+      });
+      info(ctx, ['W = span{' + vec([wx, wy]) + '}. The coset v + W is the blue line; v + s·w = ' + vec(rep) + ' is another representative of the SAME element.',
+        'The quotient space R²/W is the set of all these parallel lines: dim = 2 − 1 = 1.']);
+    },
+    dual(ctx, q) {
+      const [a, b] = q, F = frame(ctx, 0, ctx.W, room(ctx)), n2 = a * a + b * b;
+      if (n2 < 1e-12) return info(ctx, ['f = 0: every vector is in the kernel.']);
+      F.clip(() => {
+        F.grid();
+        for (let k = -20; k <= 20; k++) {
+          const p = [k * a / n2, k * b / n2];
+          F.line(p, [-b, a], k ? ctx.col : RED, k ? 1.2 : 3.5, k ? 0.6 : 1);
+          if (k && Math.abs(k) <= 5) F.text('f = ' + k, p, ctx.col);
+        }
+        F.arrow([a, b], ORANGE, '∇f');
+      });
+      info(ctx, ['Linear functional f(x, y) = ' + num(a) + 'x + ' + num(b) + 'y, an element of the dual space (R²)*.',
+        'Level lines are equally spaced; the red one is ker f (dimension 1). ‖f‖ = ' + num(Math.sqrt(n2))]);
+    },
+    norm(ctx, q, vals) {
+      const p = vals.p ?? 2, F = frame(ctx, 0, ctx.W, room(ctx), 1.8);
+      const ball = e => Array.from({length: 361}, (_, i) => {
+        const t = i * G_2PI / 360, x = Math.cos(t), y = Math.sin(t), m = Math.max(Math.abs(x), Math.abs(y));
+        const r = e === Infinity ? m : m * Math.pow(Math.pow(Math.abs(x) / m, e) + Math.pow(Math.abs(y) / m, e), 1 / e);
+        return [x / r, y / r];
+      });
+      F.clip(() => {
+        for (let i = -4; i <= 4; i++) { F.seg([i / 2, -3], [i / 2, 3], ctx.fg, 1, i ? 0.1 : 0.45); F.seg([-3, i / 2], [3, i / 2], ctx.fg, 1, i ? 0.1 : 0.45); }
+        [[1, RED], [2, GREEN], [Infinity, PURPLE]].forEach(([e, col]) => { ctx.c.setLineDash([5, 4]); F.poly(ball(e), col, 0, true); ctx.c.setLineDash([]); });
+        F.poly(ball(p), ctx.col, 0.25);
+        F.text('p = 1', [0.5, 0.5], RED); F.text('p = 2', [-0.95, 0.72], GREEN); F.text('p = ∞', [-1, -1], PURPLE);
+      });
+      info(ctx, ['Unit ball {x : ‖x‖ₚ ≤ 1}, where ‖x‖ₚ = (|x₁|ᵖ + |x₂|ᵖ)^(1/p),  p = ' + num(p),
+        p < 1 ? 'p < 1: the ball is not convex, the triangle inequality fails, so this is NOT a norm.' : Math.abs(p - 2) < 0.026 ? 'p = 2: the only p-norm coming from an inner product.' : 'A norm (convex ball), but it does not come from an inner product.']);
+    },
+    metric(ctx, q, vals, name) {
+      const [a, b] = q, r = vals.r ?? 2, F = frame(ctx, 0, ctx.W, room(ctx));
+      const circle = (cx, cy, R) => Array.from({length: 121}, (_, i) => [cx + R * Math.cos(i * G_2PI / 120), cy + R * Math.sin(i * G_2PI / 120)]);
+      let rule = '';
+      F.clip(() => {
+        F.grid();
+        if (name === 'euclidean') { F.poly(circle(a, b, r), ctx.col, 0.25); rule = 'd₂ = √((x₁−y₁)² + (x₂−y₂)²)'; }
+        else if (name === 'taxicab') { F.poly([[a + r, b], [a, b + r], [a - r, b], [a, b - r]], ctx.col, 0.25); rule = 'd₁ = |x₁−y₁| + |x₂−y₂|'; }
+        else if (name === 'chebyshev') { F.poly([[a + r, b + r], [a - r, b + r], [a - r, b - r], [a + r, b - r]], ctx.col, 0.25); rule = 'd∞ = max(|x₁−y₁|, |x₂−y₂|)'; }
+        else if (name === 'discrete') { if (r > 1) F.poly([[-40, -40], [40, -40], [40, 40], [-40, 40]], ctx.col, 0.25, false); rule = 'd = 0 if x = y, else 1: the open ball is ' + (r > 1 ? 'the whole plane' : 'only the centre'); }
+        else {
+          const n = Math.hypot(a, b), u = n ? [a / n, b / n] : [1, 0];
+          if (r > n) F.poly(circle(0, 0, r - n), ctx.col, 0.25);
+          const lo = Math.max(0, n - r), hi = n + r;
+          if (n) F.seg([u[0] * lo, u[1] * lo], [u[0] * hi, u[1] * hi], ctx.col, 4);
+          F.dotAt([0, 0], RED, 5); F.text('station O', [0, 0], RED);
+          rule = 'French railway: d = |x−y| on the same ray from O, otherwise |x| + |y|';
+        }
+        F.dotAt([a, b], ORANGE, 5); F.text('centre', [a, b], ORANGE);
+      });
+      info(ctx, ['Open ball B(c, r) = {x : d(x, c) < r},  c = ' + vec([a, b]) + ',  r = ' + num(r), rule]);
+    },
+    inner(ctx, q) {
+      const [ux, uy, vx, vy] = q, G = q.length === 7 ? [q[4], q[5], q[6]] : [1, 0, 1];
+      const [g1, g2, g3] = G, ip = (x, y) => g1 * x[0] * y[0] + g2 * (x[0] * y[1] + x[1] * y[0]) + g3 * x[1] * y[1];
+      if (!(g1 > 0 && g1 * g3 - g2 * g2 > 0)) return info(ctx, ['The matrix G = [' + G.slice(0, 2).map(num).join(' ') + ' ; ' + num(g2) + ' ' + num(g3) + '] is not positive definite, so it is not an inner product.']);
+      const u = [ux, uy], v = [vx, vy], nu = Math.sqrt(ip(u, u)), nv = Math.sqrt(ip(v, v)), k = nu ? ip(u, v) / ip(u, u) : 0, proj = [k * ux, k * uy], perp = [vx - proj[0], vy - proj[1]];
+      const F = frame(ctx, 0, ctx.W, room(ctx));
+      F.clip(() => {
+        F.grid();
+        F.poly(Array.from({length: 121}, (_, i) => { const x = [Math.cos(i * G_2PI / 120), Math.sin(i * G_2PI / 120)], n = Math.sqrt(ip(x, x)); return [x[0] / n, x[1] / n]; }), GREY, 0.12);
+        F.line([0, 0], u, GREY, 1, 0.6);
+        F.seg(proj, v, PURPLE, 2); F.arrow(perp, PURPLE, 'v − proj', [0, 0], 2);
+        F.arrow(u, RED, 'u'); F.arrow(v, GREEN, 'v'); F.arrow(proj, ORANGE, 'proj');
+      });
+      const ang = nu && nv ? Math.acos(Math.max(-1, Math.min(1, ip(u, v) / nu / nv))) * 180 / Math.PI : NaN;
+      info(ctx, ['⟨u, v⟩ = ' + num(ip(u, v)) + ',  ‖u‖ = ' + num(nu) + ',  ‖v‖ = ' + num(nv) + ',  angle = ' + num(ang) + '°,  proj of v on u = ' + vec(proj),
+        'Cauchy–Schwarz: |⟨u, v⟩| = ' + num(Math.abs(ip(u, v))) + ' ≤ ‖u‖‖v‖ = ' + num(nu * nv) + '.  Grey shape: unit ball of this inner product.']);
+    },
+    gramschmidt(ctx, q, vals) {
+      const n = q.length === 9 ? 3 : 2, vs = Array.from({length: n}, (_, i) => q.slice(i * n, i * n + n)), k = clampInt(vals.k ?? n, 1, n);
+      const es = orth(vs.slice(0, k)), cols = [RED, GREEN, PURPLE];
+      const draw = S => {
+        vs.forEach((v, i) => S.arrow(v, cols[i], 'v' + '₁₂₃'[i], n === 3 ? [0, 0, 0] : [0, 0], 1.5));
+        es.forEach((v, i) => S.arrow(v.map(x => x * 1), ORANGE, 'e' + '₁₂₃'[i], n === 3 ? [0, 0, 0] : [0, 0], 4));
+      };
+      if (n === 3) { const S = space(ctx, 0, ctx.W, room(ctx), 3); S.clip(() => { S.axes(); if (es.length < 3) S.subspace(es, ctx.col); draw(S); }); }
+      else { const F = frame(ctx, 0, ctx.W, room(ctx), 4); F.clip(() => { F.grid(); draw(F); }); }
+      info(ctx, ['Step ' + k + ' of ' + n + ': ' + es.map((e, i) => 'e' + '₁₂₃'[i] + ' = ' + vec(e)).join(',  '),
+        es.length < k ? 'A vector depends on the earlier ones: its remainder is 0 and it is dropped.' : 'Each step removes the projections on earlier e’s, then normalises. Use the k slider or ▶.']);
+    },
+    funcspace(ctx, q, vals, name, it, at) {
+      const [a0, a1] = it.R, f = t => at(0, t), g = t => at(1, t), a = vals.a ?? 1, b = vals.b ?? 1, h = t => a * f(t) + b * g(t);
+      tfPanel(ctx.c, ctx.W, 0, room(ctx), ctx.range(a0, a1), 'f (red), g (green), h = a·f + b·g (colour)', ctx.fg, [[f, RED], [g, GREEN], [h, ctx.col]], null, ctx.col);
+      const ff = integrate(a0, a1, t => f(t) * f(t)), gg = integrate(a0, a1, t => g(t) * g(t)), fg = integrate(a0, a1, t => f(t) * g(t));
+      const cos = fg / Math.sqrt(ff * gg);
+      info(ctx, ['Functions are vectors: h = ' + num(a) + '·f + ' + num(b) + '·g.   ⟨f, g⟩ = ∫fg = ' + num(fg) + ',  ‖f‖₂ = ' + num(Math.sqrt(ff)) + ',  ‖g‖₂ = ' + num(Math.sqrt(gg)),
+        'Angle between f and g = ' + num(Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI) + '°' + (Math.abs(cos) < 1e-4 ? ' (orthogonal)' : '') + '.   ‖h‖₂ = ' + num(Math.sqrt(Math.max(0, a * a * ff + 2 * a * b * fg + b * b * gg)))]);
+    },
+    funcdist(ctx, q, vals, name, it, at) {
+      const [a0, a1] = it.R, f = t => at(0, t), g = t => at(1, t), diff = t => Math.abs(f(t) - g(t));
+      const h = room(ctx) / 2;
+      tfPanel(ctx.c, ctx.W, 0, h, ctx.range(a0, a1), 'f (colour), g (red)', ctx.fg, [[f, ctx.col], [g, RED]], null, ctx.col);
+      tfPanel(ctx.c, ctx.W, h, h, ctx.range(a0, a1), '|f − g|', ctx.fg, [[diff, PURPLE]], null, ctx.col);
+      let sup = 0; for (let i = 0; i <= 2000; i++) { const v = diff(a0 + (a1 - a0) * i / 2000); if (v > sup) sup = v; }
+      info(ctx, ['Three metrics on C[' + num(a0) + ', ' + num(a1) + ']:   d₁ = ∫|f−g| = ' + num(integrate(a0, a1, diff)) + ',   d₂ = √∫|f−g|² = ' + num(Math.sqrt(integrate(a0, a1, t => diff(t) ** 2))) + ',   d∞ = max|f−g| = ' + num(sup),
+        'C[a, b] with d∞ is complete (a Banach space); with d₁ or d₂ it is not: the completion is L¹ or L².']);
+    },
+    hilbert(ctx, q, vals, name, it, at) {
+      const [a0, a1] = it.R, N = clampInt(vals.N ?? 3, 0, 20), f = t => at(0, t);
+      // orthonormal Legendre polynomials on [a0, a1]
+      const basis = t => {
+        const x = (2 * t - a0 - a1) / (a1 - a0), P = [1, x];
+        for (let n = 1; n < N; n++) P.push(((2 * n + 1) * x * P[n] - n * P[n - 1]) / (n + 1));
+        return P.slice(0, N + 1).map((v, n) => v * Math.sqrt((2 * n + 1) / (a1 - a0)));
+      };
+      const M = 1200, d = (a1 - a0) / M, co = Array(N + 1).fill(0);
+      let total = 0;
+      for (let i = 0; i < M; i++) {
+        const t = a0 + (i + 0.5) * d, y = f(t);
+        if (!Number.isFinite(y)) continue;
+        total += y * y * d;
+        basis(t).forEach((e, n) => { co[n] += y * e * d; });
+      }
+      const sum = t => basis(t).reduce((s, e, n) => s + co[n] * e, 0), h = room(ctx) / 2;
+      tfPanel(ctx.c, ctx.W, 0, h, ctx.range(a0, a1), 'f (grey) and its projection onto degree ≤ ' + N, ctx.fg, [[f, GREY], [sum, ctx.col]], null, ctx.col);
+      tfPanel(ctx.c, ctx.W, h, h, [-0.5, N + 0.5], 'coefficients |⟨f, eₙ⟩|', ctx.fg, [], co.map((v, n) => [n, Math.abs(v)]), ctx.col);
+      const got = co.reduce((s, v) => s + v * v, 0);
+      info(ctx, ['Hilbert space L²[' + num(a0) + ', ' + num(a1) + '], orthonormal basis eₙ (Legendre).   Bessel: Σ|cₙ|² = ' + num(got) + ' ≤ ‖f‖² = ' + num(total),
+        'Error ‖f − projection‖ = ' + num(Math.sqrt(Math.max(0, total - got))) + ' → 0 as N → ∞ (Parseval).']);
+    },
+    zn(ctx, q) {
+      const n = clampInt(q[0], 1, 60), k = mod(clampInt(q[1], -1000, 1000), n), {c, W, fg} = ctx, h = room(ctx), R = Math.max(30, Math.min(W, h) / 2 - 24), cx = W / 2, cy = h / 2;
+      const P = i => [cx + R * Math.sin(i * G_2PI / n), cy - R * Math.cos(i * G_2PI / n)];
+      const d = gcd(k, n) || n, order = n / d, sub = [];
+      for (let i = 0; i < order; i++) sub.push(mod(i * k, n));
+      const cosCol = [ctx.col, ORANGE, GREEN, PURPLE, RED, GREY];
+      c.strokeStyle = ctx.col; c.lineWidth = 2; c.beginPath(); sub.forEach((x, i) => c[i ? 'lineTo' : 'moveTo'](...P(x))); c.closePath(); c.stroke();
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 12px sans-serif';
+      for (let i = 0; i < n; i++) {
+        const [x, y] = P(i), r = Math.max(4, Math.min(12, Math.PI * R / n));
+        c.fillStyle = cosCol[(i % d) % cosCol.length]; c.beginPath(); c.arc(x, y, r, 0, G_2PI); c.fill();
+        if (r > 7) { c.fillStyle = '#fff'; c.fillText(i, x, y); }
+      }
+      c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+      info(ctx, ['Group (Z' + n + ', +):  ⟨' + k + '⟩ = {' + sub.slice().sort((a, b) => a - b).join(', ') + '}, order ' + order + (order === n ? ': ' + k + ' is a generator.' : '.'),
+        'Index ' + d + ' (number of cosets, one colour each). Lagrange: ' + order + ' × ' + d + ' = ' + n]);
+    },
+    dihedral(ctx, q, vals) {
+      const n = clampInt(q[0], 3, 12), k = mod(clampInt(vals.k ?? 1, 0, 11), n), m = clampInt(vals.m ?? 0, 0, 1), h = room(ctx), half = ctx.W / 2;
+      const P = i => [1.6 * Math.cos(i * G_2PI / n + Math.PI / 2), 1.6 * Math.sin(i * G_2PI / n + Math.PI / 2)];
+      // element r^k s^m: first reflect in the vertical axis (if m), then rotate by k steps
+      const act = i => mod((m ? -i : i) + k, n);
+      [[0, i => i, 'Start'], [half, act, 'After r^' + k + (m ? ' s' : '')]].forEach(([left, to, label]) => {
+        const F = frame(ctx, left, half, h, 2.3);
+        F.clip(() => {
+          F.poly(Array.from({length: n}, (_, i) => P(i)), ctx.col, 0.18);
+          F.line([0, 0], [0, 1], GREY, 1, 0.5);
+          for (let i = 0; i < n; i++) { F.dotAt(P(to(i)), i === 0 ? RED : i === 1 ? GREEN : ctx.col, 6); F.text(String(i), P(to(i))); }
+        });
+        caption(ctx, label, left + 8);
+      });
+      const even = n % 2 === 0, order = m ? 2 : n / (gcd(k, n) || n);
+      info(ctx, ['Dihedral group of the regular ' + n + '-gon, order ' + 2 * n + '.  Element ' + (m ? 'r^' + k + ' s (a reflection)' : 'r^' + k + ' (a rotation)') + ' has order ' + order + '.',
+        'Relations: rⁿ = e, s² = e, s r = r⁻¹ s (not abelian).  Centre: ' + (even ? '{e, r^' + n / 2 + '}' : '{e}') + '.  k = rotation, m = reflect (0 or 1).']);
+    },
+    perm(ctx, q, vals) {
+      const n = q.length, s = q.map(Math.round), {c, W, fg} = ctx;
+      if (new Set(s).size !== n || s.some(x => x < 1 || x > n)) return info(ctx, ['List each of 1…' + n + ' exactly once, for example  perm: 2, 3, 1, 5, 4']);
+      const j = clampInt(vals.j ?? 1, 1, 12), h = room(ctx), top = 30, bot = h - 24, X = i => (i + 0.5) * W / n;
+      const power = i => { for (let t = 0; t < j; t++) i = s[i] - 1; return i; };
+      const seen = new Set(), cycles = [], colOf = [], cols = [ctx.col, RED, GREEN, PURPLE, ORANGE, GREY];
+      for (let i = 0; i < n; i++) {
+        if (seen.has(i)) continue;
+        const cyc = []; for (let x = i; !seen.has(x); x = s[x] - 1) { seen.add(x); cyc.push(x + 1); colOf[x] = cols[cycles.length % cols.length]; }
+        cycles.push(cyc);
+      }
+      for (let i = 0; i < n; i++) { c.strokeStyle = colOf[i]; c.lineWidth = 2.5; c.beginPath(); c.moveTo(X(i), top); c.bezierCurveTo(X(i), (top + bot) / 2, X(power(i)), (top + bot) / 2, X(power(i)), bot); c.stroke(); }
+      c.textAlign = 'center'; c.font = 'bold 14px sans-serif';
+      for (let i = 0; i < n; i++) { c.fillStyle = colOf[i]; c.beginPath(); c.arc(X(i), top, 4, 0, G_2PI); c.arc(X(i), bot, 4, 0, G_2PI); c.fill(); c.fillStyle = fg; c.fillText(i + 1, X(i), top - 10); c.fillText(i + 1, X(i), bot + 19); }
+      c.textAlign = 'left';
+      const order = cycles.reduce((l, x) => l * x.length / gcd(l, x.length), 1), odd = (n - cycles.length) % 2;
+      info(ctx, ['σ ∈ S' + n + ' = ' + (cycles.filter(x => x.length > 1).map(x => '(' + x.join(' ') + ')').join('') || 'identity') + '.   Order ' + order + ',  sign ' + (odd ? '−1 (odd)' : '+1 (even, in A' + n + ')'),
+        'Arrows show σ^' + j + '. Move the j slider: σ^' + order + ' is the identity.']);
+    },
+    cayley(ctx, q, vals, name) {
+      const n = clampInt(q[0], 2, 24), add = name === 'add';
+      const els = Array.from({length: n}, (_, i) => i).filter(i => add || gcd(i, n) === 1);
+      const orderOf = a => { let x = a, o = 1; while (o <= n && x !== (add ? 0 : 1)) { x = add ? mod(x + a, n) : mod(x * a, n); o++; } return o; };
+      table(ctx, els, (a, b) => add ? mod(a + b, n) : mod(a * b, n), v => 'hsl(' + Math.round(v * 360 / n) + ',70%,78%)');
+      const gens = els.filter(a => orderOf(a) === els.length);
+      info(ctx, [(add ? 'Cayley table of (Z' + n + ', +)' : 'Cayley table of the unit group U(' + n + ')') + ', order ' + els.length + ', abelian. Each row and column uses every element once.',
+        gens.length ? 'Cyclic. Generators: ' + gens.join(', ') : 'NOT cyclic: no element has order ' + els.length + '.']);
+    },
+    ring(ctx, q) {
+      const n = clampInt(q[0], 2, 20), els = Array.from({length: n}, (_, i) => i);
+      const units = els.filter(a => gcd(a, n) === 1), zd = els.filter(a => a && gcd(a, n) > 1);
+      table(ctx, els, (a, b) => mod(a * b, n), (v, a, b) => v === 0 && a && b ? '#f4a6a3' : v === 1 ? '#a8dcb0' : '#e8edf4', a => units.includes(a) ? GREEN : zd.includes(a) ? RED : '');
+      info(ctx, ['Ring Z' + n + ' (multiplication). Units (green): ' + units.join(', ') + '.  Zero divisors (red): ' + (zd.join(', ') || 'none'),
+        zd.length ? 'Not an integral domain, so not a field (' + n + ' is composite).' : 'No zero divisors: Z' + n + ' is a FIELD (' + n + ' is prime).']);
+    },
+    hom(ctx, q) {
+      const n = clampInt(q[0], 1, 36), m = clampInt(q[1], 1, 36), k = mod(clampInt(q[2], -1000, 1000), m), {c, W, fg} = ctx, h = room(ctx);
+      const ok = mod(k * n, m) === 0, img = new Set(), ker = [];
+      for (let x = 0; x < n; x++) { img.add(mod(k * x, m)); if (mod(k * x, m) === 0) ker.push(x); }
+      const Y = (i, size) => 30 + (size > 1 ? i * (h - 46) / (size - 1) : 0), xa = W * 0.25, xb = W * 0.75;
+      for (let x = 0; x < n; x++) { c.strokeStyle = ker.includes(x) ? RED : ctx.col; c.globalAlpha = 0.6; c.lineWidth = 1.5; c.beginPath(); c.moveTo(xa, Y(x, n)); c.lineTo(xb, Y(mod(k * x, m), m)); c.stroke(); }
+      c.globalAlpha = 1; c.font = '11px sans-serif';
+      for (let x = 0; x < n; x++) { c.fillStyle = ker.includes(x) ? RED : fg; c.beginPath(); c.arc(xa, Y(x, n), 3.5, 0, G_2PI); c.fill(); c.fillText(x, xa - 22, Y(x, n) + 4); }
+      for (let y = 0; y < m; y++) { c.fillStyle = img.has(y) ? ctx.col : GREY; c.beginPath(); c.arc(xb, Y(y, m), img.has(y) ? 4.5 : 3, 0, G_2PI); c.fill(); c.fillText(y, xb + 10, Y(y, m) + 4); }
+      caption(ctx, 'Z' + n, xa - 12, 16); caption(ctx, 'Z' + m, xb - 12, 16);
+      info(ctx, ok ? ['φ(x) = ' + k + 'x mod ' + m + ' is a homomorphism.  ker φ = {' + ker.join(', ') + '} (red),  |im φ| = ' + img.size,
+        'First isomorphism theorem: Z' + n + ' / ker φ ≅ im φ, so ' + n + ' / ' + ker.length + ' = ' + img.size + '.']
+        : ['φ(x) = ' + k + 'x mod ' + m + ' is NOT a well-defined homomorphism Z' + n + ' → Z' + m + ': it needs ' + m + ' to divide ' + k + '·' + n + ' = ' + k * n + '.']);
+    }
+  };
+
+  tfDraw = (cv, built, view, vals, home, fg) => {
+    const it = built.items[0];
+    if (!it || !DRAW[it.t]) return draw0(cv, built, view, vals, home, fg);
+    const s = gSetup(cv); if (!s) return;
+    const {c, W, H} = s;
+    const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: {...vals}};
+    const at = (i, t) => { env.t = t; return it.cs[i].f(env); };
+    const zoom = (view.x1 - view.x0) / (home.x1 - home.x0), shift = (view.x0 + view.x1 - home.x0 - home.x1) / 2 / (home.x1 - home.x0);
+    const range = (lo, hi) => { const m = (lo + hi) / 2 + shift * (hi - lo), r = (hi - lo) / 2 * zoom; return [m - r, m + r]; };
+    const ctx = {c, W, H, view, home, fg, col: it.col, range};
+    const q = TYPES[it.t].fn ? [] : it.cs.map((_, i) => at(i, 0));
+    if (!q.every(Number.isFinite)) { c.fillStyle = fg; c.font = '14px sans-serif'; c.fillText('A number is undefined for these slider values.', 12, 24); return; }
+    DRAW[it.t](ctx, q, vals, it.name, it, at);
+  };
+
+  // ---------- examples ----------
+  const ex = (name, s, sliders, r) => {
+    const p = {};
+    Object.entries(sliders || {}).forEach(([n, [v, min, max]]) => { p[n] = {v, min, max}; });
+    const e = {s, c: '#2d70b3'}; if (r) e.r = r;
+    G_PRESETS.tf.push([name, {w: [-6, 6, -4, 4], p, e: [e]}]);
+  };
+  ex('Vector space: span of two vectors', 'span: 2, 1, -1, 1.5', {a: [1, -3, 3], b: [1, -3, 3]});
+  ex('Vector space: dependent vectors (a line)', 'span: 2, 1, -1, -0.5');
+  ex('Vector space: subspace plane in R³', 'span: 2, 0, 1, 0, 2, 1');
+  ex('Vector space: three vectors in R³', 'span: 2, 0, 0, 0, 2, 0, k, k, h', {k: [1, -3, 3], h: [2, -3, 3]});
+  ex('Basis and coordinates (change of basis)', 'basis: 2, 1, -1, 1, p, q', {p: [3, -5, 5], q: [3, -4, 4]});
+  ex('Kernel and image: rank 1 (2×2)', 'kernel: 1, 2, 0.5, 1');
+  ex('Kernel and image: your matrix', 'kernel: a, b, c, d', {a: [1, -3, 3], b: [1, -3, 3], c: [1, -3, 3], d: [1, -3, 3]});
+  ex('Kernel and image: rank 2 (3×3)', 'kernel: 1, 0, 1, 0, 1, 1, 1, 1, 2');
+  ex('Linear map in R³ (determinant = volume)', 'linear3: 1.5, 0.5, 0, 0, 1.5, 0, 0, 0.5, 2');
+  ex('Matrix composition: AB ≠ BA', 'compose: 0, -1, 1, 0, 1, 1, 0, 1');
+  ex('Singular value decomposition', 'svd: 2, 1, 0, 1');
+  ex('Quadratic form and principal axes', 'quadform: a, b, c', {a: [2, -3, 3], b: [1, -3, 3], c: [2, -3, 3]});
+  ex('Quotient space R²/W (cosets)', 'quotient: 2, 1, -1, 2');
+  ex('Dual space: linear functional', 'dual: a, b', {a: [1, -3, 3], b: [1, -3, 3]});
+  ex('Norms: p-norm unit balls', 'norm:');
+  ex('Metric: Euclidean ball', 'metric: euclidean, a, b', {a: [1, -4, 4], b: [1, -3, 3]});
+  ex('Metric: taxicab ball', 'metric: taxicab, a, b', {a: [1, -4, 4], b: [1, -3, 3]});
+  ex('Metric: Chebyshev (max) ball', 'metric: chebyshev, a, b', {a: [1, -4, 4], b: [1, -3, 3]});
+  ex('Metric: French railway ball', 'metric: railway, a, b', {a: [2, -4, 4], b: [1, -3, 3]});
+  ex('Metric: discrete metric', 'metric: discrete, a, b', {a: [1, -4, 4], b: [1, -3, 3]});
+  ex('Inner product: angle and projection', 'inner: 3, 1, a, b', {a: [1, -4, 4], b: [2.5, -3, 3]});
+  ex('Inner product: weighted ⟨x, y⟩ = xᵀGy', 'inner: 2, 0, 0, 2, 1, 0.5, 2');
+  ex('Gram–Schmidt in R²', 'gramschmidt: 3, 1, 1, 2');
+  ex('Gram–Schmidt in R³', 'gramschmidt: 2, 0, 0, 1, 2, 0, 1, 1, 2');
+  ex('Function space: sin and cos (orthogonal)', 'funcspace: sin(t); cos(t)');
+  ex('Function space: 1 and t on [0, 1]', 'funcspace: 1; t', null, ['0', '1']);
+  ex('Metrics on functions: d₁, d₂, d∞', 'funcdist: t; t^2');
+  ex('Hilbert space: project exp onto polynomials', 'hilbert: exp(t)');
+  ex('Hilbert space: step function (Legendre)', 'hilbert: sign(t)');
+  ex('Group: cyclic group Z_n and subgroups', 'zn: n, g', {n: [12, 1, 60], g: [3, 0, 60]});
+  ex('Group: dihedral symmetries', 'dihedral: n', {n: [4, 3, 12]});
+  ex('Group: permutations and cycles', 'perm: 2, 3, 1, 5, 4');
+  ex('Group: Cayley table of Z_n', 'cayley: add, n', {n: [6, 2, 24]});
+  ex('Group: units mod n, U(n)', 'cayley: units, n', {n: [8, 2, 24]});
+  ex('Ring and field: Z_n multiplication', 'ring: n', {n: [6, 2, 20]});
+  ex('Homomorphism, kernel and image', 'hom: n, m, g', {n: [12, 1, 36], m: [4, 1, 36], g: [1, 0, 36]});
+}
+
+/* ==========================================================================
    17. START-UP
    ========================================================================== */
 (async () => {
