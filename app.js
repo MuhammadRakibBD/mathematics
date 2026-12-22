@@ -74,6 +74,13 @@ let qT;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const clean = s => String(s).replace(/\s+/g, ' ').trim();
 const normWs = clean;
+// Runs fn at most once per screen frame, with the latest arguments
+const perFrame = fn => {
+  let id = 0, args;
+  const run = (...a) => { args = a; if (!id) id = requestAnimationFrame(() => { id = 0; fn(...args); }); };
+  run.cancel = () => { cancelAnimationFrame(id); id = 0; };
+  return run;
+};
 const exec = (c, v) => editorExec(c, v);
 const sanitize = h => window.DOMPurify
   ? DOMPurify.sanitize(h, {ADD_ATTR: MATH_ATTR, FORBID_TAGS: ['style', 'script', 'iframe', 'form', 'input']})
@@ -453,7 +460,8 @@ const secTitle = s => renum(ovTitle(s.id, s.title), num(s.id));
 const secShort = s => renum(ov(s.id)?.title ? ovTitle(s.id, s.title).split(':')[0] : s.short, num(s.id));
 const plainTitle = x => textOf(ovTitle(x.id, x.title)).replace(/^\d+(?:\.\d+)*\.?\s*/, '');
 const firstImg = (c, secs) => {
-  for (const h of [ovHtml(c.id, c.intro), ...secs.map(s => ovHtml(s.id, s.html))]) {
+  for (const x of [null, ...secs]) {   // sanitize only as far as the first picture
+    const h = x ? ovHtml(x.id, x.html) : ovHtml(c.id, c.intro);
     const m = h.match(/<img[^>]+src="([^"]+)"/); if (m) return m[1];
   }
   return null;
@@ -557,12 +565,16 @@ function record(id, pct, isNew) {
 }
 
 // ---------- quiz data ----------
+const quizCache = new WeakMap();
 function quizOf(id) {
   const all = fileEdits._quiz, x = isObj(all) ? all[id] : null;
   if (!x || typeof x !== 'object') return null;
+  if (quizCache.has(x)) return quizCache.get(x);
   const m = (Array.isArray(x.m) ? x.m : []).filter(q => q && typeof q.q === 'string' && Array.isArray(q.o) && q.o.length >= 2 && Number.isInteger(q.a) && q.a >= 0 && q.a < q.o.length);
   const w = (Array.isArray(x.w) ? x.w : []).filter(q => q && typeof q.q === 'string');
-  return m.length || w.length ? {m, w} : null;
+  const out = m.length || w.length ? {m, w} : null;
+  quizCache.set(x, out);
+  return out;
 }
 const hasQuiz = id => !!quizOf(id);
 
@@ -584,7 +596,9 @@ function overallProg() {
 // ---------- progress widgets ----------
 const pbar = pct => `<div class="qpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
 // Mathematical artwork behind the home heading. All colours come from the --art-* page variables (see 16g), so it changes with the theme.
-function heroArt() {
+let heroSvg = '';
+const heroArt = () => heroSvg || (heroSvg = buildHeroArt());
+function buildHeroArt() {
   const f = n => +n.toFixed(1), V = (n, d) => 'var(--art-' + n + ',' + d + ')';
   const ink = V('ink', '#d6eaff');
   // flowing ribbons: lines that glide between two crossing sine waves
@@ -1020,7 +1034,7 @@ function fitTools() {
   t.style.setProperty('--tfs', fs + 'px');
   while (t.scrollWidth > t.clientWidth + 1 && fs > 8) { fs -= 0.5; t.style.setProperty('--tfs', fs + 'px'); }
 }
-window.addEventListener('resize', fitTools);
+window.addEventListener('resize', perFrame(() => fitTools()));
 
 // Every inline equation sits in its own <span class="eqi"> (one word-like unit). While editing, each equation is
 // locked (contenteditable=false), so styles, alignment and justification treat it as a single character and can
@@ -1051,9 +1065,9 @@ function searchView(q) {
   if (!plain) plain = shownCourses().flatMap(c => [
     {c, s: null, id: c.id, t: clean(chShort(c)), x: textOf(ovHtml(c.id, c.intro))},
     ...flat(c).map(s => ({c, s, id: s.id, t: clean(secShort(s)), x: textOf(ovHtml(s.id, s.html))}))
-  ]);
+  ]).map(p => ({...p, hay: (p.t + ' ' + p.x).toLowerCase()}));
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = plain.filter(p => { const hay = (p.t + ' ' + p.x).toLowerCase(); return terms.every(t => hay.includes(t)); }).slice(0, 60);
+  const hits = plain.filter(p => terms.every(t => p.hay.includes(t))).slice(0, 60);
   const snip = p => { const i = p.x.toLowerCase().indexOf(terms[0]); return i < 0 ? p.x.slice(0, 160) : '…' + p.x.slice(Math.max(0, i - 60), i + 120) + '…'; };
   app.innerHTML = `<div class="wrap" style="grid-template-columns:minmax(0,1fr);max-width:960px"><article class="paper"><div class="ttl h1">Search: ${esc(q)}</div>
     <p class="note">${hits.length} result${hits.length === 1 ? '' : 's'}</p>
@@ -1418,10 +1432,14 @@ function imgPop(img) {
   });
   panel.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') openCat(null); });
 
+  let lastPlace = '';
   const place = () => {   // keeps the frame on the picture and the panel at its right
     if (pop !== ui) return;
     if (!img.isConnected) { closePop(); return; }
     const r = img.getBoundingClientRect();
+    const key = [r.left, r.top, r.width, r.height, innerWidth, innerHeight, panel.offsetWidth, panel.offsetHeight].join();
+    if (key === lastPlace) { requestAnimationFrame(place); return; }
+    lastPlace = key;
     Object.assign(box.style, {left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
     panel.style.left = Math.max(8, Math.min(r.right + 14, innerWidth - panel.offsetWidth - 8)) + 'px';
     panel.style.top = Math.max(70, Math.min(r.top, innerHeight - panel.offsetHeight - 8)) + 'px';
@@ -2837,6 +2855,7 @@ function buildWhiteboard() {
     render();
   };
   new ResizeObserver(fit).observe(body);
+  const renderSoon = perFrame(render);
 
   const pos = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, p: e.pointerType === 'pen' ? (e.pressure || 0.5) : 0.5}; };
   cv.addEventListener('pointerdown', e => {
@@ -2850,13 +2869,13 @@ function buildWhiteboard() {
   });
   cv.addEventListener('pointermove', e => {
     const s = S.cur; if (!s) return;
-    if (s.t === 'line' || s.t === 'rect' || s.t === 'oval') { s.pts[1] = pos(e); render(); return; }
+    if (s.t === 'line' || s.t === 'rect' || s.t === 'oval') { s.pts[1] = pos(e); renderSoon(); return; }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     (evs.length ? evs : [e]).forEach(ev => {
       s.pts.push(pos(ev));
       if (s.t !== 'hl') { ctx.save(); setStyle(s); seg(s, s.pts.length - 1); ctx.restore(); }
     });
-    if (s.t === 'hl') render();
+    if (s.t === 'hl') renderSoon();
   });
   const endStroke = () => {
     const s = S.cur; if (!s) return;
@@ -3574,6 +3593,7 @@ function mountGraph(el, edit) {
     else if (kind === 'cx') gDrawC(cv, built, view, vals, g.m === 'map' ? 'map' : 'dc', fg, !!fast, off, home);
     else gDraw2(cv, built, view, vals, fg);
   };
+  const drawSoon = perFrame(draw);
   const zoom = f => {
     if (kind === '3d') st.zoom = Math.min(8, Math.max(0.25, st.zoom / f));
     else { const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, hx = (view.x1 - view.x0) / 2 * f, hy = (view.y1 - view.y0) / 2 * f; view.x0 = cx - hx; view.x1 = cx + hx; view.y0 = cy - hy; view.y1 = cy + hy; }
@@ -3624,21 +3644,22 @@ function mountGraph(el, edit) {
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY, v: {...view}, yaw: st.yaw, pitch: st.pitch}; cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', e => {
     if (!drag) return;
-    if (kind === '3d') { st.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; st.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * 0.01)); draw(); return; }
+    if (kind === '3d') { st.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; st.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * 0.01)); drawSoon(); return; }
     const r = cv.getBoundingClientRect(), dx = (e.clientX - drag.x) * cv.clientWidth / r.width, dy = (e.clientY - drag.y) * cv.clientHeight / r.height;
     const ux = (drag.v.x1 - drag.v.x0) / cv.clientWidth, uy = (drag.v.y1 - drag.v.y0) / cv.clientHeight;
-    view.x0 = drag.v.x0 - dx * ux; view.x1 = drag.v.x1 - dx * ux; view.y0 = drag.v.y0 + dy * uy; view.y1 = drag.v.y1 + dy * uy; draw(true);
+    view.x0 = drag.v.x0 - dx * ux; view.x1 = drag.v.x1 - dx * ux; view.y0 = drag.v.y0 + dy * uy; view.y1 = drag.v.y1 + dy * uy; drawSoon(true);
   });
-  const end = () => { if (drag && kind === 'cx') draw(false); drag = null; cv.style.cursor = 'grab'; };
+  const end = () => { if (drag) { drawSoon.cancel(); draw(false); } drag = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 
   const sliderRefs = {};
+  const updateSoon = perFrame(() => { rebuild(); draw(true); });
   built.vars.forEach(n => {   // one slider for every letter that is not a variable of the picture
     const row = mk('div', 'ig-sl'), val = mk('span', '', String(vals[n])), r = mk('input');
     r.type = 'range'; r.min = conf[n].min; r.max = conf[n].max; r.step = (conf[n].max - conf[n].min) / 400 || 0.01; r.value = vals[n];
     r.setAttribute('aria-label', 'Value of ' + n);
-    r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); rebuild(); draw(true); });
-    r.addEventListener('change', () => draw(false));
+    r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); updateSoon(); });
+    r.addEventListener('change', () => { updateSoon.cancel(); rebuild(); draw(false); });
     sliderRefs[n] = {range: r, value: val};
     row.append(mk('b', '', n + ' ='), r, val); el.appendChild(row);
   });
@@ -4576,7 +4597,7 @@ function atomsOf(root) {
   return out;
 }
 const sizeOf = n => n.nodeType === 3 ? n.length : 1;
-function offsetOf(root, node, off) {
+function offsetOf(root, node, off, atoms = atomsOf(root)) {
   const el = node.nodeType === 1 ? node : node.parentElement;
   let unit = el && el.closest(UNIT);
   if (unit && root.contains(unit)) {   // a point inside an equation moves to its edge
@@ -4585,7 +4606,7 @@ function offsetOf(root, node, off) {
   }
   const point = document.createRange(); point.setStart(node, off);
   const r = document.createRange(); let pos = 0;
-  for (const a of atomsOf(root)) {
+  for (const a of atoms) {
     if (a === node) return pos + off;
     r.selectNode(a);
     if (point.compareBoundaryPoints(Range.END_TO_START, r) < 0) break;
@@ -4610,7 +4631,8 @@ function saveSel(root) {
   if (!s.rangeCount) return null;
   const r = s.getRangeAt(0);
   if (!root.contains(r.commonAncestorContainer)) return null;
-  return [offsetOf(root, r.startContainer, r.startOffset), offsetOf(root, r.endContainer, r.endOffset)];
+  const atoms = atomsOf(root);
+  return [offsetOf(root, r.startContainer, r.startOffset, atoms), offsetOf(root, r.endContainer, r.endOffset, atoms)];
 }
 function loadSel(root, p) {
   if (!p) return;
@@ -4690,7 +4712,7 @@ function leafBlocks() {
   if (!root || !s.rangeCount) return [];
   const rg = s.getRangeAt(0);
   if (!root.contains(rg.commonAncestorContainer)) return [];
-  const end = offsetOf(root, rg.endContainer, rg.endOffset);
+  const atoms = atomsOf(root), end = offsetOf(root, rg.endContainer, rg.endOffset, atoms);
   const all = [...root.querySelectorAll(BLOCKS)].filter(b =>
     !b.matches('.igraph,.tw') && !b.closest('.eqi,math') && (b.matches('li') || !b.querySelector(BLOCKS)));
   if (rg.collapsed) {
@@ -4698,7 +4720,7 @@ function leafBlocks() {
     while (n && n !== root && !all.includes(n)) n = n.parentNode;
     return n && n !== root ? [n] : [];
   }
-  return all.filter(b => rg.intersectsNode(b) && offsetOf(root, b, 0) < end);
+  return all.filter(b => rg.intersectsNode(b) && offsetOf(root, b, 0, atoms) < end);
 }
 function rename(el, tag) {
   const n = document.createElement(tag);
