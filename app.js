@@ -6040,6 +6040,41 @@ G_PRESETS.tf = [
   // 1) notes
   try {
     DATA = await (await fetch('content.json')).json();
+
+    // Register Linear and Abstract Algebra as a real course in the page model.
+    // The interactive transformation examples are defined in section 16j below;
+    // this course entry makes the subject visible on the home dashboard.
+    const linearAlgebraTitle = '16. LINEAR AND ABSTRACT ALGEBRA';
+    const alreadyHasLinearAlgebra = DATA.chapters.some(c =>
+      /linear\s+and\s+abstract\s+algebra/i.test(String(c.title || '') + ' ' + String(c.short || ''))
+    );
+    if (!alreadyHasLinearAlgebra) {
+      const ci = DATA.chapters.length;
+      const sectionData = [
+        ['Vector Spaces and Subspaces', 'A vector space is a set equipped with vector addition and scalar multiplication satisfying the vector-space axioms. Study subspaces, span, linear independence, and examples in Rⁿ and function spaces.'],
+        ['Basis, Dimension, and Coordinates', 'A basis is a linearly independent spanning set. Dimension is the number of vectors in any basis of a finite-dimensional vector space. Explore coordinates and change of basis.'],
+        ['Linear Transformations', 'A linear transformation T: V → W preserves addition and scalar multiplication. Study kernel, image, rank, nullity, matrix representations, composition, and the rank–nullity theorem.'],
+        ['Inner Products, Norms, and Metrics', 'Study inner products, orthogonality, projections, norms, metric spaces, Gram–Schmidt orthogonalisation, and Hilbert spaces.'],
+        ['Groups, Rings, and Fields', 'Study binary operations, groups, subgroups, cyclic and dihedral groups, permutations, homomorphisms, rings, integral domains, and fields.'],
+        ['Advanced Linear Algebra and Applications', 'Explore eigenvalues and eigenvectors, diagonalisation, quadratic forms, singular value decomposition, and applications of linear algebra.']
+      ];
+      DATA.chapters.push({
+        id: 'c' + ci,
+        title: linearAlgebraTitle,
+        short: linearAlgebraTitle,
+        intro: '<p>This course introduces the fundamental structures of linear and abstract algebra, connecting rigorous mathematical definitions with geometric intuition and computational visualisation.</p><p>Use the sections below to study vector spaces, linear transformations, inner-product spaces, and algebraic structures. Interactive examples are available through the Interactive Figure Lab.</p>',
+        sections: sectionData.map(([name, description], i) => ({
+          id: 'c' + ci + '-s' + (i + 1),
+          title: (i + 1) + '. ' + name,
+          short: (i + 1) + '. ' + name,
+          html: '<p>' + description + '</p>'
+        })),
+        subs: []
+      });
+    }
+
+    // Take the baseline only after adding the course. applyAdded() uses these
+    // counts to preserve the built-in course and its six sections on refresh.
     baseChapterCount = DATA.chapters.length;
     baseCounts = DATA.chapters.map(c => c.sections.length);
     DATA.chapters.forEach(c => { c.subs = []; });
