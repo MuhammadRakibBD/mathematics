@@ -1395,17 +1395,27 @@ async function redrawImg(img, op, box) {
 function imgPop(img) {
   closePop(); selImg = img; img.classList.add('sel');
   const ui = pop = document.createElement('div');
-  const grp = (title, list) => '<b>' + title + '</b><div>' + list.map(([p, l]) => '<button type="button" data-p="' + p + '">' + l + '</button>').join('') + '</div>';
+  const btns = list => list.map(([p, l]) => '<button type="button" data-p="' + p + '">' + l + '</button>').join('');
+  const grp = (title, list) => '<div class="imcat"><button type="button" class="imhead" aria-expanded="false">' + title + '<span>›</span></button><div class="imsub">' + btns(list) + '</div></div>';
   ui.innerHTML = '<div class="imbox">' + ['nw', 'ne', 'sw', 'se'].map(h => '<i class="imh ' + h + '" data-h="' + h + '"></i>').join('') + '</div><div class="impanel" role="toolbar" aria-label="Picture tools">' +
     '<div class="immain">' + grp('Clipboard', [['copy', 'Copy'], ['cut', 'Cut'], ['paste', 'Paste'], ['dup', 'Duplicate']]) +
     grp('Edit', [['crop', 'Crop'], ['rotate', 'Rotate ↻'], ['flip', 'Flip ↔'], ['rep', 'Replace']]) +
     grp('Size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Full'], ['orig', 'Original']]) +
     grp('Position', [['left', '⬅ Left'], ['center', 'Centre'], ['right', 'Right ➡'], ['inline', 'Inline'], ['up', '↑ Up'], ['down', '↓ Down']]) +
     grp('More', [['alt', 'Describe'], ['del', 'Delete'], ['x', 'Close']]) + '</div>' +
-    '<div class="imcrop" hidden><b>Crop</b><p>Drag the box or its corners.</p>' + grp('', [['apply', 'Apply'], ['nocrop', 'Cancel']]) + '</div></div>';
+    '<div class="imcrop" hidden><b>Crop</b><p>Drag the box or its corners.</p>' + '<div>' + btns([['apply', 'Apply'], ['nocrop', 'Cancel']]) + '</div></div></div>';
   document.body.appendChild(ui);
   const box = ui.querySelector('.imbox'), panel = ui.querySelector('.impanel');
   let crop = null, cropEl = null, busy = false;
+  const openCat = cat => {   // shows one category at a time, beside the panel
+    panel.querySelectorAll('.imcat').forEach(c => { c.classList.toggle('open', c === cat); c.firstChild.setAttribute('aria-expanded', String(c === cat)); });
+    if (cat) panel.classList.toggle('flipside', panel.getBoundingClientRect().right + 150 > innerWidth);
+  };
+  panel.querySelectorAll('.imcat').forEach(c => {
+    c.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') openCat(c); });
+    c.firstChild.addEventListener('click', () => openCat(c));
+  });
+  panel.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') openCat(null); });
 
   const place = () => {   // keeps the frame on the picture and the panel at its right
     if (pop !== ui) return;
@@ -1506,9 +1516,15 @@ document.addEventListener('paste', e => {
 .imbox.cropping{overflow:hidden}.imbox.cropping>.imh{display:none}
 .imsel{position:absolute;border:2px dashed #fff;box-sizing:border-box;box-shadow:0 0 0 9999px rgba(0,0,0,.5);pointer-events:auto;cursor:move;touch-action:none}
 .imsel .imh.nw{left:0;top:0}.imsel .imh.ne{right:0;top:0}.imsel .imh.sw{left:0;bottom:0}.imsel .imh.se{right:0;bottom:0}
-.impanel{position:fixed;z-index:61;width:172px;max-height:calc(100vh - 80px);overflow:auto;box-sizing:border-box;padding:8px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:13px}
-.impanel b{display:block;margin:6px 0 3px;font-size:11px;text-transform:uppercase;opacity:.65}
-.impanel b+div,.impanel .imcrop div{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.impanel{position:fixed;z-index:61;width:132px;box-sizing:border-box;padding:6px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:13px}
+.impanel b{display:block;margin:2px 0;font-size:12px}
+.imcat{position:relative;margin:2px 0}
+.impanel .imhead{display:flex;justify-content:space-between;width:100%;padding:4px 8px}
+.imcat.open .imhead{background:#dceafe}
+.imsub{display:none;position:absolute;left:100%;top:-7px;margin-left:0;width:130px;padding:6px;gap:4px;flex-direction:column;background:#fff;border:1px solid #cdd6e2;border-radius:10px;box-shadow:0 8px 22px rgba(0,0,0,.22)}
+.imcat.open .imsub{display:flex}
+.impanel.flipside .imsub{left:auto;right:100%}
+.impanel .imcrop div{display:grid;gap:4px}
 .impanel button{min-height:28px;padding:2px 4px;border:1px solid #cdd6e2;border-radius:7px;background:#f6f8fb;color:#1c2633;font-size:12px;cursor:pointer}
 .impanel button:hover{background:#dceafe}
 `;
