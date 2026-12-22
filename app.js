@@ -5213,6 +5213,168 @@ G_PRESETS.tf = [
 
 
 /* ==========================================================================
+   16i. SPECIAL FUNCTIONS (gamma, beta, erf, zeta, Bessel, Airy, ...)
+   Adds them to the figure parser and to the Examples lists.
+   ========================================================================== */
+{
+  let pole = 0;   // which side of a pole was last evaluated, so graphs are not joined across it
+  const cAdd = (a, b) => [a[0] + b[0], a[1] + b[1]], cSub = (a, b) => [a[0] - b[0], a[1] - b[1]], cK = (a, k) => [a[0] * k, a[1] * k];
+  const LG = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+
+  // ---------- gamma family (complex; real values use the same code) ----------
+  const cGamma = z => {
+    if (z[1] === 0 && z[0] <= 0 && Number.isInteger(z[0])) return [NaN, NaN];
+    if (z[0] < 0.5) return cxDiv([Math.PI, 0], cxMul(cxSin(cK(z, Math.PI)), cGamma([1 - z[0], -z[1]])));
+    const w = [z[0] - 1, z[1]];
+    let s = [LG[0], 0];
+    for (let i = 1; i < 9; i++) s = cAdd(s, cxDiv([LG[i], 0], [w[0] + i, w[1]]));
+    const t = [w[0] + 7.5, w[1]];
+    return cK(cxMul(cxExp(cSub(cxMul([w[0] + 0.5, w[1]], cxLog(t)), t)), s), Math.sqrt(2 * Math.PI));
+  };
+  const gamma = x => { if (x < 0) pole = Math.floor(x); return x > 171 ? Infinity : cGamma([x, 0])[0]; };
+  const lgamma = x => {   // ln |gamma(x)|
+    if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lgamma(1 - x);
+    let s = LG[0];
+    for (let i = 1; i < 9; i++) s += LG[i] / (x - 1 + i);
+    const t = x + 6.5;
+    return 0.5 * Math.log(2 * Math.PI) + (x - 0.5) * Math.log(t) - t + Math.log(s);
+  };
+  const gSign = x => x > 0 || Math.floor(x) % 2 === 0 ? 1 : -1;
+  const isPole = x => x <= 0 && Number.isInteger(x);
+  const beta = (a, b) => isPole(a) || isPole(b) ? NaN : isPole(a + b) ? 0 : gSign(a) * gSign(b) * gSign(a + b) * Math.exp(lgamma(a) + lgamma(b) - lgamma(a + b));
+  const digamma = x => {
+    if (isPole(x)) return NaN;
+    if (x < 0) { pole = Math.floor(x); return digamma(1 - x) - Math.PI / Math.tan(Math.PI * x); }
+    let r = 0;
+    while (x < 8) r -= 1 / x++;
+    const f = 1 / (x * x);
+    return r + Math.log(x) - 0.5 / x - f * (1 / 12 - f * (1 / 120 - f * (1 / 252 - f / 240)));
+  };
+
+  // ---------- error function ----------
+  const cErf = z => {
+    if (Math.hypot(z[0], z[1]) > 5) return [NaN, NaN];
+    const z2 = cxMul(z, z);
+    let term = z, sum = z;
+    for (let n = 1; n < 100; n++) { term = cK(cxMul(term, z2), -1 / n); sum = cAdd(sum, cK(term, 1 / (2 * n + 1))); }
+    return cK(sum, 2 / Math.sqrt(Math.PI));
+  };
+  const erfc = x => {
+    if (x < 2.5) return 1 - erf(x);
+    let f = x;
+    for (let n = 60; n > 0; n--) f = x + (n / 2) / f;
+    return Math.exp(-x * x) / Math.sqrt(Math.PI) / f;
+  };
+  const erf = x => Math.abs(x) < 2.5 ? cErf([x, 0])[0] : Math.sign(x) * (1 - erfc(Math.abs(x)));
+
+  // ---------- Riemann zeta (Euler-Maclaurin and the reflection formula) ----------
+  const B = [1 / 6, -1 / 30, 1 / 42, -1 / 30, 5 / 66, -691 / 2730];
+  const nPow = (n, s) => cxExp(cK(s, -Math.log(n)));   // n^(-s)
+  const cZeta = s => {
+    if (s[0] === 1 && s[1] === 0) return [NaN, NaN];
+    if (s[0] === 0 && s[1] === 0) return [-0.5, 0];
+    if (s[0] < 0.5) {
+      const r = [1 - s[0], -s[1]];
+      return cxMul(cxMul(cxMul(cxPow([2, 0], s), cxPow([Math.PI, 0], cK(r, -1))), cxMul(cxSin(cK(s, Math.PI / 2)), cGamma(r))), cZeta(r));
+    }
+    if (Math.abs(s[1]) > 100) return [NaN, NaN];
+    const N = Math.max(12, Math.ceil(Math.abs(s[1])) + 8);
+    let sum = [0, 0];
+    for (let n = 1; n < N; n++) sum = cAdd(sum, nPow(n, s));
+    const last = nPow(N, s);
+    sum = cAdd(sum, cAdd(cK(last, 0.5), cxDiv(cK(last, N), [s[0] - 1, s[1]])));
+    let rise = s, fact = 2, pw = cK(last, 1 / N);
+    for (let k = 1; k <= 6; k++) {
+      sum = cAdd(sum, cK(cxMul(rise, pw), B[k - 1] / fact));
+      rise = cxMul(cxMul(rise, [s[0] + 2 * k - 1, s[1]]), [s[0] + 2 * k, s[1]]);
+      fact *= (2 * k + 1) * (2 * k + 2);
+      pw = cK(pw, 1 / (N * N));
+    }
+    return sum;
+  };
+  const zeta = x => { if (x < 1) pole = -1; return cZeta([x, 0])[0]; };
+
+  // ---------- Bessel J and I, Airy Ai ----------
+  const mean = (M, f) => { let q = (f(0) + f(Math.PI)) / 2; for (let i = 1; i < M; i++) q += f(Math.PI * i / M); return q / M; };
+  const size = (n, x) => Math.min(600, Math.ceil(Math.abs(n) + Math.abs(x)) + 24);
+  const besselj = (n, x) => {
+    if (Number.isInteger(n)) return Math.abs(x) > 500 ? NaN : mean(size(n, x), t => Math.cos(n * t - x * Math.sin(t)));
+    if (x < 0 || x > 25) return NaN;   // other orders: power series
+    let term = Math.pow(x / 2, n) / cGamma([n + 1, 0])[0], sum = term;
+    for (let k = 1; k < 80; k++) { term *= -(x * x / 4) / (k * (k + n)); sum += term; }
+    return sum;
+  };
+  const besseli = (n, x) => Number.isInteger(n) && Math.abs(x) <= 500 ? mean(size(n, x), t => Math.exp(x * Math.cos(t)) * Math.cos(n * t)) : NaN;
+  const airy = x => {
+    if (x > 5) { const z = 2 / 3 * Math.pow(x, 1.5); return Math.exp(-z) / (2 * Math.sqrt(Math.PI) * Math.pow(x, 0.25)) * (1 - 5 / (72 * z)); }
+    if (x < -7) { const z = 2 / 3 * Math.pow(-x, 1.5), a = z - Math.PI / 4; return (Math.cos(a) + 5 / (72 * z) * Math.sin(a)) / (Math.sqrt(Math.PI) * Math.pow(-x, 0.25)); }
+    let f = 1, g = x, tf = 1, tg = x;
+    for (let k = 1; k < 60; k++) { tf *= x * x * x / ((3 * k - 1) * 3 * k); tg *= x * x * x / (3 * k * (3 * k + 1)); f += tf; g += tg; }
+    return 0.3550280538878172 * f - 0.2588194037928068 * g;
+  };
+
+  // ---------- others ----------
+  const lambertw = x => {
+    if (x < -1 / Math.E) return NaN;
+    let w = x < 1 ? -1 + Math.sqrt(2 * (Math.E * x + 1)) : Math.log(x);
+    if (x > -0.25 && x < 1) w = x / (1 + x);
+    for (let i = 0; i < 30; i++) {
+      const e = Math.exp(w), d = w * e - x, den = e * (w + 1) - (w + 2) * d / (2 * w + 2);
+      if (!den || !Number.isFinite(den)) break;
+      w -= d / den;
+    }
+    return w;
+  };
+  const legendre = (n, x) => {
+    n = Math.min(100, Math.max(0, Math.round(n)));
+    let a = 1, b = x;
+    for (let k = 1; k < n; k++) [a, b] = [b, ((2 * k + 1) * x * b - k * a) / (k + 1)];
+    return n ? b : a;
+  };
+
+  Object.assign(G_REAL.fn, {gamma, lgamma, digamma, beta, erf, erfc, zeta, besselj, besseli, airy, lambertw, legendre,
+    factorial: x => gamma(x + 1), sinc: x => x ? Math.sin(x) / x : 1, heaviside: x => x < 0 ? 0 : 1});
+  Object.assign(G_CPLX.fn, {gamma: cGamma, zeta: cZeta, erf: cErf,
+    factorial: z => cGamma([z[0] + 1, z[1]]),
+    beta: (a, b) => cxDiv(cxMul(cGamma(a), cGamma(b)), cGamma(cAdd(a, b))),
+    sinc: z => z[0] || z[1] ? cxDiv(cxSin(z), z) : [1, 0]});
+
+  // break graphs at the poles of these functions
+  const compile0 = gCompile;
+  gCompile = (src, alg = G_REAL) => {
+    const c = compile0(src, alg);
+    if (alg === G_REAL && /gamma|factorial|zeta|beta/i.test(String(src))) {
+      const f = c.f;
+      c.f = env => { pole = 0; const y = f(env); env.br = (env.br || 0) + 1000 * pole; return y; };
+    }
+    return c;
+  };
+
+  // ---------- examples ----------
+  const ex = (kind, name, w, lines, p, more) => G_PRESETS[kind].push([name, {w, p, e: lines.map((s, i) => ({s, c: G_COLORS[i]})), ...more}]);
+  const sl = (v, min, max) => ({v, min, max});
+  ex('2d', 'Gamma function Γ(x)', [-5, 5, -6, 8], ['y=gamma(x)']);
+  ex('2d', 'Reciprocal gamma 1/Γ(x)', [-5, 5, -4, 4], ['y=1/gamma(x)']);
+  ex('2d', 'Factorial x! = Γ(x+1)', [-4, 5, -5, 25], ['y=factorial(x)', '(3, 6)', '(4, 24)']);
+  ex('2d', 'Digamma ψ(x)', [-5, 6, -6, 6], ['y=digamma(x)']);
+  ex('2d', 'Beta B(x, b), slider b', [-0.5, 5, -1, 6], ['y=beta(x,b) {x>0}'], {b: sl(2, 0.2, 5)});
+  ex('2d', 'Error function erf and erfc', [-4, 4, -1.5, 2.5], ['y=erf(x)', 'y=erfc(x)']);
+  ex('2d', 'Riemann zeta ζ(x)', [-10, 8, -4, 5], ['y=zeta(x)']);
+  ex('2d', 'Bessel J₀, J₁, J₂', [-20, 20, -0.8, 1.2], ['y=besselj(0,x)', 'y=besselj(1,x)', 'y=besselj(2,x)']);
+  ex('2d', 'Modified Bessel I₀, I₁', [-5, 5, -5, 12], ['y=besseli(0,x)', 'y=besseli(1,x)']);
+  ex('2d', 'Airy function Ai(x)', [-15, 5, -0.6, 0.8], ['y=airy(x)']);
+  ex('2d', 'Lambert W', [-2, 10, -2, 3], ['y=lambertw(x)']);
+  ex('2d', 'sinc x', [-20, 20, -0.5, 1.3], ['y=sinc(x)']);
+  ex('2d', 'Legendre polynomials P₂, P₃, P₄', [-1.3, 1.3, -1.3, 1.3], ['y=legendre(2,x)', 'y=legendre(3,x)', 'y=legendre(4,x)']);
+  ex('3d', 'Beta function B(x, y)', [0.4, 3, 0.4, 3], ['z=beta(x,y)'], undefined, {z: [0, 5]});
+  ex('3d', 'Drum mode J₀(r)', [-10, 10, -10, 10], ['z=3*besselj(0,sqrt(x^2+y^2))']);
+  ex('cx', 'Gamma function Γ(z)', [-5, 5, -3, 3], ['gamma(z)']);
+  ex('cx', 'Riemann zeta ζ(z)', [-12, 8, -18, 18], ['zeta(z)']);
+  ex('cx', 'Error function erf(z)', [-3, 3, -2.2, 2.2], ['erf(z)']);
+}
+
+
+/* ==========================================================================
    17. START-UP
    ========================================================================== */
 (async () => {
