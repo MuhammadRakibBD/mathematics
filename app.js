@@ -1350,26 +1350,169 @@ function moveImg(img, dir) {
   if (dir < 0) sib.before(blk); else sib.after(blk);
   img.scrollIntoView({block: 'center'});
 }
+let imgClip = '';
+const imgHtml = img => { const c = img.cloneNode(); c.classList.remove('sel'); c.dataset.clip = 'img'; return c.outerHTML; };
+async function copyImg(img) {
+  imgClip = imgHtml(img);
+  try { await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([imgClip], {type: 'text/html'})})]); toast('Picture copied. Click in the text and press Ctrl+V.'); }
+  catch (e) { toast('Picture copied. Select another picture and press Paste.'); }
+}
+function removeImg(img) {
+  const r = document.createRange(); r.setStartBefore(img); r.collapse(true);
+  const root = $('docBody'); root.focus();
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange();
+  img.remove(); closePop(); commit();
+}
+const pasteAfter = (img, html) => { img.insertAdjacentHTML('afterend', html); const n = img.nextElementSibling; delete n.dataset.clip; sizeImgs(); commit(); return n; };
+
+// crop, rotate and flip make a new picture file, so the original stays untouched
+async function redrawImg(img, op, box) {
+  const src = new Image(); src.src = img.src;
+  try {
+    await src.decode();
+    const W = src.naturalWidth, H = src.naturalHeight, cv = document.createElement('canvas'), c = cv.getContext('2d');
+    const b = op === 'crop' ? box : {x: 0, y: 0, w: 1, h: 1}, turn = op === 'rotate';
+    const w = Math.max(1, Math.round(W * b.w)), h = Math.max(1, Math.round(H * b.h));
+    cv.width = turn ? h : w; cv.height = turn ? w : h;
+    if (turn) { c.translate(h, 0); c.rotate(Math.PI / 2); }
+    if (op === 'flip') { c.translate(w, 0); c.scale(-1, 1); }
+    c.drawImage(src, -Math.round(W * b.x), -Math.round(H * b.y));
+    const jpg = /\.jpe?g($|\?)/i.test(img.dataset.gh || img.getAttribute('src'));
+    const blob = await new Promise(res => cv.toBlob(res, jpg ? 'image/jpeg' : 'image/png', 0.92));
+    const file = new File([blob], op + '-' + Date.now() + (jpg ? '.jpg' : '.png'), {type: blob.type});
+    const oldW = img.offsetWidth, oldH = img.offsetHeight;
+    toast('Uploading picture…');
+    let url, path;
+    if (backend === 'github') { path = await ghUpload(file); url = URL.createObjectURL(file); localPics[path] = url; }
+    else { const r = await assets.upload(file); url = r.url || '/_blob/' + r.id; }
+    img.src = url; if (path) img.dataset.gh = path; else delete img.dataset.gh;
+    img.dataset.w = ((turn ? oldH : oldW * b.w) / 96).toFixed(2);
+    sizeImgs(); commit(); toast('Done. Remember to Save.');
+    return true;
+  } catch (err) { toast('Could not edit this picture: ' + (err.message || err), 5000); return false; }
+}
+
 function imgPop(img) {
   closePop(); selImg = img; img.classList.add('sel');
-  pop = document.createElement('div'); pop.className = 'pop';
-  pop.innerHTML = '<button class="btn" data-p="rep">Replace picture…</button><button class="btn" data-p="s">Small</button><button class="btn" data-p="m">Medium</button><button class="btn" data-p="l">Full width</button><button class="btn" data-p="left">⬅ Left</button><button class="btn" data-p="center">↔ Center</button><button class="btn" data-p="right">Right ➡</button><button class="btn" data-p="inline">Inline</button><button class="btn" data-p="up">↑ Move up</button><button class="btn" data-p="down">↓ Move down</button><button class="btn" data-p="alt">Description</button><button class="btn" data-p="del">Remove</button><button class="btn" data-p="x">Close</button>';
-  document.body.appendChild(pop);
-  const r = img.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - 340)) + 'px';
-  pop.style.top = (r.top + scrollY + Math.min(r.height, 60)) + 'px';
+  const ui = pop = document.createElement('div');
+  const grp = (title, list) => '<b>' + title + '</b><div>' + list.map(([p, l]) => '<button type="button" data-p="' + p + '">' + l + '</button>').join('') + '</div>';
+  ui.innerHTML = '<div class="imbox">' + ['nw', 'ne', 'sw', 'se'].map(h => '<i class="imh ' + h + '" data-h="' + h + '"></i>').join('') + '</div><div class="impanel" role="toolbar" aria-label="Picture tools">' +
+    '<div class="immain">' + grp('Clipboard', [['copy', 'Copy'], ['cut', 'Cut'], ['paste', 'Paste'], ['dup', 'Duplicate']]) +
+    grp('Edit', [['crop', 'Crop'], ['rotate', 'Rotate ↻'], ['flip', 'Flip ↔'], ['rep', 'Replace']]) +
+    grp('Size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Full'], ['orig', 'Original']]) +
+    grp('Position', [['left', '⬅ Left'], ['center', 'Centre'], ['right', 'Right ➡'], ['inline', 'Inline'], ['up', '↑ Up'], ['down', '↓ Down']]) +
+    grp('More', [['alt', 'Describe'], ['del', 'Delete'], ['x', 'Close']]) + '</div>' +
+    '<div class="imcrop" hidden><b>Crop</b><p>Drag the box or its corners.</p>' + grp('', [['apply', 'Apply'], ['nocrop', 'Cancel']]) + '</div></div>';
+  document.body.appendChild(ui);
+  const box = ui.querySelector('.imbox'), panel = ui.querySelector('.impanel');
+  let crop = null, cropEl = null, busy = false;
+
+  const place = () => {   // keeps the frame on the picture and the panel at its right
+    if (pop !== ui) return;
+    if (!img.isConnected) { closePop(); return; }
+    const r = img.getBoundingClientRect();
+    Object.assign(box.style, {left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
+    panel.style.left = Math.max(8, Math.min(r.right + 14, innerWidth - panel.offsetWidth - 8)) + 'px';
+    panel.style.top = Math.max(70, Math.min(r.top, innerHeight - panel.offsetHeight - 8)) + 'px';
+    requestAnimationFrame(place);
+  };
+  place();
+
+  // drag with the pointer: move(dx, dy) as fractions of the frame
+  const drag = (e, move, done) => {
+    e.preventDefault(); e.stopPropagation();
+    const el = e.target, sx = e.clientX, sy = e.clientY, r = box.getBoundingClientRect();
+    el.setPointerCapture(e.pointerId);
+    const mv = ev => move((ev.clientX - sx) / r.width, (ev.clientY - sy) / r.height, ev.clientX - sx);
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (done) done(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  };
+  box.addEventListener('pointerdown', e => {
+    const h = e.target.dataset.h;
+    if (crop) {
+      if (!e.target.closest('.imsel')) return;
+      const s = {...crop}, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      drag(e, (dx, dy) => {
+        if (!h) { crop.x = cl(s.x + dx, 0, 1 - s.w); crop.y = cl(s.y + dy, 0, 1 - s.h); }
+        else {
+          if (h.includes('w')) { crop.x = cl(s.x + dx, 0, s.x + s.w - .05); crop.w = s.x + s.w - crop.x; } else crop.w = cl(s.w + dx, .05, 1 - s.x);
+          if (h.includes('n')) { crop.y = cl(s.y + dy, 0, s.y + s.h - .05); crop.h = s.y + s.h - crop.y; } else crop.h = cl(s.h + dy, .05, 1 - s.y);
+        }
+        drawCrop();
+      });
+    } else if (h) {   // resize by dragging a corner; the shape is kept
+      const w0 = img.offsetWidth, k = w0 / img.getBoundingClientRect().width, max = $('docBody').clientWidth;
+      drag(e, (a, b, px) => { img.dataset.w = (Math.max(40, Math.min(max, w0 + (h.includes('w') ? -px : px) * k)) / 96).toFixed(2); sizeImgs(); }, commit);
+    }
+  });
+  const drawCrop = () => Object.assign(cropEl.style, {left: crop.x * 100 + '%', top: crop.y * 100 + '%', width: crop.w * 100 + '%', height: crop.h * 100 + '%'});
+  const cropMode = on => {
+    cropEl?.remove(); cropEl = null; crop = on ? {x: .1, y: .1, w: .8, h: .8} : null;
+    box.classList.toggle('cropping', on);
+    ui.querySelector('.immain').hidden = on; ui.querySelector('.imcrop').hidden = !on;
+    if (on) { cropEl = document.createElement('div'); cropEl.className = 'imsel'; cropEl.innerHTML = box.innerHTML; box.appendChild(cropEl); drawCrop(); }
+  };
+
   const SIZES = {s: '3', m: '4.5', l: '6.5'};
-  pop.addEventListener('click', async e => {
-    const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
+  panel.addEventListener('mousedown', e => e.preventDefault());
+  panel.addEventListener('click', async e => {
+    const p = e.target.closest('[data-p]')?.dataset.p; if (!p || busy) return;
+    if (p === 'x') return closePop();
+    if (p === 'copy') return copyImg(img);
+    if (p === 'cut') { await copyImg(img); return removeImg(img); }
+    if (p === 'del') return removeImg(img);
+    if (p === 'paste') { if (imgClip) pasteAfter(img, imgClip); else toast('Copy or cut a picture first.'); return; }
+    if (p === 'dup') return imgPop(pasteAfter(img, imgHtml(img)));
+    if (p === 'crop' || p === 'nocrop') return cropMode(p === 'crop');
+    if (p === 'rotate' || p === 'flip' || p === 'apply') {
+      busy = true;
+      const ok = await redrawImg(img, p === 'apply' ? 'crop' : p, crop && {...crop});
+      busy = false;
+      if (ok && crop) cropMode(false);
+      return;
+    }
     if (p === 'rep') pickImage((url, path) => { img.src = url; if (path) img.dataset.gh = path; else delete img.dataset.gh; });
     if (SIZES[p]) { img.dataset.w = SIZES[p]; sizeImgs(); }
+    if (p === 'orig') { delete img.dataset.w; img.style.width = ''; }
     if (p === 'left' || p === 'center' || p === 'right') img.dataset.align = p;
     if (p === 'inline') delete img.dataset.align;
     if (p === 'up' || p === 'down') moveImg(img, p === 'up' ? -1 : 1);
     if (p === 'alt') { const v = await ask('Picture description (for screen readers)', img.alt || ''); if (v !== null) img.alt = v; }
-    if (p === 'del') { const par = img.parentElement; img.remove(); if (par && par.tagName === 'P' && !par.textContent.trim() && !par.children.length) par.remove(); }
-    closePop();
+    commit();
   });
+}
+// keyboard and paste for pictures
+document.addEventListener('keydown', e => {
+  if (!editing || !pop || !selImg || e.target.closest?.('input,textarea,.dlg')) return;
+  const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey, img = selImg;
+  if (ctrl && (k === 'c' || k === 'x')) { e.preventDefault(); copyImg(img).then(() => { if (k === 'x') removeImg(img); }); }
+  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeImg(img); }
+  else if (k === 'escape') closePop();
+}, true);
+document.addEventListener('paste', e => {
+  if (!editing || !imgClip || !e.clipboardData?.getData('text/html').includes('data-clip="img"')) return;
+  const root = $('docBody'), s = getSelection();
+  if (!root || !s.rangeCount || !root.contains(s.anchorNode)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const t = document.createElement('template'); t.innerHTML = imgClip; delete t.content.firstChild.dataset.clip;
+  const r = s.getRangeAt(0); r.deleteContents(); r.insertNode(t.content); r.collapse(false); sizeImgs(); commit();
+}, true);
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.imbox{position:fixed;z-index:60;border:2px solid #1f6feb;box-sizing:border-box;pointer-events:none}
+.imh{position:absolute;width:14px;height:14px;background:#fff;border:2px solid #1f6feb;border-radius:3px;pointer-events:auto;touch-action:none;box-sizing:border-box}
+.imh.nw{left:-8px;top:-8px;cursor:nwse-resize}.imh.ne{right:-8px;top:-8px;cursor:nesw-resize}.imh.sw{left:-8px;bottom:-8px;cursor:nesw-resize}.imh.se{right:-8px;bottom:-8px;cursor:nwse-resize}
+.imbox.cropping{overflow:hidden}.imbox.cropping>.imh{display:none}
+.imsel{position:absolute;border:2px dashed #fff;box-sizing:border-box;box-shadow:0 0 0 9999px rgba(0,0,0,.5);pointer-events:auto;cursor:move;touch-action:none}
+.imsel .imh.nw{left:0;top:0}.imsel .imh.ne{right:0;top:0}.imsel .imh.sw{left:0;bottom:0}.imsel .imh.se{right:0;bottom:0}
+.impanel{position:fixed;z-index:61;width:172px;max-height:calc(100vh - 80px);overflow:auto;box-sizing:border-box;padding:8px;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:13px}
+.impanel b{display:block;margin:6px 0 3px;font-size:11px;text-transform:uppercase;opacity:.65}
+.impanel b+div,.impanel .imcrop div{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.impanel button{min-height:28px;padding:2px 4px;border:1px solid #cdd6e2;border-radius:7px;background:#f6f8fb;color:#1c2633;font-size:12px;cursor:pointer}
+.impanel button:hover{background:#dceafe}
+`;
+  document.head.appendChild(st);
 }
 document.addEventListener('click', e => { if (pop && !pop.contains(e.target) && !e.target.closest('.editing .doc img')) closePop(); });
 window.addEventListener('beforeunload', e => { if (editing) { e.preventDefault(); e.returnValue = ''; } });
