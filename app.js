@@ -25,6 +25,7 @@
    16e. Interactive Figure Lab (floating window, for all visitors)
    16f. Font switch (original font / Times New Roman, for all visitors)
    16g. Colour themes (original blue / maroon, for all visitors)
+   16h. TRANSFORMATIONS (fourth kind of interactive figure, k: 'tf')
    17. Start-up
    ========================================================================== */
 {
@@ -4884,6 +4885,229 @@ document.addEventListener('paste', e => {
   tidy(root); commit();
 });
 
+
+/* ==========================================================================
+   16h. TRANSFORMATIONS (fourth kind of interactive figure, k: 'tf')
+   ========================================================================== */
+const TF_HELP = 'Type one line as <code>name: formula</code>. <code>linear: a,b,c,d</code> (matrix rows), or <code>a,b,c,d,e,f</code> to add a shift (e, f); slider s morphs from the identity. <code>series: f(t)</code> Fourier series (from/to = one period, slider N). <code>fourier: f(t)</code>, <code>laplace: f(t)</code>, <code>dft: f(t)</code> (64 samples), <code>z: x(n)</code> (slider r), <code>convolution: f(t); g(t)</code>. Other letters become sliders.';
+const TF_R = {linear: [], series: [-Math.PI, Math.PI], fourier: [-20, 20], laplace: [0, 60], dft: [0, 2 * Math.PI], z: [0, 200], convolution: [-20, 20]};
+
+function tfBuild(g) {
+  const out = {k: 'tf', items: [], vars: [], errs: []};
+  const e = (Array.isArray(g.e) ? g.e : []).find(x => x && String(x.s || '').trim());
+  if (!e) return out;
+  try {
+    const m = String(e.s).match(/^\s*(linear|series|fourier|laplace|dft|z|convolution)\s*:\s*(.+)$/i);
+    if (!m) throw new Error('start the line with linear:, series:, fourier:, laplace:, dft:, z: or convolution:');
+    const t = m[1].toLowerCase();
+    let parts = t === 'linear' ? gSplitTop(m[2].replace(/;/g, ',')) : t === 'convolution' ? m[2].split(';') : [m[2]];
+    if (t === 'z' || t === 'dft') parts = parts.map(p => p.replace(/(?<![a-z])n(?![a-z])/g, 't'));
+    if (t === 'linear' && parts.length !== 4 && parts.length !== 6) throw new Error('a matrix needs 4 numbers (or 6 with a shift)');
+    if (t === 'convolution' && parts.length !== 2) throw new Error('give two functions separated by ;');
+    const cs = parts.map(p => gCompile(p));
+    const R = TF_R[t].slice();
+    (Array.isArray(e.r) ? e.r : []).slice(0, 2).forEach((v, i) => { if (String(v ?? '').trim()) R[i] = gConstVal(v, R[i]); });
+    if (R.length && !(R[0] < R[1])) throw new Error('“from” must be smaller than “to”');
+    const vars = new Set();
+    cs.forEach(c => c.vars.forEach(v => vars.add(v)));
+    const extra = {linear: 's', series: 'N', z: 'r'}[t];
+    if (extra) vars.delete(extra);
+    out.vars = (extra ? [extra] : []).concat([...vars].sort());
+    out.items = [{t, cs, R, col: gColor(e.c)}];
+  } catch (err) { out.errs.push(err.message); }
+  return out;
+}
+
+// one auto-scaled panel: curves are [fn, colour], bars are [x, y] pairs
+function tfPanel(c, W, top, H, x0, x1, label, fg, curves, bars, col) {
+  const n = Math.max(2, Math.ceil(W / 2));
+  const data = curves.map(([f, k]) => [Array.from({length: n + 1}, (_, i) => { const x = x0 + (x1 - x0) * i / n; return [x, f(x)]; }), k]);
+  let lo = 0, hi = 0;
+  data.map(d => d[0]).concat([bars || []]).forEach(a => a.forEach(([, y]) => { if (Number.isFinite(y) && Math.abs(y) < 1e6) { lo = Math.min(lo, y); hi = Math.max(hi, y); } }));
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const X = x => (x - x0) / (x1 - x0) * W, Y = y => top + H - 18 - (y - lo) / (hi - lo) * (H - 42);
+  c.strokeStyle = c.fillStyle = fg; c.lineWidth = 1; c.font = '12px sans-serif'; c.globalAlpha = 0.45;
+  c.beginPath(); c.moveTo(0, Y(0)); c.lineTo(W, Y(0));
+  if (x0 < 0 && x1 > 0) { c.moveTo(X(0), top + 20); c.lineTo(X(0), top + H - 14); }
+  c.stroke(); c.globalAlpha = 0.85;
+  c.fillText(label + '   (peak ' + +Math.max(hi, -lo).toPrecision(3) + ')', 8, top + 14);
+  c.fillText(String(+x0.toPrecision(3)), 4, top + H - 4);
+  c.textAlign = 'right'; c.fillText(String(+x1.toPrecision(3)), W - 4, top + H - 4); c.textAlign = 'left'; c.globalAlpha = 1;
+  if (bars) {
+    c.strokeStyle = c.fillStyle = col; c.lineWidth = 2;
+    bars.forEach(([x, y]) => { if (x < x0 || x > x1 || !Number.isFinite(y)) return; c.beginPath(); c.moveTo(X(x), Y(0)); c.lineTo(X(x), Y(y)); c.stroke(); c.beginPath(); c.arc(X(x), Y(y), 2.5, 0, G_2PI); c.fill(); });
+  }
+  data.forEach(([a, k]) => {
+    c.strokeStyle = k; c.lineWidth = 2; c.beginPath(); let pen = false;
+    a.forEach(([x, y]) => { if (!Number.isFinite(y) || Math.abs(y) > 1e6) { pen = false; return; } if (pen) c.lineTo(X(x), Y(y)); else c.moveTo(X(x), Y(y)); pen = true; });
+    c.stroke();
+  });
+}
+
+function tfDraw(cv, built, view, vals, home, fg) {
+  const s = gSetup(cv); if (!s) return;
+  const {c, W, H} = s, it = built.items[0];
+  if (!it) { c.fillStyle = fg; c.fillText('Nothing to draw yet.', 12, 24); return; }
+  const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+  const at = (i, t) => { env.t = t; return it.cs[i].f(env); };
+  const fin = v => Number.isFinite(v) ? v : 0;
+  const [a0, a1] = it.R, col = it.col, grey = '#888888', red = '#c74440', green = '#388c46';
+  if (it.t === 'linear') {
+    const q = it.cs.map((_, i) => at(i, 0)), m = vals.s ?? 1;
+    const A = 1 + m * (q[0] - 1), B = m * q[1], C = m * q[2], D = 1 + m * (q[3] - 1), E = m * (q[4] || 0), F = m * (q[5] || 0);
+    const k = W / (view.x1 - view.x0), mx = (view.x0 + view.x1) / 2, my = (view.y0 + view.y1) / 2;
+    const P = (x, y) => [W / 2 + (x - mx) * k, H / 2 - (y - my) * k];
+    const T = (x, y) => P(A * x + B * y + E, C * x + D * y + F);
+    const seg = (p, r, k2, w, al) => { c.strokeStyle = k2; c.lineWidth = w; c.globalAlpha = al; c.beginPath(); c.moveTo(...p); c.lineTo(...r); c.stroke(); c.globalAlpha = 1; };
+    for (let i = -10; i <= 10; i++) {
+      seg(P(i, -10), P(i, 10), fg, 1, i ? 0.12 : 0.5); seg(P(-10, i), P(10, i), fg, 1, i ? 0.12 : 0.5);
+      seg(T(i, -10), T(i, 10), col, 1, 0.55); seg(T(-10, i), T(10, i), col, 1, 0.55);
+    }
+    c.fillStyle = col; c.globalAlpha = 0.25; c.beginPath();
+    [[0, 0], [1, 0], [1, 1], [0, 1]].forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...T(...p))); c.fill(); c.globalAlpha = 1;
+    seg(T(0, 0), T(1, 0), red, 4, 1); seg(T(0, 0), T(0, 1), green, 4, 1);
+    const tr = A + D, det = A * D - B * C, disc = tr * tr - 4 * det;
+    let eig = 'complex eigenvalues';
+    if (disc >= -1e-9) {
+      const ls = [(tr + Math.sqrt(Math.max(0, disc))) / 2, (tr - Math.sqrt(Math.max(0, disc))) / 2];
+      eig = 'eigenvalues ' + ls.map(l => +l.toFixed(3)).join(', ');
+      if (!E && !F && (Math.abs(B) > 1e-9 || Math.abs(C) > 1e-9 || Math.abs(A - D) > 1e-9)) ls.forEach(l => {
+        const v = Math.abs(B) > 1e-9 ? [B, l - A] : Math.abs(C) > 1e-9 ? [l - D, C] : Math.abs(l - A) < 1e-9 ? [1, 0] : [0, 1];
+        const n = 20 / Math.hypot(...v);
+        c.setLineDash([6, 5]); seg(P(-v[0] * n, -v[1] * n), P(v[0] * n, v[1] * n), fg, 1.5, 0.8); c.setLineDash([]);
+      });
+    }
+    c.fillStyle = fg; c.font = '13px sans-serif'; c.fillText('det = ' + +det.toFixed(3) + ',  ' + eig, 8, H - 8);
+    return;
+  }
+  const h = H / 2, z = (view.x1 - view.x0) / (home.x1 - home.x0);
+  const top = (label, curves, bars) => tfPanel(c, W, 0, h, view.x0, view.x1, label, fg, curves, bars, col);
+  const bot = (x0, x1, label, curves, bars) => tfPanel(c, W, h, h, x0, x1, label, fg, curves, bars, col);
+  const samples = M => { const d = (a1 - a0) / M; return {d, a: Array.from({length: M}, (_, i) => { const t = a0 + (i + 0.5) * d; return [t, fin(at(0, t))]; })}; };
+  const f = t => at(0, t);
+  if (it.t === 'series') {
+    const N = Math.round(Math.min(50, Math.max(1, vals.N ?? 5))), P = a1 - a0, {d, a} = samples(2000), K = [];
+    for (let n = 0; n <= N; n++) {
+      let p = 0, q = 0; const w = G_2PI * n / P;
+      a.forEach(([t, y]) => { p += y * Math.cos(w * t); q += y * Math.sin(w * t); });
+      K.push([w, p * d * 2 / P, q * d * 2 / P]);
+    }
+    const per = t => f(a0 + ((t - a0) % P + P) % P);
+    const sum = t => K.reduce((v, [w, p, q], n) => v + (n ? p * Math.cos(w * t) + q * Math.sin(w * t) : p / 2), 0);
+    top('f(t) and partial sum, N = ' + N, [[per, grey], [sum, col]]);
+    bot(-0.5, N + 0.5, 'Amplitude of harmonic n', [], K.map(([, p, q], n) => [n, n ? Math.hypot(p, q) : Math.abs(p / 2)]));
+  } else if (it.t === 'fourier') {
+    const {d, a} = samples(1600);
+    const F = w => { let re = 0, im = 0; a.forEach(([t, y]) => { if (y) { re += y * Math.cos(w * t); im -= y * Math.sin(w * t); } }); return [re * d, im * d]; };
+    top('f(t)', [[f, col]]);
+    bot(-15 * z, 15 * z, 'F(ω): |F| solid, Re red, Im green', [[w => F(w)[0], red], [w => F(w)[1], green], [w => Math.hypot(...F(w)), col]]);
+  } else if (it.t === 'laplace') {
+    const {d, a} = samples(6000);
+    const L = v => { if (Math.abs(fin(f(a1)) * Math.exp(-v * a1)) > 1e-3) return NaN; return a.reduce((q, [t, y]) => q + y * Math.exp(-v * t), 0) * d; };
+    top('f(t)', [[t => t < 0 ? NaN : f(t), col]]);
+    bot(0.05, 8 * z, 'F(s) for real s (gap: no convergence)', [[L, col]]);
+  } else if (it.t === 'dft') {
+    const M = 64, {a} = samples(M);
+    const X = Array.from({length: M}, (_, k) => { let re = 0, im = 0; a.forEach(([, y], n) => { re += y * Math.cos(G_2PI * k * n / M); im -= y * Math.sin(G_2PI * k * n / M); }); return [k, Math.hypot(re, im)]; });
+    top('f(t) and its samples', [[f, grey]], a);
+    bot(-1, M, '|X[k]|', [], X);
+  } else if (it.t === 'z') {
+    const x = Array.from({length: 200}, (_, n) => fin(f(n))), r = Math.max(0.05, vals.r ?? 1);
+    const ok = Math.abs(x[199] * Math.pow(r, -199)) < 1e-3;
+    const X = w => { if (!ok) return NaN; let re = 0, im = 0, k = 1; x.forEach((y, n) => { re += y * k * Math.cos(w * n); im -= y * k * Math.sin(w * n); k /= r; }); return Math.hypot(re, im); };
+    top('x[n]', [], x.map((y, n) => [n, y]));
+    bot(0, Math.PI, '|X(z)| on |z| = ' + +r.toFixed(2) + (ok ? '' : ' (does not converge, raise r)'), [[X, col]]);
+  } else {
+    const d = (a1 - a0) / 800, g = t => at(1, t);
+    const a = samples(800).a;
+    const conv = t => a.reduce((q, [u, y]) => y ? q + y * fin(g(t - u)) : q, 0) * d;
+    top('f (colour) and g (red)', [[f, col], [g, red]]);
+    bot(view.x0, view.x1, '(f * g)(t)', [[conv, green]]);
+  }
+}
+
+function tfMount(el, edit, g) {
+  el.innerHTML = '';
+  const built = tfBuild(g);
+  const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : [-6, 6, -4, 4];
+  const home = {x0: w[0], x1: w[1], y0: w[2], y1: w[3]}, view = {...home}, vals = {}, sliders = [];
+  const mk = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt !== undefined) x.textContent = txt; return x; };
+  if (g.t) el.appendChild(mk('div', 'ig-title', String(g.t).slice(0, 200)));
+  const stage = mk('div', 'ig-stage'), cv = mk('canvas'), btns = mk('div', 'ig-btns');
+  cv.style.height = Math.min(1400, Math.max(260, gNum(g.h, 420))) + 'px';
+  el.style.width = gNum(g.pw, 100) < 99.5 ? g.pw + '%' : '';
+  const fg = getComputedStyle(el).color;
+  const draw = () => tfDraw(cv, built, view, vals, home, fg);
+  const add = (t, title, fn, cls) => { const b = mk('button', cls, t); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', fn); btns.appendChild(b); return b; };
+  const zoom = f => { const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, hx = (view.x1 - view.x0) / 2 * f, hy = (view.y1 - view.y0) / 2 * f; Object.assign(view, {x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy}); draw(); };
+  add('＋', 'Zoom in', () => zoom(0.8)); add('−', 'Zoom out', () => zoom(1.25)); add('⌂', 'Reset view', () => { Object.assign(view, home); draw(); });
+  built.vars.forEach(n => {
+    const p = (g.p && g.p[n]) || {};
+    const [min, max, def, step] = n === 's' && built.items[0].t === 'linear' ? [0, 1, 1, 0.01] : n === 'N' ? [1, 50, 5, 1] : n === 'r' && built.items[0].t === 'z' ? [0.5, 2, 1, 0.01] : [gNum(p.min, -5), gNum(p.max, 5), 1, 'any'];
+    vals[n] = Math.min(max, Math.max(min, gNum(p.v, def)));
+    const row = mk('div', 'ig-sl'), val = mk('span', '', String(vals[n])), r = mk('input');
+    Object.assign(r, {type: 'range', min, max, step}); r.value = vals[n];
+    r.setAttribute('aria-label', 'Value of ' + n);
+    const set = v => { vals[n] = v; r.value = v; val.textContent = String(+v.toFixed(2)); draw(); };
+    r.addEventListener('input', () => set(+r.value));
+    row.append(mk('b', '', n + ' ='), r, val); sliders.push({row, set, min, max, step});
+  });
+  if (sliders.length) {
+    let timer = 0;
+    const play = add('▶', 'Animate the first slider', () => {
+      if (timer) { clearInterval(timer); timer = 0; play.textContent = '▶'; return; }
+      const {set, min, max, step} = sliders[0]; let v = min; play.textContent = 'Ⅱ';
+      timer = setInterval(() => { if (!el.isConnected) { clearInterval(timer); return; } set(v); v += step === 1 ? 1 : (max - min) / 60; if (v > max + 1e-9) v = min; }, step === 1 ? 300 : 60);
+    });
+  }
+  if (edit) {
+    el.contentEditable = 'false';
+    add('✎ Edit figure', 'Change this figure', () => editGraphEl(el), 'ig-edit');
+    add('🗑 Remove', 'Remove this figure', () => el.remove(), 'ig-del');
+  }
+  stage.append(cv, btns); el.appendChild(stage);
+  sliders.forEach(x => el.appendChild(x.row));
+  if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY, v: {...view}}; });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const k = (drag.v.x1 - drag.v.x0) / cv.clientWidth, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+    Object.assign(view, {x0: drag.v.x0 - dx, x1: drag.v.x1 - dx, y0: drag.v.y0 + dy, y1: drag.v.y1 + dy}); draw();
+  });
+  cv.addEventListener('pointerup', () => { drag = null; }); cv.addEventListener('pointercancel', () => { drag = null; });
+  new ResizeObserver(draw).observe(cv);
+}
+
+// ---------- examples ----------
+G_PRESETS.tf = [
+  ['Linear map: shear', 'linear: 1, 1, 0, 1'],
+  ['Linear map: your matrix (sliders)', 'linear: a, b, c, d'],
+  ['Linear map: rotation by angle a', 'linear: cos(a), -sin(a), sin(a), cos(a)'],
+  ['Linear map: reflection in y = x', 'linear: 0, 1, 1, 0'],
+  ['Linear map: projection onto x-axis', 'linear: 1, 0, 0, 0'],
+  ['Affine map (matrix and shift)', 'linear: 1, 0.5, 0, 1, 2, 1'],
+  ['Fourier series: square wave', 'series: sign(sin(t))'],
+  ['Fourier series: sawtooth', 'series: t'],
+  ['Fourier transform: rectangular pulse', 'fourier: {|t|<=1: 1, 0}'],
+  ['Fourier transform: Gaussian', 'fourier: exp(-a*t^2)'],
+  ['Laplace transform: exp(-a t)', 'laplace: exp(-a*t)'],
+  ['Laplace transform: sin(a t)', 'laplace: sin(a*t)'],
+  ['Discrete Fourier transform', 'dft: sin(3*t)+0.5*cos(8*t)'],
+  ['Z-transform: a^n', 'z: 0.8^n'],
+  ['Convolution: two pulses', 'convolution: {|t|<=1: 1, 0}; {|t|<=1: 1, 0}']
+].map(([name, s]) => [name, {w: s.startsWith('linear') ? [-6, 6, -4, 4] : s.startsWith('series') ? [-10, 10, -4, 4] : [-5, 5, -4, 4], e: [{s}]}]);
+
+// ---------- hook into the existing figure engine ----------
+{
+  const build0 = gBuild, mount0 = mountGraph;
+  gBuild = g => g.k === 'tf' ? tfBuild(g) : build0(g);
+  mountGraph = (el, edit) => {
+    let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
+    return g && g.k === 'tf' ? tfMount(el, edit, g) : mount0(el, edit);
+  };
+}
+   
 
 /* ==========================================================================
    17. START-UP
