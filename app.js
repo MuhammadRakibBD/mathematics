@@ -4436,8 +4436,10 @@ const agOptions = () => '<option value="">Choose a function…</option>' + [['Si
 
 function agBuild(host) {
   const el = document.createElement('div');
-  el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span>a = <input class="agx" type="number" step="0.1" aria-label="Real part of a" style="width:70px"> + <input class="agy" type="number" step="0.1" aria-label="Imaginary part of a" style="width:70px"> i</span><span class="agloops"></span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
-    '<div style="font-size:12px">Drag z (black). Set a by typing it above or by dragging a red point.</div>' +
+  el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span>a = <input class="agx" type="number" step="0.1" aria-label="Real part of a" style="width:70px"> + <input class="agy" type="number" step="0.1" aria-label="Imaginary part of a" style="width:70px"> i</span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
+    '<div class="flrow agcutrow"><label><input class="agcut" type="checkbox"> <b>Branch cut</b> (single-valued)</label><span class="agopts">Branch k = <input class="agk" type="number" step="1" value="0" style="width:60px"> <span class="agang"></span></span></div>' +
+    '<div class="flrow">Loop centre c = <input class="agcx" type="number" step="0.1" aria-label="Real part of c" style="width:70px"> + <input class="agcy" type="number" step="0.1" aria-label="Imaginary part of c" style="width:70px"> i <span class="agloops"></span><label><input class="agtap" type="checkbox"> tap the plane to place c</label></div>' +
+    '<div style="font-size:12px">Drag z (black) to set the loop radius. Red: branch points. Blue: loop centre c. Dashed red: branch cuts.</div>' +
     '<div class="agtab" style="margin:4px 0"></div><div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
     '</div><div class="agout" style="white-space:pre-line;margin-top:6px"></div>';
   host.appendChild(el);
@@ -4445,6 +4447,33 @@ function agBuild(host) {
   const bg = document.createElement('canvas');
   let key = 'log', d = AG.log, f = null, a, z, th, trail, wind, drag = null, timer = 0, stale = true;
   const stop = () => { clearInterval(timer); timer = 0; };
+  const cutBox = el.querySelector('.agcut'), kBox = el.querySelector('.agk'), tap = el.querySelector('.agtap'), cx = el.querySelector('.agcx'), cy = el.querySelector('.agcy');
+  let cen = null, alpha = [180, 180];   // cen null: c stays on the first branch point
+  const centre = () => cen || pts(a)[0];
+  const cutOn = () => !!d.b && cutBox.checked;
+  const sheets = () => key === 'log' ? 0 : key === 'cbrt' ? 3 : 2;   // 0 = infinitely many
+  const branchK = () => Math.trunc(+kBox.value || 0);
+  const mod = (x, m) => ((x % m) + m) % m;
+  // the argument of (at − p) taken in (cut − 2π, cut]
+  const princ = (at, p, i) => {
+    const cut = cutOn() ? alpha[i] * Math.PI / 180 : Math.PI;
+    const m = mod(cut - Math.atan2(at[1] - p[1], at[0] - p[0]), G_2PI);
+    return cut - (m > G_2PI - 1e-9 ? 0 : m);
+  };
+  const mods = at => pts(a).map(p => Math.hypot(at[0] - p[0], at[1] - p[1]));
+  // angles of branch k at a point: cut angles, with k turns added to the first
+  const angles = (at, k) => pts(a).map((p, i) => princ(at, p, i) + (i ? 0 : G_2PI * k));
+  // w = R e^(i phi), with phi not reduced, so that branches can be told apart
+  const polar = (r, t) => key === 'sqrt' ? [Math.sqrt(r[0]), t[0] / 2] : key === 'cbrt' ? [Math.cbrt(r[0]), t[0] / 3] :
+    key === 'pair' ? [Math.sqrt(r[0] * r[1]), (t[0] + t[1]) / 2] : (w => [Math.hypot(...w), Math.atan2(w[1], w[0])])(d.w(r, t));
+  const piStr = t => (t / Math.PI).toFixed(2).replace(/^-(?=0\.00)/, '') + 'π';
+  const expStr = (R, phi) => R.toFixed(3) + ' e^(i ' + piStr(phi) + ')';
+  const wStr = (r, t) => key === 'log' ? (r[0] > 0 ? Math.log(r[0]).toFixed(3) : '−∞') + ' + i ' + piStr(t[0]) + '  =  ' + expStr(...polar(r, t)) : expStr(...polar(r, t));
+  const currentK = () => {
+    if (cutOn()) return sheets() ? mod(branchK(), sheets()) : branchK();
+    const turns = pts(a).reduce((s, p, i) => s + Math.round((th[i] - princ(z, p, i)) / G_2PI), 0);
+    return sheets() ? mod(turns, sheets()) : turns;
+  };
   const ax = el.querySelector('.agx'), ay = el.querySelector('.agy');
   [ax, ay].forEach(x => x.addEventListener('input', () => {
     const na = [parseFloat(ax.value), parseFloat(ay.value)];
@@ -4453,7 +4482,7 @@ function agBuild(host) {
   const pts = na => (d.b || [[0, 0]]).map(b => [na[0] + b[0], na[1] + b[1]]);
   const value = () => {
     if (!d.b) return f.f({z: [z[0] - a[0], z[1] - a[1]], p: {}});
-    return d.w(pts(a).map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), th);
+    return d.w(mods(z), cutOn() ? angles(z, branchK()) : th);
   };
   const turnTo = (old, v) => { const s = Math.atan2(v[1], v[0]) - old; return old + s - G_2PI * Math.round(s / G_2PI); };
   // follow angles continuously (analytic continuation)
@@ -4462,10 +4491,12 @@ function agBuild(host) {
     if (d.b && near.some(Boolean)) return;   // z may not pass through a branch point
     th = th.map((t, i) => near[i] ? t : turnTo(t, [nz[0] - P[i][0], nz[1] - P[i][1]]));
     if (na !== a) stale = true;
+    const before = cutOn() && z && trail.length ? pts(a).map((p, i) => princ(z, p, i)) : null;
     z = nz; a = na;
+    if (before && pts(a).some((p, i) => Math.abs(princ(z, p, i) - before[i]) > Math.PI)) trail.push(null);
     const w = value();
     if (w.every(Number.isFinite)) {
-      const last = trail[trail.length - 1];
+      const last = trail[trail.length - 1];   // null marks a jump across a cut
       if (last) { const t = Math.atan2(last[1], last[0]); wind += turnTo(t, w) - t; }
       trail.push(w); if (trail.length > 1500) trail.shift();
     }
@@ -4473,7 +4504,7 @@ function agBuild(host) {
   };
   const reset = () => {
     stop(); a = [0, 0]; z = d.b ? [(d.b[0][0] || 0) + (d.b.length > 1 ? 0.8 : 1.5), 0] : [1.5, 0];
-    th = (d.b || [[0, 0]]).map(() => 0); trail = []; wind = 0; stale = true; move(z, a);
+    th = (d.b || [[0, 0]]).map(() => 0); trail = []; wind = 0; cen = null; stale = true; move(z, a);
   };
   const compile = text => {
     try { const c = gCompile(text, G_CPLX); if (c.vars.size) throw new Error('use only z, i, pi and e'); f = c; return true; }
@@ -4485,11 +4516,16 @@ function agBuild(host) {
     if (k === 'new') input.value = d.f;
     el.querySelector('.agname').textContent = 'w = ' + d.name + ', shifted by a';
     cs.parentNode.style.display = d.b ? '' : 'none';
-    loops.innerHTML = (d.b || [[0, 0]]).map((b, i) => '<button class="flbtn" type="button" data-z="' + i + '">↺ Loop round ' + (d.b && d.b.length > 1 ? (b[0] > 0 ? 'a+1' : 'a−1') : 'a') + '</button>').join(' ');
+    el.querySelector('.agcutrow').style.display = d.b ? '' : 'none';
+    el.querySelector('.agang').innerHTML = (d.b || []).map((q, i) => 'cut angle' + (d.b.length > 1 ? (q[0] > 0 ? ' at a+1' : ' at a−1') : '') + ' <input class="agal" data-i="' + i + '" type="number" step="15" value="' + alpha[i] + '" style="width:64px">°').join(' ');
+    el.querySelector('.agopts').style.display = cutBox.checked ? '' : 'none';
+    kBox.value = 0;
+    const names = !d.b ? ['a'] : d.b.length > 1 ? ['a+1', 'a−1', 'midway'] : ['a', 'elsewhere'];
+    loops.innerHTML = names.map(n => '<button class="flbtn" type="button" data-c="' + n + '">c = ' + n + '</button>').join(' ') + ' <button class="flbtn" type="button" data-z="loop">↺ Loop round c</button>';
     if (!d.b && !compile(d.f)) return;
     reset();
   };
-  const path = (c, p, colour, width) => { c.strokeStyle = colour; c.lineWidth = width; c.beginPath(); p.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](q[0], q[1])); c.stroke(); };
+  const path = (c, p, colour, width) => { c.strokeStyle = colour; c.lineWidth = width; c.beginPath(); p.forEach((q, i) => { if (q) c[i && p[i - 1] ? 'lineTo' : 'moveTo'](q[0], q[1]); }); c.stroke(); };
   const dot = (c, p, colour) => { c.fillStyle = colour; c.beginPath(); c.arc(p[0], p[1], 6, 0, G_2PI); c.fill(); };
   const plane = (cv, R, back) => {
     const s = gSetup(cv); if (!s) return null;
@@ -4503,7 +4539,8 @@ function agBuild(host) {
       const nx = Math.ceil(s.W / 4), ny = Math.ceil(s.H / 4); bg.width = nx; bg.height = ny;
       const bc = bg.getContext('2d'), img = bc.createImageData(nx, ny);
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        const col = gDomainColour(f.f({z: [(i * 4 - s.W / 2) / k - a[0], (s.H / 2 - j * 4) / k - a[1]], p: {}}));
+        const at = [(i * 4 - s.W / 2) / k, (s.H / 2 - j * 4) / k];
+        const col = gDomainColour(d.b ? d.w(mods(at), angles(at, branchK())) : f.f({z: [at[0] - a[0], at[1] - a[1]], p: {}}));
         img.data.set([col[0], col[1], col[2], 130], (j * nx + i) * 4);
       }
       bc.putImageData(img, 0, 0); stale = false;
@@ -4511,20 +4548,31 @@ function agBuild(host) {
     s.c.drawImage(bg, 0, 0, s.W, s.H);
   };
   const branches = () => {
-    const P = pts(a), r = P.map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), arg = P.map(p => Math.atan2(z[1] - p[1], z[0] - p[0]));
-    // whole circuits already made round each point (sheet number)
-    const made = th.map((t, i) => Math.round((t - arg[i]) / G_2PI));
-    const cur = made[0], others = arg.map((t, i) => i ? t + G_2PI * made[i] : t);
-    const hi = Math.max(key === 'cbrt' ? 3 : 2, cur), list = [];
-    for (let k = Math.min(0, cur, hi - 2); k <= hi && list.length < 6; k++) {
-      const t = others.slice(); t[0] = arg[0] + G_2PI * k;
-      list.push({k, cur: k === cur, w: d.b ? d.w(r, t) : value()});
-    }
-    return list;
+    const n = sheets(), cur = currentK(), r = mods(z);
+    const ks = n ? Array.from({length: n}, (_, k) => k) : [-2, -1, 0, 1, 2].map(k => k + (Math.abs(cur) > 2 ? cur : 0));
+    return ks.map(k => { const t = angles(z, k); return {k, cur: k === cur, r, t, w: d.w(r, t)}; });
+  };
+  // which branch points lie inside the circle round c through z, and what that does to each branch
+  const report = () => {
+    const c = centre(), rho = Math.hypot(z[0] - c[0], z[1] - c[1]), at = 'c = ' + c[0].toFixed(2) + (c[1] < 0 ? ' − ' : ' + ') + Math.abs(c[1]).toFixed(2) + 'i';
+    if (!d.b) return '<p><b>' + at + ' is not a branch point.</b> This function is single-valued, so every loop returns the same w.</p>';
+    const P = pts(a), names = P.length > 1 ? ['a+1', 'a−1'] : ['a'];
+    const dist = P.map(p => Math.hypot(p[0] - c[0], p[1] - c[1])), isBP = dist.some(x => x < 0.05);
+    let html = '<p><b>' + at + (isBP ? ' IS a branch point' : ' is NOT a branch point') + '.</b> ' + (isBP ? 'Even a very small loop round it changes w.' : 'A small enough loop round it brings w back.') + '</p>';
+    if (rho < 0.05 || dist.some(x => Math.abs(x - rho) < 0.05)) return html + '<p>This loop passes through a branch point. Drag z to change the radius.</p>';
+    const inside = names.filter((_, i) => dist[i] < rho), m = inside.length, n = sheets(), changes = n ? m % n !== 0 : m !== 0;
+    html += '<p>Your loop (radius ' + rho.toFixed(2) + ') encloses ' + (m ? inside.join(' and ') : 'no branch point') + ', so w ' + (changes ? 'changes' : 'returns to the same value') + '.' + (changes && !isBP ? ' That is caused by ' + inside.join(' and ') + ', not by c. Shrink the loop to test c itself.' : '') + '</p>';
+    const cell = 'style="border:1px solid #cdd6e2;padding:2px 8px"', r = mods(z);
+    html += '<b>One anticlockwise loop, followed continuously</b><div style="overflow-x:auto"><table style="border-collapse:collapse"><tr>' + ['Branch', 'w before', 'w after', 'Ends on'].map(h => '<th ' + cell + '>' + h + '</th>').join('') + '</tr>';
+    branches().forEach(q => {
+      const after = q.t.map((t, i) => t + (dist[i] < rho ? G_2PI : 0)), to = n ? mod(q.k + m, n) : q.k + m;
+      html += '<tr style="' + (q.cur ? 'background:#fff3b0;font-weight:700' : '') + '">' + ['k = ' + q.k, wStr(r, q.t), wStr(r, after), 'k = ' + to].map(x => '<td ' + cell + '>' + x + '</td>').join('') + '</tr>';
+    });
+    return html + '</table></div>';
   };
   function draw() {
     if (!trail) return;
-    const w = value(), Z = plane(cz, 3, d.b ? null : colourMap);
+    const w = value(), Z = plane(cz, 3, d.b && !cutOn() ? null : colourMap);
     if (!Z) return;
     [ax, ay].forEach((x, i) => { if (x !== document.activeElement) x.value = +a[i].toFixed(3); });
     (d.b ? pts(a) : [a]).forEach(p => dot(Z.c, Z.P(p), '#c74440'));
@@ -4537,25 +4585,26 @@ function agBuild(host) {
       const m = at(Math.hypot(z[0] - p[0], z[1] - p[1]) / 2, th[i]);
       Z.c.fillStyle = col; Z.c.font = '13px sans-serif'; Z.c.fillText('r', m[0] + 4, m[1] - 4); Z.c.fillText('θ', ...at(0.6, th[i] / 2));
     });
+    if (cutOn()) {
+      Z.c.setLineDash([6, 4]);
+      pts(a).forEach((p, i) => { const t = alpha[i] * Math.PI / 180; path(Z.c, [Z.P(p), Z.P([p[0] + 12 * Math.cos(t), p[1] + 12 * Math.sin(t)])], '#c0141c', 2.5); });
+      Z.c.setLineDash([]);
+    }
+    const c = centre(), C = Z.P(c);
+    Z.c.setLineDash([3, 3]); Z.c.strokeStyle = '#2d70b3'; Z.c.lineWidth = 1.2; Z.c.beginPath(); Z.c.arc(C[0], C[1], Math.hypot(z[0] - c[0], z[1] - c[1]) * Z.k, 0, G_2PI); Z.c.stroke(); Z.c.setLineDash([]);
+    Z.c.fillStyle = '#2d70b3'; Z.c.beginPath(); Z.c.arc(C[0], C[1], 4, 0, G_2PI); Z.c.fill(); Z.c.fillText('c', C[0] + 6, C[1] + 13);
+    [cx, cy].forEach((x, i) => { if (x !== document.activeElement) x.value = +c[i].toFixed(3); });
     dot(Z.c, Z.P(z), '#111');
-    const list = branches(), R = Math.min(50, Math.max(2.5, ...trail.concat(list.map(q => q.w)).map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
-    path(W.c, trail.map(W.P), '#2d70b3', 2); if (w.every(Number.isFinite)) dot(W.c, W.P(w), '#111');
+    const list = d.b ? branches() : [], R = Math.min(50, Math.max(2.5, ...trail.filter(Boolean).concat(list.map(q => q.w)).map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
+    path(W.c, trail.map(p => p && W.P(p)), '#2d70b3', 2); if (w.every(Number.isFinite)) dot(W.c, W.P(w), '#111');
     W.c.fillText('±' + R.toFixed(1), 6, 14);
     if (d.b) list.forEach(q => {
       const m = W.P(q.w); W.c.strokeStyle = '#c74440'; W.c.lineWidth = 1.5; W.c.beginPath(); W.c.arc(m[0], m[1], 8, 0, G_2PI); W.c.stroke();
       W.c.fillStyle = '#c74440'; W.c.fillText(String(q.k), m[0] + 10, m[1] - 6);
     });
     const fmt = v => v.every(Number.isFinite) ? v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i' : 'undefined';
-    const first = d.b ? d.w(pts(a).map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), pts(a).map(p => Math.atan2(z[1] - p[1], z[0] - p[0]))) : w;
-    const cell = 'style="border:1px solid #cdd6e2;padding:2px 8px"';
-    el.querySelector('.agtab').innerHTML = '<b>Same z, after each circuit' + (d.b && d.b.length > 1 ? ' round a+1' : ' round a') + '</b><table style="border-collapse:collapse"><tr>' +
-      ['Circuits', 'w', 'Compared with the start'].map(h => '<th ' + cell + '>' + h + '</th>').join('') + '</tr>' +
-      list.map(q => {
-        const same = Math.hypot(q.w[0] - first[0], q.w[1] - first[1]) < 1e-6;
-        const note = same ? (q.k ? 'returns to the same value' : 'start') : key === 'log' ? 'changed: ' + (q.k < 0 ? '−' : '+') + Math.abs(2 * q.k) + 'πi' : Math.hypot(q.w[0] + first[0], q.w[1] + first[1]) < 1e-6 ? 'changed: sign flipped' : 'changed: rotated by ' + Math.round((((q.k % 3) + 3) % 3) * 120) + '°';
-        return '<tr style="' + (q.cur ? 'background:#fff3b0;font-weight:700' : '') + '">' + [q.k + (q.cur ? ' ◀ now' : ''), fmt(q.w), note].map(x => '<td ' + cell + '>' + x + '</td>').join('') + '</tr>';
-      }).join('') + '</table>';
-    let text = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\nw = ' + fmt(w) + ',  |w| = ' + Math.hypot(...w).toFixed(3) + ',  Arg w = ' + Math.atan2(w[1], w[0]).toFixed(3);
+    el.querySelector('.agtab').innerHTML = report();
+    let text = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\nw = ' + fmt(w) + '\nw = ' + (d.b ? wStr(mods(z), cutOn() ? angles(z, branchK()) : th) + '   (branch k = ' + currentK() + ')' : expStr(Math.hypot(...w), Math.atan2(w[1], w[0])));
     const P = pts(a);
     th.forEach((t, i) => {
       const n = t / G_2PI, full = Math.trunc(n + Math.sign(n) * 1e-6), tag = th.length > 1 ? (i ? '₂' : '₁') : '';
@@ -4572,7 +4621,7 @@ function agBuild(host) {
   // log: helicoid; roots: height = Re w over 2 or 3 turns. √(z² − 1) is shown near the point a + 1
   function surface() {
     const S = gSetup(cs); if (!S) return;
-    const isLog = key === 'log', n = key === 'cbrt' ? 3 : 2, t0 = th[0], turns = Math.floor((t0 + Math.PI) / G_2PI);
+    const isLog = key === 'log', n = key === 'cbrt' ? 3 : 2, now = cutOn() ? angles(z, branchK()) : th, t0 = isLog ? now[0] : polar(mods(z), now)[1] * n, turns = Math.floor((t0 + Math.PI) / G_2PI);
     const lo = isLog ? Math.min(-1, turns - 1) * G_2PI : 0, hi = isLog ? Math.max(1, turns + 1) * G_2PI : n * G_2PI;
     const P = (r, t) => {
       const h = isLog ? (t - (lo + hi) / 2) / (hi - lo) * 4 : (n === 3 ? Math.cbrt(r) : Math.sqrt(r)) * Math.cos(t / n), x = r * Math.cos(t), y = r * Math.sin(t), k = Math.min(S.W, S.H) / 8;
@@ -4584,21 +4633,22 @@ function agBuild(host) {
     const r0 = Math.hypot(z[0] - a[0] - d.b[0][0], z[1] - a[1]);
     dot(S.c, P(Math.min(2.6, r0), isLog ? t0 : ((t0 % (n * G_2PI)) + n * G_2PI) % (n * G_2PI)), '#c74440');
   }
-  const loop = i => {
+  const loop = () => {
     if (timer) return;
-    const c = d.b ? pts(a)[i] : a, t0 = Math.atan2(z[1] - c[1], z[0] - c[0]);
-    let r = Math.hypot(z[0] - c[0], z[1] - c[1]); if (d.b && d.b.length > 1) r = Math.min(r, 1);
-    let n = 0;
+    const c = centre().slice(), t0 = Math.atan2(z[1] - c[1], z[0] - c[0]), r = Math.hypot(z[0] - c[0], z[1] - c[1]);
+    if (r < 0.05 || (d.b && pts(a).some(p => Math.abs(Math.hypot(p[0] - c[0], p[1] - c[1]) - r) < 0.05))) return;
+    cen = c; let n = 0;
     timer = setInterval(() => {
       if (!el.isConnected) return stop();
-      const q = t0 + G_2PI * ++n / 90;
+      const q = t0 + G_2PI * ++n / 180;
       move([c[0] + r * Math.cos(q), c[1] + r * Math.sin(q)], a);
-      if (n === 90) stop();
-    }, 30);
+      if (n === 180) stop();
+    }, 20);
   };
   const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
   cz.addEventListener('pointerdown', e => {
     stop(); const p = pos(e);
+    if (tap.checked) { cen = p; tap.checked = false; draw(); return; }
     drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.45 || (d.b && pts(a).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.45)) ? {from: p, a: a.slice()} : 'z';
     cz.setPointerCapture(e.pointerId);
   });
@@ -4609,7 +4659,20 @@ function agBuild(host) {
   });
   cz.addEventListener('pointerup', () => { drag = null; }); cz.addEventListener('pointercancel', () => { drag = null; });
   input.addEventListener('input', () => { if (compile(input.value)) { d.f = input.value; reset(); } });
-  el.addEventListener('click', e => { const t = e.target.dataset.z; if (t === 'reset') reset(); else if (t !== undefined) loop(+t); });
+  el.addEventListener('click', e => { const t = e.target.dataset.z; if (t === 'reset') reset(); else if (t === 'loop') loop();
+    const n = e.target.dataset.c; if (!n) return;
+    stop(); const P = pts(a);
+    cen = n === 'a' ? null : n === 'a+1' ? P[0] : n === 'a−1' ? P[1] : n === 'midway' ? a.slice() : [P[0][0] + 1, P[0][1] + 0.5];
+    draw();
+  });
+  const redo = () => { stop(); trail = []; stale = true; draw(); };
+  el.addEventListener('input', e => {
+    const x = e.target;
+    if (x === cutBox) { el.querySelector('.agopts').style.display = x.checked ? '' : 'none'; th = pts(a).map((p, i) => princ(z, p, i)); redo(); }
+    else if (x === kBox) redo();
+    else if (x.classList.contains('agal')) { if (Number.isFinite(parseFloat(x.value))) { alpha[+x.dataset.i] = parseFloat(x.value); redo(); } }
+    else if (x === cx || x === cy) { const c = [parseFloat(cx.value), parseFloat(cy.value)]; if (c.every(Number.isFinite)) { stop(); cen = c; draw(); } }
+  });
   new ResizeObserver(() => { stale = true; draw(); }).observe(el);
   set(key);
   return {el, set, stop};
