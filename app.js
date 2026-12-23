@@ -3720,7 +3720,6 @@ function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
   c.stroke(); c.globalAlpha = 1;
 }
 
-const gSetupText = cv => cv.getContext('2d');   // keeps the picture already drawn
 
 // ---------- put a figure on the page ----------
 function mountGraph(el, edit) {
@@ -3748,8 +3747,7 @@ function mountGraph(el, edit) {
   let M = null;
   const rebuild = () => { if (kind === '3d') M = gMeshAll(built, vals, g); };
   const draw = fast => {
-    if (kind === '3d') gDraw3(cv, M, st, fg, {wf: g.wf !== false, ax: g.ax !== false});
-    if (kind === '3d' && M.notes.length) { const s = gSetupText(cv); vcWrite(s, M.notes, fg); }
+    if (kind === '3d') { gDraw3(cv, M, st, fg, {wf: g.wf !== false, ax: g.ax !== false}); if (M.notes.length) vcWrite(cv.getContext('2d'), M.notes, fg); }
     else if (kind === 'cx') gDrawC(cv, built, view, vals, g.m === 'map' ? 'map' : 'dc', fg, !!fast, off, home);
     else gDraw2(cv, built, view, vals, fg);
   };
