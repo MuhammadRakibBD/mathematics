@@ -4483,10 +4483,17 @@ function buildFigLab() {
     kind = p.k; kSel.value = kind; q('.gt').value = p.title;
     ge.innerHTML = ''; p.e.forEach(e => addRow(e.s,e.c,e.r));
     setView(p.w,p.z,420); loadParams({}); q('.gm').value='dc';
-    applyKind(); update();
+    applyKind(); q('.gcoord').value = coord; update();
+  };
+  const COORDS = {'2d': [['cart2', 'Cartesian (2D)'], ['polar', 'Polar']], '3d': [['cart3', 'Cartesian (3D)'], ['cylindrical', 'Cylindrical'], ['spherical', 'Spherical']], cx: [['complex', 'Complex plane']]};
+  const fillCoords = () => {   // only the systems that belong to this kind of figure
+    const c = q('.gcoord'), list = COORDS[kind] || [], old = c.value;
+    c.innerHTML = '<option value="auto">Coordinate system: automatic</option>' + list.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('');
+    c.value = list.some(x => x[0] === old) ? old : 'auto';
+    c.style.display = list.length ? '' : 'none';
   };
   const applyKind = () => {
-    kSel.value = kind;
+    kSel.value = kind; fillCoords();
     pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
     help.innerHTML = HELP[kind];
     q('.gz').style.display = kind === '3d' ? '' : 'none';
@@ -4496,7 +4503,7 @@ function buildFigLab() {
   };
   const loadPreset = (k, i) => {
     const p = G_PRESETS[k][i][1];
-    ge.innerHTML = '';
+    ge.innerHTML = ''; q('.gt').value = '';
     p.e.forEach(e => addRow(e.s, e.c, e.r));
     setView(p.w || (k === '2d' ? [-10, 10, -6, 6] : [-5, 5, -5, 5]), p.z, 360);
     loadParams(p.p);
