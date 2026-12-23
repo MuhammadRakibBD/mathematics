@@ -1422,6 +1422,13 @@ function imgPop(img) {
     '<div class="imcrop" hidden><b>Crop</b><p>Drag the box or its corners.</p>' + '<div>' + btns([['apply', 'Apply'], ['nocrop', 'Cancel']]) + '</div></div></div>';
   document.body.appendChild(ui);
   const box = ui.querySelector('.imbox'), panel = ui.querySelector('.impanel');
+  panel.style.display = 'none';
+  const dots = dotsButton('Picture tools'); ui.appendChild(dots);
+  dots.addEventListener('click', e => {
+    e.stopPropagation();
+    const show = panel.style.display === 'none';
+    panel.style.display = show ? '' : 'none'; dots.setAttribute('aria-expanded', String(show));
+  });
   let crop = null, cropEl = null, busy = false;
   const openCat = cat => {   // shows one category at a time, beside the panel
     panel.querySelectorAll('.imcat').forEach(c => { c.classList.toggle('open', c === cat); c.firstChild.setAttribute('aria-expanded', String(c === cat)); });
@@ -1442,7 +1449,8 @@ function imgPop(img) {
     if (key === lastPlace) { requestAnimationFrame(place); return; }
     lastPlace = key;
     Object.assign(box.style, {left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
-    panel.style.left = Math.max(8, Math.min(r.right + 14, innerWidth - panel.offsetWidth - 8)) + 'px';
+    dotsAt(dots, r);
+    panel.style.left = Math.max(8, Math.min(r.right + 20, innerWidth - panel.offsetWidth - 8)) + 'px';
     panel.style.top = Math.max(70, Math.min(r.top, innerHeight - panel.offsetHeight - 8)) + 'px';
     requestAnimationFrame(place);
   };
@@ -1867,6 +1875,15 @@ document.addEventListener('keydown', e => {
 }, true);
 
 
+// the small ⋮ button that opens the tools of a table or a picture
+function dotsButton(label) {
+  const d = document.createElement('button'); d.type = 'button'; d.className = 'dots3'; d.textContent = '⋮';
+  d.title = label; d.setAttribute('aria-label', label); d.setAttribute('aria-expanded', 'false');
+  d.addEventListener('mousedown', e => e.preventDefault());
+  return d;
+}
+const dotsAt = (d, r) => { d.style.left = Math.max(4, Math.min(r.right - 14, innerWidth - 32)) + 'px'; d.style.top = Math.max(70, r.top - 14) + 'px'; };
+
 // ---------- table tools (like Word): borders, shading, size, rows, columns, merge ----------
 const TB = {sel: [], bar: null, table: null, cell: null, anchor: null};
 // every cell's real position, taking merged cells into account
@@ -2057,7 +2074,7 @@ function tbMark(cells) {
   if (cells.length) TB.cell = cells[0];
 }
 // ----- the panel -----
-function tbClose() { TB.bar?.remove(); TB.bar = null; TB.table = TB.cell = null; tbMark([]); }
+function tbClose() { TB.bar?.remove(); TB.dots?.remove(); TB.bar = TB.dots = null; TB.table = TB.cell = null; tbMark([]); }
 function tbOpen(cell) {
   TB.cell = cell; TB.table = cell.closest('table');
   if (TB.bar) return;
@@ -2093,7 +2110,18 @@ function tbOpen(cell) {
     h.onpointermove = ev => Object.assign(bar.style, {left: Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)) + 'px', top: Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px', right: 'auto', bottom: 'auto'});
     h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
   });
-  document.body.appendChild(bar);
+  bar.hidden = true;
+  const dots = TB.dots = dotsButton('Table tools');
+  dots.addEventListener('click', e => { e.stopPropagation(); bar.hidden = !bar.hidden; dots.setAttribute('aria-expanded', String(!bar.hidden)); });
+  document.body.append(bar, dots);
+  const follow = () => {   // keeps the ⋮ at the top right corner of the table
+    if (TB.dots !== dots) return;
+    if (!editing || !TB.table?.isConnected) { tbClose(); return; }
+    const box = TB.table.closest('.tw') || TB.table, a = TB.table.getBoundingClientRect(), b = box.getBoundingClientRect();
+    dotsAt(dots, {top: a.top, right: Math.min(a.right, b.right)});
+    requestAnimationFrame(follow);
+  };
+  follow();
 }
 // which column or row border is under the mouse (within 5px)
 function tbHit(e) {
@@ -2112,7 +2140,7 @@ document.addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerdown', e => {
   if (!editing || srcMode || e.button !== 0) return;
-  if (e.target.closest?.('.tbbar')) return;
+  if (e.target.closest?.('.tbbar,.dots3')) return;
   const cell = e.target.closest?.('.editing .doc td, .editing .doc th');
   if (!cell) { if (!e.target.closest?.('.tools,.palpop,.fmtpop,.dlg')) tbClose(); return; }
   if (e.target.closest('img')) return;
@@ -2133,6 +2161,7 @@ document.addEventListener('pointerdown', e => {
   const t = cell.closest('table');
   if (e.shiftKey && TB.table === t && TB.anchor?.isConnected) { e.preventDefault(); tbSelectTo(t, TB.anchor, cell); return; }
   tbMark([]); tbOpen(cell); TB.anchor = cell;
+  TB.bar.hidden = true; TB.dots.setAttribute('aria-expanded', 'false');
   if (e.pointerType !== 'mouse') return;
   let multi = false;   // dragging over other cells selects a block of cells
   const mv = ev => {
@@ -2216,6 +2245,8 @@ document.addEventListener('click', e => { if (picDragged) { e.preventDefault(); 
 .doc .tw{overflow-x:auto}
 .editing .doc td.tb-sel,.editing .doc th.tb-sel{box-shadow:inset 0 0 0 100vmax rgba(31,111,235,.25)}
 .editing .doc table td,.editing .doc table th{outline:1px dashed rgba(120,130,150,.35);outline-offset:-1px}
+.dots3{position:fixed;z-index:62;width:28px;height:28px;min-height:0;padding:0;border:1px solid #1f6feb;border-radius:50%;background:#fff;color:#1f6feb;font-size:18px;font-weight:700;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.tbbar[hidden]{display:none}
 .tbbar{position:fixed;z-index:58;right:10px;bottom:10px;width:310px;max-width:calc(100vw - 20px);max-height:65vh;display:flex;flex-direction:column;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.28);font-size:12px}
 .tbhead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;cursor:move;touch-action:none;border-bottom:1px solid #e3e8f0}
 .tbbody{overflow:auto;padding:4px 10px 8px}
