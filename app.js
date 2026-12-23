@@ -4439,17 +4439,24 @@ function agBuild(host) {
   el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span>a = <input class="agx" type="number" step="0.1" aria-label="Real part of a" style="width:70px"> + <input class="agy" type="number" step="0.1" aria-label="Imaginary part of a" style="width:70px"> i</span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
     '<div class="flrow agcutrow"><label><input class="agcut" type="checkbox"> <b>Branch cut</b> (single-valued)</label><span class="agopts">Branch k = <input class="agk" type="number" step="1" value="0" style="width:60px"> <span class="agang"></span></span></div>' +
     '<div class="flrow">Loop centre c = <input class="agcx" type="number" step="0.1" aria-label="Real part of c" style="width:70px"> + <input class="agcy" type="number" step="0.1" aria-label="Imaginary part of c" style="width:70px"> i <span class="agloops"></span><label><input class="agtap" type="checkbox"> tap the plane to place c</label></div>' +
-    '<div style="font-size:12px">Drag z (black) to set the loop radius. Red: branch points. Blue: loop centre c. Dashed red: branch cuts.</div>' +
-    '<div class="agtab" style="margin:4px 0"></div><div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
-    '</div><div class="agout" style="white-space:pre-line;margin-top:6px"></div>';
+    '<div class="agcard" aria-live="polite" style="border:3px solid;border-radius:10px;padding:8px 12px;margin:8px 0"></div>' +
+    '<div class="agver" style="border-radius:10px;padding:8px 12px;margin:0 0 8px"></div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
+    '</div><details><summary style="cursor:pointer;margin-top:8px">All branches at this z</summary><div class="agtab" style="overflow-x:auto"></div></details>' +
+    '<details><summary style="cursor:pointer;margin-top:4px">How to use</summary><div style="margin:4px 0">Drag the black point z. Red points are branch points, blue is the loop centre c, dashed red lines are cuts. Press “Loop round c” and watch the card colour: a new colour means a new branch.</div></details>';
   host.appendChild(el);
-  const [cz, cw, cs] = el.querySelectorAll('canvas'), input = el.querySelector('.agf'), out = el.querySelector('.agout'), loops = el.querySelector('.agloops');
+  const [cz, cw, cs] = el.querySelectorAll('canvas'), input = el.querySelector('.agf'), out = el.querySelector('.agver'), card = el.querySelector('.agcard'), loops = el.querySelector('.agloops');
   const bg = document.createElement('canvas');
   let key = 'log', d = AG.log, f = null, a, z, th, trail, wind, drag = null, timer = 0, stale = true;
   const stop = () => { clearInterval(timer); timer = 0; };
   const cutBox = el.querySelector('.agcut'), kBox = el.querySelector('.agk'), tap = el.querySelector('.agtap'), cx = el.querySelector('.agcx'), cy = el.querySelector('.agcy');
   let cen = null, alpha = [180, 180];   // cen null: c stays on the first branch point
   const centre = () => cen || pts(a)[0];
+  let ph = null, shownK = null;
+  const COL = ['#1d5fbf', '#c2410c', '#15803d', '#7e22ce', '#be123c', '#0f766e'];
+  const colour = k => COL[mod(k, COL.length)];
+  // [R, phi] of the value now on screen
+  const live = w => d.b && key !== 'log' ? polar(mods(z), cutOn() ? angles(z, branchK()) : th) : [Math.hypot(...w), cutOn() || ph === null ? Math.atan2(w[1], w[0]) : ph];
   const cutOn = () => !!d.b && cutBox.checked;
   const sheets = () => key === 'log' ? 0 : key === 'cbrt' ? 3 : 2;   // 0 = infinitely many
   const branchK = () => Math.trunc(+kBox.value || 0);
@@ -4496,15 +4503,14 @@ function agBuild(host) {
     if (before && pts(a).some((p, i) => Math.abs(princ(z, p, i) - before[i]) > Math.PI)) trail.push(null);
     const w = value();
     if (w.every(Number.isFinite)) {
-      const last = trail[trail.length - 1];   // null marks a jump across a cut
-      if (last) { const t = Math.atan2(last[1], last[0]); wind += turnTo(t, w) - t; }
-      trail.push(w); if (trail.length > 1500) trail.shift();
+      ph = ph === null ? Math.atan2(w[1], w[0]) : turnTo(ph, w);
+      trail.push([w[0], w[1], d.b ? currentK() : 0]); if (trail.length > 1500) trail.shift();
     }
     draw();
   };
   const reset = () => {
     stop(); a = [0, 0]; z = d.b ? [(d.b[0][0] || 0) + (d.b.length > 1 ? 0.8 : 1.5), 0] : [1.5, 0];
-    th = (d.b || [[0, 0]]).map(() => 0); trail = []; wind = 0; cen = null; stale = true; move(z, a);
+    th = (d.b || [[0, 0]]).map(() => 0); trail = []; ph = null; shownK = null; cen = null; stale = true; move(z, a);
   };
   const compile = text => {
     try { const c = gCompile(text, G_CPLX); if (c.vars.size) throw new Error('use only z, i, pi and e'); f = c; return true; }
@@ -4552,23 +4558,21 @@ function agBuild(host) {
     const ks = n ? Array.from({length: n}, (_, k) => k) : [-2, -1, 0, 1, 2].map(k => k + (Math.abs(cur) > 2 ? cur : 0));
     return ks.map(k => { const t = angles(z, k); return {k, cur: k === cur, r, t, w: d.w(r, t)}; });
   };
-  // which branch points lie inside the circle round c through z, and what that does to each branch
-  const report = () => {
-    const c = centre(), rho = Math.hypot(z[0] - c[0], z[1] - c[1]), at = 'c = ' + c[0].toFixed(2) + (c[1] < 0 ? ' − ' : ' + ') + Math.abs(c[1]).toFixed(2) + 'i';
-    if (!d.b) return '<p><b>' + at + ' is not a branch point.</b> This function is single-valued, so every loop returns the same w.</p>';
-    const P = pts(a), names = P.length > 1 ? ['a+1', 'a−1'] : ['a'];
-    const dist = P.map(p => Math.hypot(p[0] - c[0], p[1] - c[1])), isBP = dist.some(x => x < 0.05);
-    let html = '<p><b>' + at + (isBP ? ' IS a branch point' : ' is NOT a branch point') + '.</b> ' + (isBP ? 'Even a very small loop round it changes w.' : 'A small enough loop round it brings w back.') + '</p>';
-    if (rho < 0.05 || dist.some(x => Math.abs(x - rho) < 0.05)) return html + '<p>This loop passes through a branch point. Drag z to change the radius.</p>';
-    const inside = names.filter((_, i) => dist[i] < rho), m = inside.length, n = sheets(), changes = n ? m % n !== 0 : m !== 0;
-    html += '<p>Your loop (radius ' + rho.toFixed(2) + ') encloses ' + (m ? inside.join(' and ') : 'no branch point') + ', so w ' + (changes ? 'changes' : 'returns to the same value') + '.' + (changes && !isBP ? ' That is caused by ' + inside.join(' and ') + ', not by c. Shrink the loop to test c itself.' : '') + '</p>';
-    const cell = 'style="border:1px solid #cdd6e2;padding:2px 8px"', r = mods(z);
-    html += '<b>One anticlockwise loop, followed continuously</b><div style="overflow-x:auto"><table style="border-collapse:collapse"><tr>' + ['Branch', 'w before', 'w after', 'Ends on'].map(h => '<th ' + cell + '>' + h + '</th>').join('') + '</tr>';
-    branches().forEach(q => {
-      const after = q.t.map((t, i) => t + (dist[i] < rho ? G_2PI : 0)), to = n ? mod(q.k + m, n) : q.k + m;
-      html += '<tr style="' + (q.cur ? 'background:#fff3b0;font-weight:700' : '') + '">' + ['k = ' + q.k, wStr(r, q.t), wStr(r, after), 'k = ' + to].map(x => '<td ' + cell + '>' + x + '</td>').join('') + '</tr>';
-    });
-    return html + '</table></div>';
+  // returns [background, text colour, html] for the verdict box
+  const verdict = () => {
+    if (!d.b) return ['#dcfce7', '#14532d', '<b>Single-valued.</b> No branch points.'];
+    const c = centre(), P = pts(a), rho = Math.hypot(z[0] - c[0], z[1] - c[1]), dist = P.map(p => Math.hypot(p[0] - c[0], p[1] - c[1]));
+    const isBP = dist.some(x => x < 0.05), head = '<b style="font-size:15px">c ' + (isBP ? 'IS' : 'is NOT') + ' a branch point</b><br>';
+    if (rho < 0.05 || dist.some(x => Math.abs(x - rho) < 0.05)) return ['#f1f5f9', '#1c2633', head + 'The loop hits a branch point. Move z.'];
+    const m = dist.filter(x => x < rho).length, n = sheets(), changes = n ? m % n !== 0 : m !== 0;
+    const k = currentK(), to = n ? mod(k + m, n) : k + m;
+    return [changes ? '#ffedd5' : '#dcfce7', changes ? '#7c2d12' : '#14532d', head + 'This loop holds ' + m + ' branch point' + (m === 1 ? '' : 's') + ': ' +
+      (changes ? 'branch ' + k + ' → ' + to : 'w comes back') + (changes && !isBP ? '<br>Shrink the loop to test c itself.' : '')];
+  };
+  const table = () => {
+    const cell = 'style="border:1px solid #cdd6e2;padding:3px 10px"', r = mods(z);
+    return '<table style="border-collapse:collapse">' + branches().map(q =>
+      '<tr style="color:' + colour(q.k) + (q.cur ? ';background:#fff3b0;font-weight:700' : '') + '"><td ' + cell + '>Branch ' + q.k + '</td><td ' + cell + '>' + wStr(r, q.t) + '</td></tr>').join('') + '</table>';
   };
   function draw() {
     if (!trail) return;
@@ -4594,29 +4598,30 @@ function agBuild(host) {
     Z.c.setLineDash([3, 3]); Z.c.strokeStyle = '#2d70b3'; Z.c.lineWidth = 1.2; Z.c.beginPath(); Z.c.arc(C[0], C[1], Math.hypot(z[0] - c[0], z[1] - c[1]) * Z.k, 0, G_2PI); Z.c.stroke(); Z.c.setLineDash([]);
     Z.c.fillStyle = '#2d70b3'; Z.c.beginPath(); Z.c.arc(C[0], C[1], 4, 0, G_2PI); Z.c.fill(); Z.c.fillText('c', C[0] + 6, C[1] + 13);
     [cx, cy].forEach((x, i) => { if (x !== document.activeElement) x.value = +c[i].toFixed(3); });
-    dot(Z.c, Z.P(z), '#111');
+    const k = d.b ? currentK() : 0;
+    dot(Z.c, Z.P(z), colour(k));
     const list = d.b ? branches() : [], R = Math.min(50, Math.max(2.5, ...trail.filter(Boolean).concat(list.map(q => q.w)).map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
-    path(W.c, trail.map(p => p && W.P(p)), '#2d70b3', 2); if (w.every(Number.isFinite)) dot(W.c, W.P(w), '#111');
+    trail.forEach((p, i) => { if (i && p && trail[i - 1]) path(W.c, [W.P(trail[i - 1]), W.P(p)], colour(p[2]), 2.5); });
+    if (w.every(Number.isFinite)) dot(W.c, W.P(w), colour(k));
     W.c.fillText('±' + R.toFixed(1), 6, 14);
     if (d.b) list.forEach(q => {
       const m = W.P(q.w); W.c.strokeStyle = '#c74440'; W.c.lineWidth = 1.5; W.c.beginPath(); W.c.arc(m[0], m[1], 8, 0, G_2PI); W.c.stroke();
       W.c.fillStyle = '#c74440'; W.c.fillText(String(q.k), m[0] + 10, m[1] - 6);
     });
     const fmt = v => v.every(Number.isFinite) ? v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i' : 'undefined';
-    el.querySelector('.agtab').innerHTML = report();
-    let text = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\nw = ' + fmt(w) + '\nw = ' + (d.b ? wStr(mods(z), cutOn() ? angles(z, branchK()) : th) + '   (branch k = ' + currentK() + ')' : expStr(Math.hypot(...w), Math.atan2(w[1], w[0])));
-    const P = pts(a);
-    th.forEach((t, i) => {
-      const n = t / G_2PI, full = Math.trunc(n + Math.sign(n) * 1e-6), tag = th.length > 1 ? (i ? '₂' : '₁') : '';
-      text += '\nr' + tag + ' = ' + Math.hypot(z[0] - P[i][0], z[1] - P[i][1]).toFixed(3) + ',  θ' + tag + ' = ' + (t / Math.PI).toFixed(2) + 'π rad (' + (t * 180 / Math.PI).toFixed(0) + '°),  principal Arg = ' + (Math.atan2(z[1] - P[i][1], z[0] - P[i][0]) / Math.PI).toFixed(2) + 'π' +
-        '\nCircuits' + tag + ': ' + Math.abs(full) + ' complete' + (full ? (full > 0 ? ' anticlockwise' : ' clockwise') : '') + ' (net turns ' + n.toFixed(2) + ')';
-    });
-    if (!d.b) text += '\nSingle-valued: returning to the same z gives the same w.\nTurns of w round 0: ' + (wind / G_2PI).toFixed(2) + ' (for a closed loop: zeros − poles inside)\n' + d.info;
-    else {
-      text += '\n' + d.sheets;
-      surface();
-    }
-    out.textContent = text.replace(/-(?=0(\.0+)?(π|°|\)|,|\s|$))/g, '');   // no "−0"
+    const [mr, phi] = live(w), at = d.b ? pts(a)[0] : a, t = d.b ? (cutOn() ? angles(z, branchK())[0] : th[0]) : Math.atan2(z[1] - a[1], z[0] - a[0]);
+    const big = 'style="font-size:20px;font-weight:700;margin:2px 0"';
+    card.style.borderColor = colour(k); card.style.background = colour(k) + '18';
+    card.innerHTML = (d.b ? '<span style="background:' + colour(k) + ';color:#fff;border-radius:99px;padding:2px 10px;font-weight:700">Branch ' + k + '</span>' : '') +
+      '<div ' + big + '>w = <span style="color:' + colour(k) + '">' + (w.every(Number.isFinite) ? expStr(mr, phi) : 'undefined') + '</span></div>' +
+      (key === 'log' && d.b ? '<div>log form: ' + Math.log(mods(z)[0]).toFixed(3) + ' + i ' + piStr(t) + '</div>' : '') +
+      '<div>z − ' + (d.b && d.b.length > 1 ? '(a+1)' : 'a') + ' = ' + expStr(Math.hypot(z[0] - at[0], z[1] - at[1]), t) + '</div>';
+    if (shownK !== null && shownK !== k && card.animate) card.animate([{background: colour(k), transform: 'scale(1.03)'}, {background: colour(k) + '18', transform: 'scale(1)'}], 700);
+    shownK = k;
+    const [bg2, fg2, html] = verdict();
+    out.style.background = bg2; out.style.color = fg2; out.innerHTML = html;
+    el.querySelector('.agtab').innerHTML = d.b ? table() : 'Only one value.';
+    if (d.b) surface();
   }
   // log: helicoid; roots: height = Re w over 2 or 3 turns. √(z² − 1) is shown near the point a + 1
   function surface() {
@@ -4665,7 +4670,7 @@ function agBuild(host) {
     cen = n === 'a' ? null : n === 'a+1' ? P[0] : n === 'a−1' ? P[1] : n === 'midway' ? a.slice() : [P[0][0] + 1, P[0][1] + 0.5];
     draw();
   });
-  const redo = () => { stop(); trail = []; stale = true; draw(); };
+  const redo = () => { stop(); trail = []; ph = null; stale = true; move(z, a); };
   el.addEventListener('input', e => {
     const x = e.target;
     if (x === cutBox) { el.querySelector('.agopts').style.display = x.checked ? '' : 'none'; th = pts(a).map((p, i) => princ(z, p, i)); redo(); }
