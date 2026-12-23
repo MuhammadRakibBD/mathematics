@@ -3722,18 +3722,6 @@ function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
 
 const gSetupText = cv => cv.getContext('2d');   // keeps the picture already drawn
 
-// ---------- vector calculus examples ----------
-G_PRESETS['2d'].push(
-  ['Vector field with probe (div, curl)', {w: [-5, 5, -3, 3], e: [{s: 'field: -y, x'}, {s: 'probe: a, b', c: '#111111'}], p: {a: {v: 1, min: -5, max: 5}, b: {v: 1, min: -3, max: 3}}}],
-  ['Contour plot', {w: [-5, 5, -3, 3], e: [{s: 'contour: x^2-y^2'}]}],
-  ['Gradient and directional derivative', {w: [-5, 5, -3, 3], e: [{s: 'grad: x^2+y^2'}, {s: 'probe: a, 1, 1, 1', c: '#111111'}], p: {a: {v: 1, min: -4, max: 4}}}],
-  ['Line integral and flux', {w: [-4, 4, -2.5, 2.5], e: [{s: 'field: -y, x'}, {s: 'line: cos(t), sin(t)', c: '#c74440', r: G_T}]}],
-  ['Particle trajectory (press ▶)', {w: [-5, 5, -3, 3], e: [{s: 'field: y, -x-0.2y'}, {s: 'path: y, -x-0.2y, 3, 0, s', c: '#c74440'}], p: {s: {v: 8, min: 0, max: 30}}}]);
-G_PRESETS['3d'].push(
-  ['3D vector field', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: -y, x, 0.5'}]}],
-  ['Flux through a sphere', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: x, y, z'}, {s: 'surf: sin(u)*cos(v), sin(u)*sin(v), cos(u)', c: '#388c46', r: ['0', 'pi', '0', '2*pi']}]}],
-  ['Helical trajectory (press ▶)', {e: [{s: 'path: -y, x, 0.2, 2, 0, -2, s', c: '#c74440'}], p: {s: {v: 15, min: 0, max: 30}}}]);
-
 // ---------- put a figure on the page ----------
 function mountGraph(el, edit) {
   let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
@@ -3945,6 +3933,19 @@ const G_PRESETS = {
     ['Image of a grid under z²', {w: [-9, 9, -6.5, 6.5], m: 'map', e: [{s: 'z^2'}]}]
   ]
 };
+
+// ---------- vector calculus examples ----------
+G_PRESETS['2d'].push(
+  ['Vector field with probe (div, curl)', {w: [-5, 5, -3, 3], e: [{s: 'field: -y, x'}, {s: 'probe: a, b', c: '#111111'}], p: {a: {v: 1, min: -5, max: 5}, b: {v: 1, min: -3, max: 3}}}],
+  ['Contour plot', {w: [-5, 5, -3, 3], e: [{s: 'contour: x^2-y^2'}]}],
+  ['Gradient and directional derivative', {w: [-5, 5, -3, 3], e: [{s: 'grad: x^2+y^2'}, {s: 'probe: a, 1, 1, 1', c: '#111111'}], p: {a: {v: 1, min: -4, max: 4}}}],
+  ['Line integral and flux', {w: [-4, 4, -2.5, 2.5], e: [{s: 'field: -y, x'}, {s: 'line: cos(t), sin(t)', c: '#c74440', r: G_T}]}],
+  ['Particle trajectory (press ▶)', {w: [-5, 5, -3, 3], e: [{s: 'field: y, -x-0.2y'}, {s: 'path: y, -x-0.2y, 3, 0, s', c: '#c74440'}], p: {s: {v: 8, min: 0, max: 30}}}]);
+G_PRESETS['3d'].push(
+  ['3D vector field', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: -y, x, 0.5'}]}],
+  ['Flux through a sphere', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: x, y, z'}, {s: 'surf: sin(u)*cos(v), sin(u)*sin(v), cos(u)', c: '#388c46', r: ['0', 'pi', '0', '2*pi']}]}],
+  ['Helical trajectory (press ▶)', {e: [{s: 'path: -y, x, 0.2, 2, 0, -2, s', c: '#c74440'}], p: {s: {v: 15, min: 0, max: 30}}}]);
+
 
 // ---------- the figure dialog: movable, resizable, closed with × ----------
 function graphDialog(existing) {
