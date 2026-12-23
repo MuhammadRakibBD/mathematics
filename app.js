@@ -4237,6 +4237,7 @@ function buildFigLab() {
       '<button type="button" data-t="close" title="Close" aria-label="Close">×</button></div>' +
     '<div class="flbody">' +
       '<div class="flrow"><select class="gk" aria-label="Kind of figure"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option><option value="tf">Transformations</option></select>' +
+        '<select class="gcoord" aria-label="Coordinate system" title="Choose a coordinate system and load a working example"><option value="auto">Coordinate system: automatic</option><option value="cart2">Cartesian (2D)</option><option value="cart3">Cartesian (3D)</option><option value="polar">Polar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option><option value="complex">Complex plane</option></select>' +
         '<select class="gpre" aria-label="Examples" style="max-width:100%"></select>' +
         '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"></div>' +
       '<div class="ge"></div>' +
@@ -4294,6 +4295,23 @@ function buildFigLab() {
     q('.za').value = z ? z[0] : -5; q('.zb').value = z ? z[1] : 5;
     q('.hh').value = h || 360;
   };
+  // Coordinate-system starter templates. The underlying graph engine remains
+  // the same: these are mathematical parameterisations, not separate plotters.
+  const loadCoordinateTemplate = coord => {
+    const templates = {
+      cart2: {k:'2d', title:'Cartesian function: y = sin(x)', e:[{s:'y=sin(x)'}], w:[-10,10,-2,2]},
+      cart3: {k:'3d', title:'Cartesian surface: z = x² + y²', e:[{s:'z=x^2+y^2'}], w:[-3,3,-3,3], z:[0,18]},
+      polar: {k:'2d', title:'Polar curve: cardioid', e:[{s:'r=2*(1-cos(t))',r:G_T}], w:[-5,5,-5,5]},
+      cylindrical: {k:'3d', title:'Cylindrical coordinates: circular cylinder', e:[{s:'(2*cos(u),2*sin(u),v)',r:['0','2*pi','-3','3']}], w:[-3,3,-3,3],z:[-3,3]},
+      spherical: {k:'3d', title:'Spherical coordinates: sphere', e:[{s:'(2*sin(v)*cos(u),2*sin(v)*sin(u),2*cos(v))',r:G_UV}], w:[-2.5,2.5,-2.5,2.5],z:[-2.5,2.5]},
+      complex: {k:'cx', title:'Complex function: log(z)', e:[{s:'log(z)'}], w:[-3,3,-2.2,2.2]}
+    };
+    const p = templates[coord]; if (!p) return;
+    kind = p.k; kSel.value = kind; q('.gt').value = p.title;
+    ge.innerHTML = ''; p.e.forEach(e => addRow(e.s,e.c,e.r));
+    setView(p.w,p.z,420); loadParams({}); q('.gm').value='dc';
+    applyKind(); update();
+  };
   const applyKind = () => {
     kSel.value = kind;
     pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
@@ -4346,8 +4364,9 @@ function buildFigLab() {
 
   el.addEventListener('input', schedule);
   el.addEventListener('change', e => {
-    if (e.target === kSel) { kind = kSel.value; loadPreset(kind, 0); }
-    else if (e.target === pSel && pSel.value !== '') { loadPreset(kind, +pSel.value); pSel.value = ''; }
+    if (e.target === kSel) { kind = kSel.value; q('.gcoord').value='auto'; loadPreset(kind, 0); }
+    else if (e.target === pSel && pSel.value !== '') { q('.gcoord').value='auto'; loadPreset(kind, +pSel.value); pSel.value = ''; }
+    else if (e.target.matches('.gcoord') && e.target.value !== 'auto') loadCoordinateTemplate(e.target.value);
   });
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
