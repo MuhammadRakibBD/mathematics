@@ -4415,6 +4415,162 @@ let fl = null, flFab = null;
   document.head.appendChild(st);
 }
 
+/* ---------- 2D → complex / Argand plane: single-valued and multivalued functions ---------- */
+// single: f is compiled text (in z − a). multi: branch points b (relative to a) and w from the angles followed round each
+const AG = {
+  square: {name: 'z²', f: 'z^2', info: 'Zero of order 2 at z = a.'},
+  inverse: {name: '1/z', f: '1/z', info: 'Simple pole at z = a.'},
+  cubic: {name: 'z³ − 1', f: 'z^3-1', info: 'Three zeros: the cube roots of 1, shifted by a.'},
+  rational: {name: '(z² − 1)/(z² + 1)', f: '(z^2-1)/(z^2+1)', info: 'Zeros at a ± 1, poles at a ± i.'},
+  exp: {name: 'e^z', f: 'exp(z)', info: 'No zeros or poles; period 2πi.'},
+  sin: {name: 'sin z', f: 'sin(z)', info: 'Zeros at a + nπ.'},
+  essential: {name: 'e^(1/z)', f: 'exp(1/z)', info: 'Essential singularity at z = a.'},
+  log: {name: 'log z', b: [[0, 0]], sheets: 'Infinitely many sheets: each turn adds 2πi.', w: (r, t) => [Math.log(r[0]), t[0]]},
+  sqrt: {name: '√z', b: [[0, 0]], sheets: 'Two sheets: one turn changes the sign.', w: (r, t) => [Math.sqrt(r[0]) * Math.cos(t[0] / 2), Math.sqrt(r[0]) * Math.sin(t[0] / 2)]},
+  cbrt: {name: '∛z', b: [[0, 0]], sheets: 'Three sheets: three turns restore w.', w: (r, t) => [Math.cbrt(r[0]) * Math.cos(t[0] / 3), Math.cbrt(r[0]) * Math.sin(t[0] / 3)]},
+  pair: {name: '√(z² − 1)', b: [[1, 0], [-1, 0]], sheets: 'Two branch points: a loop round one changes the sign, a loop round both does not.', w: (r, t) => { const m = Math.sqrt(r[0] * r[1]), h = (t[0] + t[1]) / 2; return [m * Math.cos(h), m * Math.sin(h)]; }}
+};
+const agOptions = () => '<option value="">Choose a function…</option>' + [['Single-valued functions', d => !d.b], ['Multivalued functions', d => d.b]]
+  .map(([g, is]) => '<optgroup label="' + g + '">' + Object.entries(AG).filter(([, d]) => is(d)).map(([k, d]) => '<option value="' + k + '">' + d.name + '</option>').join('') + '</optgroup>').join('') +
+  '<option value="new">＋ New single-valued function</option>';
+
+function agBuild(host) {
+  const el = document.createElement('div');
+  el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span class="agloops"></span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
+    '<div style="font-size:12px">Drag z (black). Drag the red point to move a.</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
+    '</div><div class="agout" style="white-space:pre-line;margin-top:6px"></div>';
+  host.appendChild(el);
+  const [cz, cw, cs] = el.querySelectorAll('canvas'), input = el.querySelector('.agf'), out = el.querySelector('.agout'), loops = el.querySelector('.agloops');
+  const bg = document.createElement('canvas');
+  let key = 'log', d = AG.log, f = null, a, z, th, trail, wind, drag = null, timer = 0, stale = true;
+  const stop = () => { clearInterval(timer); timer = 0; };
+  const pts = na => d.b.map(b => [na[0] + b[0], na[1] + b[1]]);
+  const value = () => {
+    if (!d.b) return f.f({z: [z[0] - a[0], z[1] - a[1]], p: {}});
+    return d.w(pts(a).map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), th);
+  };
+  const turnTo = (old, v) => { const s = Math.atan2(v[1], v[0]) - old; return old + s - G_2PI * Math.round(s / G_2PI); };
+  // follow angles continuously (analytic continuation)
+  const move = (nz, na) => {
+    if (d.b) {
+      const P = pts(na);
+      if (P.some(p => Math.hypot(nz[0] - p[0], nz[1] - p[1]) < 0.05)) return;
+      th = th.map((t, i) => turnTo(t, [nz[0] - P[i][0], nz[1] - P[i][1]]));
+    }
+    if (na !== a) stale = true;
+    z = nz; a = na;
+    const w = value();
+    if (w.every(Number.isFinite)) {
+      const last = trail[trail.length - 1];
+      if (last) { const t = Math.atan2(last[1], last[0]); wind += turnTo(t, w) - t; }
+      trail.push(w); if (trail.length > 1500) trail.shift();
+    }
+    draw();
+  };
+  const reset = () => {
+    stop(); a = [0, 0]; z = d.b ? [(d.b[0][0] || 0) + (d.b.length > 1 ? 0.8 : 1.5), 0] : [1.5, 0];
+    th = d.b ? d.b.map(() => 0) : []; trail = []; wind = 0; stale = true; move(z, a);
+  };
+  const compile = text => {
+    try { const c = gCompile(text, G_CPLX); if (c.vars.size) throw new Error('use only z, i, pi and e'); f = c; return true; }
+    catch (e) { out.textContent = e.message; return false; }
+  };
+  const set = k => {
+    key = k; d = k === 'new' ? {name: 'f(z)', f: input.value || 'z^2+1', info: 'Your own function of z − a.'} : AG[k];
+    input.style.display = k === 'new' ? '' : 'none';
+    if (k === 'new') input.value = d.f;
+    el.querySelector('.agname').textContent = 'w = ' + d.name + ', shifted by a';
+    cs.parentNode.style.display = d.b ? '' : 'none';
+    loops.innerHTML = (d.b || [[0, 0]]).map((b, i) => '<button class="flbtn" type="button" data-z="' + i + '">↺ Loop round ' + (d.b && d.b.length > 1 ? (b[0] > 0 ? 'a+1' : 'a−1') : 'a') + '</button>').join(' ');
+    if (!d.b && !compile(d.f)) return;
+    reset();
+  };
+  const path = (c, p, colour, width) => { c.strokeStyle = colour; c.lineWidth = width; c.beginPath(); p.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](q[0], q[1])); c.stroke(); };
+  const dot = (c, p, colour) => { c.fillStyle = colour; c.beginPath(); c.arc(p[0], p[1], 6, 0, G_2PI); c.fill(); };
+  const plane = (cv, R, back) => {
+    const s = gSetup(cv); if (!s) return null;
+    const k = Math.min(s.W, s.H) / (2 * R), P = p => [s.W / 2 + p[0] * k, s.H / 2 - p[1] * k];
+    if (back) back(s, k);
+    path(s.c, [[0, s.H / 2], [s.W, s.H / 2]], '#888', 1); path(s.c, [[s.W / 2, 0], [s.W / 2, s.H]], '#888', 1);
+    return {...s, k, P};
+  };
+  const colourMap = (s, k) => {   // domain colouring behind the z-plane
+    if (stale) {
+      const nx = Math.ceil(s.W / 4), ny = Math.ceil(s.H / 4); bg.width = nx; bg.height = ny;
+      const bc = bg.getContext('2d'), img = bc.createImageData(nx, ny);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const col = gDomainColour(f.f({z: [(i * 4 - s.W / 2) / k - a[0], (s.H / 2 - j * 4) / k - a[1]], p: {}}));
+        img.data.set([col[0], col[1], col[2], 130], (j * nx + i) * 4);
+      }
+      bc.putImageData(img, 0, 0); stale = false;
+    }
+    s.c.drawImage(bg, 0, 0, s.W, s.H);
+  };
+  function draw() {
+    if (!trail) return;
+    const w = value(), Z = plane(cz, 3, d.b ? null : colourMap);
+    if (!Z) return;
+    (d.b ? pts(a) : [a]).forEach(p => dot(Z.c, Z.P(p), '#c74440'));
+    dot(Z.c, Z.P(z), '#111');
+    const R = Math.min(50, Math.max(2.5, ...trail.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
+    path(W.c, trail.map(W.P), '#2d70b3', 2); if (w.every(Number.isFinite)) dot(W.c, W.P(w), '#111');
+    W.c.fillText('±' + R.toFixed(1), 6, 14);
+    const fmt = v => v.every(Number.isFinite) ? v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i' : 'undefined';
+    let text = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\nw = ' + fmt(w) + ',  |w| = ' + Math.hypot(...w).toFixed(3) + ',  Arg w = ' + Math.atan2(w[1], w[0]).toFixed(3);
+    if (!d.b) text += '\nSingle-valued: returning to the same z gives the same w.\nTurns of w round 0: ' + (wind / G_2PI).toFixed(2) + ' (for a closed loop: zeros − poles inside)\n' + d.info;
+    else {
+      text += '\nTurns of z round each branch point: ' + th.map(t => (t / G_2PI).toFixed(2)).join(', ') + '\n' + d.sheets;
+      surface();
+    }
+    out.textContent = text;
+  }
+  // log: helicoid; roots: height = Re w over 2 or 3 turns. √(z² − 1) is shown near the point a + 1
+  function surface() {
+    const S = gSetup(cs); if (!S) return;
+    const isLog = key === 'log', n = key === 'cbrt' ? 3 : 2, t0 = th[0], turns = Math.floor((t0 + Math.PI) / G_2PI);
+    const lo = isLog ? Math.min(-1, turns - 1) * G_2PI : 0, hi = isLog ? Math.max(1, turns + 1) * G_2PI : n * G_2PI;
+    const P = (r, t) => {
+      const h = isLog ? (t - (lo + hi) / 2) / (hi - lo) * 4 : (n === 3 ? Math.cbrt(r) : Math.sqrt(r)) * Math.cos(t / n), x = r * Math.cos(t), y = r * Math.sin(t), k = Math.min(S.W, S.H) / 8;
+      return [S.W / 2 + (x * 0.9 - y * 0.45) * k, S.H / 2 - (h + (x * 0.2 + y * 0.4) * 0.8) * k];
+    };
+    const N = Math.round((hi - lo) / G_2PI * 40), all = r => Array.from({length: N + 1}, (_, i) => P(r, lo + (hi - lo) * i / N));
+    for (let i = 0; i <= N; i++) { const t = lo + (hi - lo) * i / N; path(S.c, [P(0, t), P(2.6, t)], '#9bbbe0', 1); }
+    [0.8, 1.7, 2.6].forEach(r => path(S.c, all(r), '#6f86a3', 1));
+    const r0 = Math.hypot(z[0] - a[0] - d.b[0][0], z[1] - a[1]);
+    dot(S.c, P(Math.min(2.6, r0), isLog ? t0 : ((t0 % (n * G_2PI)) + n * G_2PI) % (n * G_2PI)), '#c74440');
+  }
+  const loop = i => {
+    if (timer) return;
+    const c = d.b ? pts(a)[i] : a, t0 = Math.atan2(z[1] - c[1], z[0] - c[0]);
+    let r = Math.hypot(z[0] - c[0], z[1] - c[1]); if (d.b && d.b.length > 1) r = Math.min(r, 1);
+    let n = 0;
+    timer = setInterval(() => {
+      if (!el.isConnected) return stop();
+      const q = t0 + G_2PI * ++n / 90;
+      move([c[0] + r * Math.cos(q), c[1] + r * Math.sin(q)], a);
+      if (n === 90) stop();
+    }, 30);
+  };
+  const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
+  cz.addEventListener('pointerdown', e => {
+    stop(); const p = pos(e);
+    drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.3 || (d.b && pts(a).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3)) ? {from: p, a: a.slice()} : 'z';
+    cz.setPointerCapture(e.pointerId);
+  });
+  cz.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const p = pos(e);
+    if (drag === 'z') move(p, a); else move(z, [drag.a[0] + p[0] - drag.from[0], drag.a[1] + p[1] - drag.from[1]]);
+  });
+  cz.addEventListener('pointerup', () => { drag = null; }); cz.addEventListener('pointercancel', () => { drag = null; });
+  input.addEventListener('input', () => { if (compile(input.value)) { d.f = input.value; reset(); } });
+  el.addEventListener('click', e => { const t = e.target.dataset.z; if (t === 'reset') reset(); else if (t !== undefined) loop(+t); });
+  new ResizeObserver(() => { stale = true; draw(); }).observe(el);
+  set(key);
+  return {el, set, stop};
+}
+
 function buildFigLab() {
   const el = document.createElement('div');
   el.className = 'wbwin flwin'; el.tabIndex = -1;
@@ -4427,7 +4583,7 @@ function buildFigLab() {
       '<div class="flrow"><select class="gk" aria-label="Kind of figure"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option><option value="tf">Transformations</option></select>' +
         '<select class="gcoord" aria-label="Coordinate system" title="Choose a coordinate system and load a working example"><option value="cart2">Cartesian (2D)</option><option value="cart3">Cartesian (3D)</option><option value="polar">Polar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option><option value="complex">Complex plane</option></select>' +
         '<select class="gpre" aria-label="Examples" style="max-width:100%"></select>' +
-        '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"><button class="flbtn" type="button" data-t="branch">🌀 Branch points: log z, √z</button></div>' +
+        '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"></div>' +
       '<div class="ge"></div>' +
       '<button class="flbtn" data-a="ae" type="button">＋ Line</button>' +
       '<div class="flnote"></div>' +
@@ -4445,7 +4601,17 @@ function buildFigLab() {
   const q = s => el.querySelector(s);
   const bar = q('.wbbar'), grip = q('.wbgrip'), ge = q('.ge'), gp = q('.gp'), note = q('.flnote'), prev = q('.gprev'), help = q('.flhelp'), kSel = q('.gk'), pSel = q('.gpre');
   const fw = makeFloating(el, bar, grip, FL_KEY, 480, 600, 80);
-  let kind = '2d', pstate = {}, shown = null, t = null;
+  let kind = '2d', pstate = {}, shown = null, t = null, ag = null;
+  const isAg = () => kind === '2d' && q('.gcoord').value === 'argand';
+  const showArgand = () => {   // swap the graph controls for the Argand explorer
+    const on = isAg();
+    [ge, q('[data-a=ae]'), note, prev, gp, q('.xa').parentNode, q('details'), q('.gt')].forEach(x => { x.style.display = on ? 'none' : ''; });
+    if (on) {
+      pSel.innerHTML = agOptions();
+      if (!ag) ag = agBuild(q('.flbody'));
+      ag.el.style.display = '';
+    } else if (ag) { ag.stop(); ag.el.style.display = 'none'; }
+  };
 
   const HELP = {
       tf: TF_HELP,
@@ -4494,13 +4660,14 @@ function buildFigLab() {
       spherical: {k:'3d', title:'Spherical coordinates: sphere', e:[{s:'(2*sin(v)*cos(u),2*sin(v)*sin(u),2*cos(v))',r:G_UV}], w:[-2.5,2.5,-2.5,2.5],z:[-2.5,2.5]},
       complex: {k:'cx', title:'Complex function: log(z)', e:[{s:'log(z)'}], w:[-3,3,-2.2,2.2]}
     };
+    if (coord === 'argand') { showArgand(); return; }
     const p = templates[coord]; if (!p) return;
     kind = p.k; kSel.value = kind; q('.gt').value = p.title;
     ge.innerHTML = ''; p.e.forEach(e => addRow(e.s,e.c,e.r));
     setView(p.w,p.z,420); loadParams({}); q('.gm').value='dc';
     applyKind(); q('.gcoord').value = coord; update();
   };
-  const COORDS = {'2d': [['cart2', 'Cartesian (2D)'], ['polar', 'Polar']], '3d': [['cart3', 'Cartesian (3D)'], ['cylindrical', 'Cylindrical'], ['spherical', 'Spherical']], cx: [['complex', 'Complex plane']]};
+  const COORDS = {'2d': [['cart2', 'Cartesian (2D)'], ['polar', 'Polar'], ['argand', 'Complex / Argand plane']], '3d': [['cart3', 'Cartesian (3D)'], ['cylindrical', 'Cylindrical'], ['spherical', 'Spherical']], cx: [['complex', 'Complex plane']]};
   // which coordinate system an example belongs to
   const systemOf = ([name, p]) => {
     if (kind === 'cx') return 'complex';
@@ -4533,6 +4700,7 @@ function buildFigLab() {
     q('.go3').style.display = kind === '3d' ? '' : 'none';
     q('.goc').style.display = kind === 'cx' ? '' : 'none';
     ge.querySelectorAll('.gr').forEach(fixRow);
+    showArgand();
   };
   const loadPreset = (k, i) => {
     const p = G_PRESETS[k][i][1];
@@ -4565,6 +4733,7 @@ function buildFigLab() {
   };
   const valid = data => data.w.every(Number.isFinite) && data.w[0] < data.w[1] && data.w[2] < data.w[3] && (!data.z || (data.z.every(Number.isFinite) && data.z[0] < data.z[1]));
   function update() {
+    if (isAg()) return;
     const {built, data} = read(); syncParams(built);
     note.textContent = valid(data) ? built.errs.join(' · ') : 'The view needs “from” smaller than “to” (numbers) for x, y' + (kind === '3d' ? ' and z.' : '.');
     if (!valid(data)) return;
@@ -4578,14 +4747,13 @@ function buildFigLab() {
   el.addEventListener('input', schedule);
   el.addEventListener('change', e => {
     if (e.target === kSel) { kind = kSel.value; loadPreset(kind, 0); }
-    else if (e.target === pSel && pSel.value !== '') { if (pSel.value === 'new') newGraph(); else loadPreset(kind, +pSel.value); pSel.value = ''; }
+    else if (e.target === pSel && pSel.value !== '') { if (isAg()) ag.set(pSel.value); else if (pSel.value === 'new') newGraph(); else loadPreset(kind, +pSel.value); pSel.value = ''; }
     else if (e.target.matches('.gcoord')) loadCoordinateTemplate(e.target.value);
   });
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
     if (b.dataset.a === 'ae') { addRow('', '', []); ge.lastChild.querySelector('.gs').focus(); }
     else if (b.dataset.a === 'rx') { b.closest('.gr').remove(); schedule(); }
-    else if (b.dataset.t === 'branch') openBranchLab();
     else if (b.dataset.t === 'close') closeFigLab();
     else if (b.dataset.t === 'min') { el.classList.toggle('min'); b.textContent = el.classList.contains('min') ? '▢' : '–'; b.title = el.classList.contains('min') ? 'Restore' : 'Minimise'; fw.clamp(); }
   });
@@ -4595,99 +4763,6 @@ function buildFigLab() {
   loadPreset(kind, 0);
   fl = {el, focus: () => { const s = q('.gs'); if (s) s.focus(); }};
 }
-
-/* ---------- branch-point laboratory: log(z − a) and √(z − a) only ---------- */
-let bp = null;
-function buildBranchLab() {
-  const el = document.createElement('div');
-  el.className = 'wbwin flwin'; el.tabIndex = -1;
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Branch point laboratory');
-  el.innerHTML = '<div class="wbbar"><span class="wbttl">🌀 Branch points</span><span class="wbtools"></span><button type="button" data-t="close" aria-label="Close">×</button></div>' +
-    '<div class="flbody"><div class="flrow"><select aria-label="Function"><option value="log">w = log(z − a)</option><option value="sqrt">w = √(z − a)</option></select>' +
-    '<button class="flbtn" type="button" data-t="ccw">↺ One turn</button><button class="flbtn" type="button" data-t="cw">↻ One turn back</button><button class="flbtn" type="button" data-t="reset">Reset</button></div>' +
-    '<div style="font-size:12px">Drag the black point z around the red branch point a, or drag a itself.</div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:190px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
-    '</div><div class="bpout" style="white-space:pre-line;margin-top:6px;font-size:13px"></div></div><div class="wbgrip"></div>';
-  document.body.appendChild(el);
-  const fw = makeFloating(el, el.querySelector('.wbbar'), el.querySelector('.wbgrip'), 'mathBranchBox', 660, 480, 20);
-  const [cz, cw, cs] = el.querySelectorAll('canvas'), sel = el.querySelector('select'), out = el.querySelector('.bpout');
-  let a, z, th, trail, drag = null, timer = 0;
-  const isLog = () => sel.value === 'log';
-  const value = () => {
-    const r = Math.hypot(z[0] - a[0], z[1] - a[1]);
-    return isLog() ? [Math.log(r), th] : [Math.sqrt(r) * Math.cos(th / 2), Math.sqrt(r) * Math.sin(th / 2)];
-  };
-  // follow the angle continuously: this is analytic continuation
-  const move = (nz, na) => {
-    const d = [nz[0] - na[0], nz[1] - na[1]];
-    if (Math.hypot(...d) < 0.05) return;   // z may not pass through the branch point
-    let step = Math.atan2(d[1], d[0]) - th;
-    step -= G_2PI * Math.round(step / G_2PI);
-    th += step; z = nz; a = na;
-    trail.push(value()); if (trail.length > 1500) trail.shift();
-    draw();
-  };
-  const reset = () => { clearInterval(timer); timer = 0; a = [0, 0]; z = [1.5, 0]; th = 0; trail = [value()]; draw(); };
-  const path = (c, pts, colour, width) => { c.strokeStyle = colour; c.lineWidth = width; c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); c.stroke(); };
-  const dot = (c, p, colour) => { c.fillStyle = colour; c.beginPath(); c.arc(p[0], p[1], 6, 0, G_2PI); c.fill(); };
-  const plane = (cv, R) => {
-    const s = gSetup(cv); if (!s) return null;
-    const k = Math.min(s.W, s.H) / (2 * R), P = p => [s.W / 2 + p[0] * k, s.H / 2 - p[1] * k];
-    path(s.c, [[0, s.H / 2], [s.W, s.H / 2]], '#bbb', 1); path(s.c, [[s.W / 2, 0], [s.W / 2, s.H]], '#bbb', 1);
-    return {...s, k, P};
-  };
-  function draw() {
-    const w = value(), Z = plane(cz, 3);
-    if (!Z) return;
-    Z.c.setLineDash([3, 3]); Z.c.beginPath(); Z.c.strokeStyle = '#888'; Z.c.arc(...Z.P(a), Math.hypot(z[0] - a[0], z[1] - a[1]) * Z.k, 0, G_2PI); Z.c.stroke(); Z.c.setLineDash([]);
-    dot(Z.c, Z.P(a), '#c74440'); dot(Z.c, Z.P(z), '#111');
-    const R = Math.max(2.5, ...trail.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1)), W = plane(cw, R);
-    path(W.c, trail.map(W.P), '#2d70b3', 2); dot(W.c, W.P(w), '#111');
-    W.c.fillText('±' + R.toFixed(1), 6, 14);
-    // surface: log is a helicoid (height = arg); √ is drawn with height = Re w over two turns
-    const S = gSetup(cs), r0 = Math.hypot(z[0] - a[0], z[1] - a[1]), turns = Math.floor((th + Math.PI) / G_2PI);
-    const lo = isLog() ? Math.min(-1, turns - 1) * G_2PI - Math.PI : 0, hi = isLog() ? Math.max(1, turns + 1) * G_2PI + Math.PI : 2 * G_2PI;
-    const P = (r, t) => {
-      const h = isLog() ? (t - (lo + hi) / 2) / (hi - lo) * 4 : Math.sqrt(r) * Math.cos(t / 2), x = r * Math.cos(t), y = r * Math.sin(t);
-      const k = Math.min(S.W, S.H) / 8;
-      return [S.W / 2 + (x * 0.9 - y * 0.45) * k, S.H / 2 - (h + (x * 0.2 + y * 0.4) * 0.8) * k];
-    };
-    const N = Math.round((hi - lo) / G_2PI * 40);
-    for (let i = 0; i <= N; i++) { const t = lo + (hi - lo) * i / N; path(S.c, [P(0, t), P(2.6, t)], t % (2 * G_2PI) < G_2PI ? '#9bbbe0' : '#c9a8e0', 1); }
-    [0.8, 1.7, 2.6].forEach(r => path(S.c, Array.from({length: N + 1}, (_, i) => P(r, lo + (hi - lo) * i / N)), '#6f86a3', 1));
-    const t = isLog() ? th : ((th % (2 * G_2PI)) + 2 * G_2PI) % (2 * G_2PI);
-    dot(S.c, P(Math.min(2.6, r0), t), '#c74440');
-    const fmt = v => v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i';
-    out.textContent = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\narg(z − a) followed continuously = ' + (th / Math.PI).toFixed(2) + 'π  (turns: ' + (th / G_2PI).toFixed(2) + ')\nw = ' + fmt(w) +
-      '\n' + (isLog() ? 'Sheet ' + turns + ' of infinitely many: each turn adds 2πi.' : 'Sheet ' + (((turns % 2) + 2) % 2 + 1) + ' of 2: one turn changes the sign, two turns restore w.');
-  }
-  const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
-  cz.addEventListener('pointerdown', e => {
-    clearInterval(timer); timer = 0;
-    const p = pos(e); drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.3 ? 'a' : 'z'; cz.setPointerCapture(e.pointerId);
-  });
-  cz.addEventListener('pointermove', e => { if (drag === 'a') move(z, pos(e)); else if (drag) move(pos(e), a); });
-  cz.addEventListener('pointerup', () => { drag = null; }); cz.addEventListener('pointercancel', () => { drag = null; });
-  sel.addEventListener('change', reset);
-  el.addEventListener('click', e => {
-    const t = e.target.dataset.t;
-    if (t === 'close') { clearInterval(timer); timer = 0; el.hidden = true; }
-    else if (t === 'reset') reset();
-    else if ((t === 'ccw' || t === 'cw') && !timer) {
-      const d = [z[0] - a[0], z[1] - a[1]], r = Math.hypot(...d), t0 = Math.atan2(d[1], d[0]), s = t === 'ccw' ? 1 : -1;
-      let i = 0;
-      timer = setInterval(() => {
-        const q = t0 + s * G_2PI * ++i / 90;
-        move([a[0] + r * Math.cos(q), a[1] + r * Math.sin(q)], a);
-        if (i === 90) { clearInterval(timer); timer = 0; }
-      }, 30);
-    }
-  });
-  new ResizeObserver(draw).observe(el);
-  reset();
-  return {el, fw};
-}
-function openBranchLab() { if (!bp) bp = buildBranchLab(); else bp.el.hidden = false; }
 
 function closeFigLab() { if (fl) fl.el.hidden = true; flFab?.classList.remove('on'); }
 function toggleFigLab() {
