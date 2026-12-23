@@ -4408,7 +4408,7 @@ function buildFigLab() {
       '<button type="button" data-t="close" title="Close" aria-label="Close">×</button></div>' +
     '<div class="flbody">' +
       '<div class="flrow"><select class="gk" aria-label="Kind of figure"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option><option value="tf">Transformations</option></select>' +
-        '<select class="gcoord" aria-label="Coordinate system" title="Choose a coordinate system and load a working example"><option value="auto">Coordinate system: automatic</option><option value="cart2">Cartesian (2D)</option><option value="cart3">Cartesian (3D)</option><option value="polar">Polar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option><option value="complex">Complex plane</option></select>' +
+        '<select class="gcoord" aria-label="Coordinate system" title="Choose a coordinate system and load a working example"><option value="cart2">Cartesian (2D)</option><option value="cart3">Cartesian (3D)</option><option value="polar">Polar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option><option value="complex">Complex plane</option></select>' +
         '<select class="gpre" aria-label="Examples" style="max-width:100%"></select>' +
         '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"><button class="flbtn" type="button" data-t="branch">🌀 Branch points: log z, √z</button></div>' +
       '<div class="ge"></div>' +
@@ -4484,15 +4484,33 @@ function buildFigLab() {
     applyKind(); q('.gcoord').value = coord; update();
   };
   const COORDS = {'2d': [['cart2', 'Cartesian (2D)'], ['polar', 'Polar']], '3d': [['cart3', 'Cartesian (3D)'], ['cylindrical', 'Cylindrical'], ['spherical', 'Spherical']], cx: [['complex', 'Complex plane']]};
+  // which coordinate system an example belongs to
+  const systemOf = ([name, p]) => {
+    if (kind === 'cx') return 'complex';
+    if (kind === '2d') return p.e.some(e => /^r\s*=/.test(e.s)) ? 'polar' : 'cart2';
+    if (/cylind|spiral ramp|helicoid|riemann|square-root/i.test(name)) return 'cylindrical';
+    return /spheric|^sphere$|ellipsoid|through a sphere/i.test(name) ? 'spherical' : 'cart3';
+  };
+  // an empty or minimal starting figure on the chosen system
+  const newGraph = () => {
+    const sys = COORDS[kind] ? q('.gcoord').value : '';
+    const start = {polar: ['r=1', G_T], cylindrical: ['(1*cos(u), 1*sin(u), v)', ['0', '2*pi', '-2', '2']], spherical: ['(1*sin(v)*cos(u), 1*sin(v)*sin(u), 1*cos(v))', ['0', '2*pi', '0', 'pi']]}[sys] || ['', []];
+    ge.innerHTML = ''; q('.gt').value = ''; addRow(start[0], '', start[1]);
+    setView(kind === '2d' ? [-10, 10, -6, 6] : [-5, 5, -5, 5], null, 360);
+    loadParams({}); q('.gm').value = 'dc'; update();
+    ge.querySelector('.gs').focus();
+  };
   const fillCoords = () => {   // only the systems that belong to this kind of figure
     const c = q('.gcoord'), list = COORDS[kind] || [], old = c.value;
-    c.innerHTML = '<option value="auto">Coordinate system: automatic</option>' + list.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('');
-    c.value = list.some(x => x[0] === old) ? old : 'auto';
+    c.innerHTML = list.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('');
+    if (list.length) c.value = list.some(x => x[0] === old) ? old : list[0][0];
     c.style.display = list.length ? '' : 'none';
   };
   const applyKind = () => {
     kSel.value = kind; fillCoords();
-    pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
+    const sys = COORDS[kind] ? q('.gcoord').value : '';
+    pSel.innerHTML = '<option value="">Examples or new graph…</option><option value="new">＋ New graph</option>' +
+      G_PRESETS[kind].map((p, i) => !sys || systemOf(p) === sys ? '<option value="' + i + '">' + esc(p[0]) + '</option>' : '').join('');
     help.innerHTML = HELP[kind];
     q('.gz').style.display = kind === '3d' ? '' : 'none';
     q('.go3').style.display = kind === '3d' ? '' : 'none';
@@ -4542,9 +4560,9 @@ function buildFigLab() {
 
   el.addEventListener('input', schedule);
   el.addEventListener('change', e => {
-    if (e.target === kSel) { kind = kSel.value; q('.gcoord').value='auto'; loadPreset(kind, 0); }
-    else if (e.target === pSel && pSel.value !== '') { q('.gcoord').value='auto'; loadPreset(kind, +pSel.value); pSel.value = ''; }
-    else if (e.target.matches('.gcoord') && e.target.value !== 'auto') loadCoordinateTemplate(e.target.value);
+    if (e.target === kSel) { kind = kSel.value; loadPreset(kind, 0); }
+    else if (e.target === pSel && pSel.value !== '') { if (pSel.value === 'new') newGraph(); else loadPreset(kind, +pSel.value); pSel.value = ''; }
+    else if (e.target.matches('.gcoord')) loadCoordinateTemplate(e.target.value);
   });
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
