@@ -3078,6 +3078,9 @@ const G_CPLX = {
   num: n => [n, 0], add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]], mul: cxMul, div: cxDiv, neg: a => [-a[0], -a[1]], pow: cxPow,
   fn: {exp: cxExp, ln: cxLog, log: cxLog, sin: cxSin, cos: cxCos, tan: a => cxDiv(cxSin(a), cxCos(a)), sinh: cxSinh, cosh: cxCosh, tanh: a => cxDiv(cxSinh(a), cxCosh(a)),
     sqrt: a => { const r = Math.hypot(a[0], a[1]), im = Math.sqrt(Math.max(0, (r - a[0]) / 2)); return [Math.sqrt((r + a[0]) / 2), a[1] < 0 ? -im : im]; },
+    asin: a => { const q = G_CPLX.fn.sqrt(G_CPLX.sub([1, 0], cxMul(a, a))), l = cxLog([q[0] - a[1], q[1] + a[0]]); return [l[1], -l[0]]; },
+    acos: a => { const w = G_CPLX.fn.asin(a); return [Math.PI / 2 - w[0], -w[1]]; },
+    atan: a => { const p = cxLog([1 + a[1], -a[0]]), q = cxLog([1 - a[1], a[0]]); return [-(p[1] - q[1]) / 2, (p[0] - q[0]) / 2]; },
     abs: a => [Math.hypot(a[0], a[1]), 0], conj: a => [a[0], -a[1]], re: a => [a[0], 0], im: a => [a[1], 0], arg: a => [Math.atan2(a[1], a[0]), 0]},
   cst: {pi: [Math.PI, 0], e: [Math.E, 0], i: [0, 1]},
   res: new Set(['z']),
@@ -3212,7 +3215,94 @@ function gRel(s) {
 }
 const gWith = fn => s => { const [body, cons] = gPeel(s), it = fn(body); it.w = cons.map(c => gCompile('{' + c + '}')); return it; };
 const gPass = (it, env) => it.w.every(c => c.f(env) === 1);
+// ---------- vector calculus lines, typed as "name: a, b, …" ----------
+const VC_N = {2: {field: [2], contour: [1], grad: [1], probe: [2, 4], line: [2], path: [5]}, 3: {field: [3], scalar: [1], probe: [3, 6], surf: [3], path: [7]}};
+function vcItem(s, dim) {
+  const m = String(s || '').trim().match(/^(field|contour|grad|probe|line|path|scalar|surf)\s*:\s*(.+)$/i);
+  if (!m) return null;
+  const k = m[1].toLowerCase(), parts = gSplitTop(m[2]), n = VC_N[dim][k];
+  if (!n || !n.includes(parts.length)) throw new Error(k + ': wrong kind of figure or number of entries (see Help)');
+  return {k, cs: parts.map(p => gCompile(p))};
+}
+const vcAt = (c, env, p) => { env.x = p[0]; env.y = p[1]; env.z = p[2] || 0; return c.f(env); };
+const vcF = (it, env, p) => it.cs.map(c => vcAt(c, env, p));
+// partial derivative of compiled formula c in direction i (central difference)
+const vcD = (c, env, p, i) => { const h = 1e-5, a = p.slice(), b = p.slice(); a[i] += h; b[i] -= h; return (vcAt(c, env, a) - vcAt(c, env, b)) / (2 * h); };
+const vcNum = v => Number.isFinite(v) ? String(+(Math.abs(v) < 1e-7 ? 0 : v).toFixed(4)) : 'undefined';
+const vcVec = v => '(' + v.map(vcNum).join(', ') + ')';
+const vcDot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const vcCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// the nearest field or scalar function above this line
+const vcTarget = (items, it) => items.slice(0, items.indexOf(it)).reverse().find(x => ['field', 'contour', 'grad', 'scalar'].includes(x.k));
+
+// trajectory dr/dt = F(r), Runge-Kutta
+function vcPath(it, env, dim) {
+  const start = it.cs.slice(dim, 2 * dim).map(c => c.f(env)), T = Math.min(100, Math.max(0, it.cs[2 * dim].f(env) || 0));
+  const F = p => it.cs.slice(0, dim).map(c => vcAt(c, env, p)), go = (p, k, h) => p.map((x, i) => x + h * k[i]);
+  const N = Math.ceil(T * 40), h = N ? T / N : 0, out = [start];
+  for (let j = 0, p = start; j < N; j++) {
+    const a = F(p), b = F(go(p, a, h / 2)), c = F(go(p, b, h / 2)), d = F(go(p, c, h));
+    p = p.map((x, i) => x + h / 6 * (a[i] + 2 * b[i] + 2 * c[i] + d[i]));
+    if (!p.every(x => Number.isFinite(x) && Math.abs(x) < 1e4)) break;
+    out.push(p);
+  }
+  return out;
+}
+
+// text results for probe, line and surf
+function vcText(items, it, env, dim) {
+  const tg = vcTarget(items, it);
+  if (it.k === 'probe') {
+    if (!tg) return ['probe: put a field, contour, grad or scalar line above it'];
+    const v = it.cs.map(c => c.f(env)), p = v.slice(0, dim), d = v.slice(dim), L = Math.hypot(...d);
+    if (tg.k === 'field') {
+      const J = tg.cs.map(c => p.map((_, i) => vcD(c, env, p, i)));
+      const div = J.reduce((s, r, i) => s + r[i], 0);
+      const curl = dim === 2 ? vcNum(J[1][0] - J[0][1]) : vcVec([J[2][1] - J[1][2], J[0][2] - J[2][0], J[1][0] - J[0][1]]);
+      return ['At ' + vcVec(p) + ': F = ' + vcVec(vcF(tg, env, p)), 'div F = ' + vcNum(div) + ',  curl F = ' + curl];
+    }
+    const g = p.map((_, i) => vcD(tg.cs[0], env, p, i));
+    const out = ['At ' + vcVec(p) + ': f = ' + vcNum(vcAt(tg.cs[0], env, p)), 'partials (∂f/∂x, …) = grad f = ' + vcVec(g)];
+    if (L) out.push('directional derivative = ' + vcNum(vcDot(g, d) / L), 'total differential df = ' + vcNum(vcDot(g, d)) + ' for step ' + vcVec(d));
+    return out;
+  }
+  if (!tg) return [it.k + ': put a field or scalar line above it to integrate'];
+  if (it.k === 'line') {
+    const [a, b] = it.R, N = 1000, h = (b - a) / N, pt = t => { env.t = t; return it.cs.map(c => c.f(env)); };
+    let work = 0, flux = 0, ds = 0;
+    for (let i = 0; i < N; i++) {
+      const p = pt(a + i * h), q = pt(a + (i + 1) * h), dr = [q[0] - p[0], q[1] - p[1]], mid = pt(a + (i + 0.5) * h);
+      if (tg.k === 'field') { const F = vcF(tg, env, mid); work += vcDot(F, dr); flux += F[0] * dr[1] - F[1] * dr[0]; }
+      else ds += vcAt(tg.cs[0], env, mid) * Math.hypot(...dr);
+    }
+    return tg.k === 'field' ? ['∫ F·dr = ' + vcNum(work), 'flux ∫ F·n ds = ' + vcNum(flux) + '  (n to the right of travel)'] : ['∫ f ds = ' + vcNum(ds)];
+  }
+  const [u0, u1, v0, v1] = it.R, N = 80, du = (u1 - u0) / N, dv = (v1 - v0) / N;
+  const pt = (u, v) => { env.u = u; env.v = v; return it.cs.map(c => c.f(env)); };
+  let sum = 0, area = 0;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const u = u0 + (i + 0.5) * du, v = v0 + (j + 0.5) * dv, h = 1e-5;
+    const diff = (a, b) => a.map((x, k) => (x - b[k]) / (2 * h));
+    const n = vcCross(diff(pt(u + h, v), pt(u - h, v)), diff(pt(u, v + h), pt(u, v - h))), p = pt(u, v), dA = Math.hypot(...n) * du * dv;
+    area += dA;
+    sum += tg.k === 'field' ? vcDot(vcF(tg, env, p), n) * du * dv : vcAt(tg.cs[0], env, p) * dA;
+  }
+  return [(tg.k === 'field' ? 'flux ∬ F·n dS = ' : '∬ f dS = ') + vcNum(sum), 'surface area = ' + vcNum(area)];
+}
+function vcWrite(c, lines, fg) {
+  c.save(); c.font = '13px sans-serif'; c.fillStyle = fg;
+  lines.forEach((s, i) => c.fillText(s, 8, 18 + 17 * i));
+  c.restore();
+}
+function vcArrow(c, x, y, dx, dy) {
+  const a = Math.atan2(dy, dx), ex = x + dx, ey = y + dy;
+  c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey);
+  [a + 2.6, a - 2.6].forEach(b => { c.moveTo(ex, ey); c.lineTo(ex + 5 * Math.cos(b), ey + 5 * Math.sin(b)); });
+  c.stroke();
+}
+
 function gItem2(s) {
+  const vc = vcItem(s, 2); if (vc) return vc;
   s = String(s || '').trim(); let m, p;
   const q = gRel(s);
   if (q) {
@@ -3228,6 +3318,7 @@ function gItem2(s) {
   return {k: 'f', cs: [gCompile(s)]};
 }
 function gItem3(s) {
+  const vc = vcItem(s, 3); if (vc) return vc;
   s = String(s || '').trim(); let m, p;
   if ((m = s.match(/^z\s*=\s*(.+)$/i))) return {k: 'zs', cs: [gCompile(m[1])]};
   if ((p = gParts(s, 3))) {
@@ -3248,7 +3339,7 @@ function gConstVal(str, def) {
   if (!Number.isFinite(v)) throw new Error('bad range');
   return v;
 }
-const G_DEF_R = {r: [0, G_2PI], pt: [0, G_2PI], ps: [0, G_2PI, 0, G_2PI], pc: [0, G_2PI]};
+const G_DEF_R = {r: [0, G_2PI], pt: [0, G_2PI], ps: [0, G_2PI, 0, G_2PI], pc: [0, G_2PI], line: [0, G_2PI], surf: [0, Math.PI, 0, G_2PI]};
 
 function gBuild(g) {
   const k = g.k === '3d' || g.k === 'cx' ? g.k : '2d';
@@ -3273,6 +3364,7 @@ function gBuild(g) {
 // 3D: turn every line into small flat pieces (quads, line segments, dots) in data coordinates
 function gMeshAll(built, vals, g) {
   const out = [], env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+  const notes = [];
   const pass = (it, a, b, c) => { env.x = a; env.y = b; env.z = c; return gPass(it, env); };
   const w = Array.isArray(g.w) && g.w.length === 4 && g.w.every(Number.isFinite) && g.w[0] < g.w[1] && g.w[2] < g.w[3] ? g.w : [-5, 5, -5, 5];
   const zr = Array.isArray(g.z) && g.z.length === 2 && g.z.every(Number.isFinite) && g.z[0] < g.z[1] ? g.z : [-Infinity, Infinity];
@@ -3285,7 +3377,29 @@ function gMeshAll(built, vals, g) {
   };
   built.items.forEach(it => {
     const rgb = gRgb(it.col), cs = it.cs;
-    if (it.k === 'zs') {
+    const seg = (a, b) => out.push({t: 'l', p: [a, b], rgb});
+    if (it.k === 'field') {
+      const N = 6, L = [], gap = Math.min(w[1] - w[0], w[3] - w[2]) / (N - 1);
+      const z0 = Number.isFinite(zr[0]) ? zr[0] : w[0], z1 = Number.isFinite(zr[1]) ? zr[1] : w[1];
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) {
+        const p = [w[0] + (w[1] - w[0]) * i / (N - 1), w[2] + (w[3] - w[2]) * j / (N - 1), z0 + (z1 - z0) * k / (N - 1)];
+        const v = vcF(it, env, p), m = Math.hypot(...v);
+        if (ok(...v) && m > 1e-9) L.push([p, v, m]);
+      }
+      const top = Math.max(...L.map(a => a[2]));
+      L.forEach(([p, v, m]) => {
+        const len = gap * (0.25 + 0.55 * Math.sqrt(m / top)), q = p.map((x, i) => x + v[i] / m * len);
+        seg(p, q); out.push({t: 'd', p: q, rgb, r: 2.5});
+      });
+    } else if (it.k === 'path') {
+      const P = vcPath(it, env, 3);
+      for (let i = 1; i < P.length; i++) seg(P[i - 1], P[i]);
+      out.push({t: 'd', p: P[P.length - 1], rgb});
+    } else if (it.k === 'probe') {
+      const p = cs.slice(0, 3).map(c => c.f(env));
+      if (ok(...p)) out.push({t: 'd', p, rgb});
+      notes.push(...vcText(built.items, it, env, 3));
+    } else if (it.k === 'zs') {
       const N = 44, P = [];
       for (let i = 0; i <= N; i++) {
         P[i] = []; env.x = w[0] + (w[1] - w[0]) * i / N;
@@ -3296,7 +3410,8 @@ function gMeshAll(built, vals, g) {
         }
       }
       quads(P, rgb);
-    } else if (it.k === 'ps') {
+    } else if (it.k === 'ps' || it.k === 'surf') {
+      if (it.k === 'surf') notes.push(...vcText(built.items, it, env, 3));
       const N1 = 56, N2 = 40, P = [];
       for (let i = 0; i <= N1; i++) {
         P[i] = []; env.u = it.R[0] + (it.R[1] - it.R[0]) * i / N1;
@@ -3322,7 +3437,7 @@ function gMeshAll(built, vals, g) {
   });
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   out.forEach(pr => (pr.t === 'd' ? [pr.p] : pr.p).forEach(p => { for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } }));
-  return {prims: out, lo, hi};
+  return {prims: out, lo, hi, notes};
 }
 /*PURE-END*/
 
@@ -3430,10 +3545,51 @@ function gDraw2(cv, built, view, vals, fg) {
     }
     c.stroke();
   };
+  const notes = [];
+  const arrows = (col, F) => {
+    const gap = 34, L = [];
+    for (let px = gap / 2; px < W; px += gap) for (let py = gap / 2; py < H; py += gap) {
+      const v = F([view.x0 + px / sx, view.y1 - py / sy]), dx = v[0] * sx, dy = -v[1] * sy, m = Math.hypot(dx, dy);
+      if (Number.isFinite(m) && m > 1e-9) L.push([px, py, dx, dy, m]);
+    }
+    const top = Math.max(...L.map(a => a[4]));
+    c.strokeStyle = col; c.lineWidth = 1.4;
+    L.forEach(([px, py, dx, dy, m]) => { const k = gap * (0.3 + 0.6 * Math.sqrt(m / top)) / m; vcArrow(c, px - dx * k / 2, py - dy * k / 2, dx * k, dy * k); });
+  };
+  const contours = it => {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i <= 30; i++) for (let j = 0; j <= 30; j++) {
+      const z = vcAt(it.cs[0], env, [view.x0 + (view.x1 - view.x0) * i / 30, view.y0 + (view.y1 - view.y0) * j / 30]);
+      if (Number.isFinite(z)) { lo = Math.min(lo, z); hi = Math.max(hi, z); }
+    }
+    if (!(hi > lo)) return;
+    const d = gNice((hi - lo) / 10), levels = [];
+    for (let k = Math.ceil(lo / d); k * d <= hi && levels.length < 30; k++) {
+      const z = +(k * d).toPrecision(8); levels.push(z);
+      c.lineWidth = 1.5; c.strokeStyle = 'hsl(' + (240 - 240 * (z - lo) / (hi - lo)) + ',70%,45%)';
+      region({op: '=', cs: [it.cs[0], {f: () => z}], w: it.w});
+    }
+    notes.push('contour levels: ' + levels[0] + ' to ' + levels[levels.length - 1] + ', step ' + +d.toPrecision(3) + ' (blue low, red high)');
+  };
   built.items.forEach(it => {
     c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4; c.lineJoin = 'round';
     try {
-      if (it.k === 'rel') region(it);
+      if (it.k === 'field') arrows(it.col, p => vcF(it, env, p));
+      else if (it.k === 'contour') contours(it);
+      else if (it.k === 'grad') { contours(it); arrows(it.col, p => [vcD(it.cs[0], env, p, 0), vcD(it.cs[0], env, p, 1)]); }
+      else if (it.k === 'path') {
+        const P = vcPath(it, env, 2), end = P[P.length - 1];
+        line(P.length - 1, i => P[i]);
+        c.beginPath(); c.arc(X(end[0]), Y(end[1]), 6, 0, G_2PI); c.fill();
+      } else if (it.k === 'probe') {
+        const x = it.cs[0].f(env), y = it.cs[1].f(env);
+        c.beginPath(); c.arc(X(x), Y(y), 5, 0, G_2PI); c.fill();
+        notes.push(...vcText(built.items, it, env, 2));
+      } else if (it.k === 'line') {
+        line(600, i => { env.t = it.R[0] + (it.R[1] - it.R[0]) * i / 600; return it.cs.map(f => f.f(env)); });
+        notes.push(...vcText(built.items, it, env, 2));
+      }
+      else if (it.k === 'rel') region(it);
       else if (it.k === 'f') fun(it);
       else if (it.k === 'v') {
         env.x = 0; const xv = it.cs[0].f(env), n = Math.ceil(H);
@@ -3448,6 +3604,7 @@ function gDraw2(cv, built, view, vals, fg) {
       }
     } catch (e) {}
   });
+  vcWrite(c, notes, fg);
 }
 
 // 3D: a small software renderer (painter's algorithm), rotate by dragging
@@ -3499,7 +3656,7 @@ function gDraw3(cv, M, st, fg, opt) {
       c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
     } else {
       const a = P2(q[0]);
-      c.fillStyle = 'rgb(' + pr.rgb.join(',') + ')'; c.beginPath(); c.arc(a[0], a[1], 5.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgb(' + pr.rgb.join(',') + ')'; c.beginPath(); c.arc(a[0], a[1], pr.r || 5.5, 0, Math.PI * 2); c.fill();
     }
   });
 }
@@ -3563,6 +3720,20 @@ function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
   c.stroke(); c.globalAlpha = 1;
 }
 
+const gSetupText = cv => cv.getContext('2d');   // keeps the picture already drawn
+
+// ---------- vector calculus examples ----------
+G_PRESETS['2d'].push(
+  ['Vector field with probe (div, curl)', {w: [-5, 5, -3, 3], e: [{s: 'field: -y, x'}, {s: 'probe: a, b', c: '#111111'}], p: {a: {v: 1, min: -5, max: 5}, b: {v: 1, min: -3, max: 3}}}],
+  ['Contour plot', {w: [-5, 5, -3, 3], e: [{s: 'contour: x^2-y^2'}]}],
+  ['Gradient and directional derivative', {w: [-5, 5, -3, 3], e: [{s: 'grad: x^2+y^2'}, {s: 'probe: a, 1, 1, 1', c: '#111111'}], p: {a: {v: 1, min: -4, max: 4}}}],
+  ['Line integral and flux', {w: [-4, 4, -2.5, 2.5], e: [{s: 'field: -y, x'}, {s: 'line: cos(t), sin(t)', c: '#c74440', r: G_T}]}],
+  ['Particle trajectory (press ▶)', {w: [-5, 5, -3, 3], e: [{s: 'field: y, -x-0.2y'}, {s: 'path: y, -x-0.2y, 3, 0, s', c: '#c74440'}], p: {s: {v: 8, min: 0, max: 30}}}]);
+G_PRESETS['3d'].push(
+  ['3D vector field', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: -y, x, 0.5'}]}],
+  ['Flux through a sphere', {w: [-2, 2, -2, 2], z: [-2, 2], e: [{s: 'field: x, y, z'}, {s: 'surf: sin(u)*cos(v), sin(u)*sin(v), cos(u)', c: '#388c46', r: ['0', 'pi', '0', '2*pi']}]}],
+  ['Helical trajectory (press ▶)', {e: [{s: 'path: -y, x, 0.2, 2, 0, -2, s', c: '#c74440'}], p: {s: {v: 15, min: 0, max: 30}}}]);
+
 // ---------- put a figure on the page ----------
 function mountGraph(el, edit) {
   let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
@@ -3590,6 +3761,7 @@ function mountGraph(el, edit) {
   const rebuild = () => { if (kind === '3d') M = gMeshAll(built, vals, g); };
   const draw = fast => {
     if (kind === '3d') gDraw3(cv, M, st, fg, {wf: g.wf !== false, ax: g.ax !== false});
+    if (kind === '3d' && M.notes.length) { const s = gSetupText(cv); vcWrite(s, M.notes, fg); }
     else if (kind === 'cx') gDrawC(cv, built, view, vals, g.m === 'map' ? 'map' : 'dc', fg, !!fast, off, home);
     else gDraw2(cv, built, view, vals, fg);
   };
@@ -3810,8 +3982,8 @@ function graphDialog(existing) {
 
     const HELP = {
       tf: TF_HELP,
-      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
-      '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
+      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code> or <code>probe: a, b, dx, dy</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>. probe and line use the field or function above them. Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
+      '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
       'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
     };
     const fixRow = r => {
@@ -4239,7 +4411,7 @@ function buildFigLab() {
       '<div class="flrow"><select class="gk" aria-label="Kind of figure"><option value="2d">2D graph</option><option value="3d">3D surface, curve, manifold</option><option value="cx">Complex function f(z)</option><option value="tf">Transformations</option></select>' +
         '<select class="gcoord" aria-label="Coordinate system" title="Choose a coordinate system and load a working example"><option value="auto">Coordinate system: automatic</option><option value="cart2">Cartesian (2D)</option><option value="cart3">Cartesian (3D)</option><option value="polar">Polar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option><option value="complex">Complex plane</option></select>' +
         '<select class="gpre" aria-label="Examples" style="max-width:100%"></select>' +
-        '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"></div>' +
+        '<input class="gt" type="text" placeholder="Title (optional)" style="flex:1;min-width:120px"><button class="flbtn" type="button" data-t="branch">🌀 Branch points: log z, √z</button></div>' +
       '<div class="ge"></div>' +
       '<button class="flbtn" data-a="ae" type="button">＋ Line</button>' +
       '<div class="flnote"></div>' +
@@ -4261,8 +4433,8 @@ function buildFigLab() {
 
   const HELP = {
       tf: TF_HELP,
-    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom.',
-    '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider.',
+    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom. <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>.',
+    '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>.',
     'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Hue shows the argument, brightness the size: zeros are dark, poles are bright. Every other letter becomes a slider.'
   };
   const loadParams = p => { pstate = {}; Object.entries(isObj(p) ? p : {}).forEach(([n, v]) => { pstate[n] = {v: gNum(v && v.v, 1), min: gNum(v && v.min, -5), max: gNum(v && v.max, 5)}; }); shown = null; };
@@ -4372,6 +4544,7 @@ function buildFigLab() {
     const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
     if (b.dataset.a === 'ae') { addRow('', '', []); ge.lastChild.querySelector('.gs').focus(); }
     else if (b.dataset.a === 'rx') { b.closest('.gr').remove(); schedule(); }
+    else if (b.dataset.t === 'branch') openBranchLab();
     else if (b.dataset.t === 'close') closeFigLab();
     else if (b.dataset.t === 'min') { el.classList.toggle('min'); b.textContent = el.classList.contains('min') ? '▢' : '–'; b.title = el.classList.contains('min') ? 'Restore' : 'Minimise'; fw.clamp(); }
   });
@@ -4381,6 +4554,99 @@ function buildFigLab() {
   loadPreset(kind, 0);
   fl = {el, focus: () => { const s = q('.gs'); if (s) s.focus(); }};
 }
+
+/* ---------- branch-point laboratory: log(z − a) and √(z − a) only ---------- */
+let bp = null;
+function buildBranchLab() {
+  const el = document.createElement('div');
+  el.className = 'wbwin flwin'; el.tabIndex = -1;
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Branch point laboratory');
+  el.innerHTML = '<div class="wbbar"><span class="wbttl">🌀 Branch points</span><span class="wbtools"></span><button type="button" data-t="close" aria-label="Close">×</button></div>' +
+    '<div class="flbody"><div class="flrow"><select aria-label="Function"><option value="log">w = log(z − a)</option><option value="sqrt">w = √(z − a)</option></select>' +
+    '<button class="flbtn" type="button" data-t="ccw">↺ One turn</button><button class="flbtn" type="button" data-t="cw">↻ One turn back</button><button class="flbtn" type="button" data-t="reset">Reset</button></div>' +
+    '<div style="font-size:12px">Drag the black point z around the red branch point a, or drag a itself.</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:190px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
+    '</div><div class="bpout" style="white-space:pre-line;margin-top:6px;font-size:13px"></div></div><div class="wbgrip"></div>';
+  document.body.appendChild(el);
+  const fw = makeFloating(el, el.querySelector('.wbbar'), el.querySelector('.wbgrip'), 'mathBranchBox', 660, 480, 20);
+  const [cz, cw, cs] = el.querySelectorAll('canvas'), sel = el.querySelector('select'), out = el.querySelector('.bpout');
+  let a, z, th, trail, drag = null, timer = 0;
+  const isLog = () => sel.value === 'log';
+  const value = () => {
+    const r = Math.hypot(z[0] - a[0], z[1] - a[1]);
+    return isLog() ? [Math.log(r), th] : [Math.sqrt(r) * Math.cos(th / 2), Math.sqrt(r) * Math.sin(th / 2)];
+  };
+  // follow the angle continuously: this is analytic continuation
+  const move = (nz, na) => {
+    const d = [nz[0] - na[0], nz[1] - na[1]];
+    if (Math.hypot(...d) < 0.05) return;   // z may not pass through the branch point
+    let step = Math.atan2(d[1], d[0]) - th;
+    step -= G_2PI * Math.round(step / G_2PI);
+    th += step; z = nz; a = na;
+    trail.push(value()); if (trail.length > 1500) trail.shift();
+    draw();
+  };
+  const reset = () => { clearInterval(timer); timer = 0; a = [0, 0]; z = [1.5, 0]; th = 0; trail = [value()]; draw(); };
+  const path = (c, pts, colour, width) => { c.strokeStyle = colour; c.lineWidth = width; c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); c.stroke(); };
+  const dot = (c, p, colour) => { c.fillStyle = colour; c.beginPath(); c.arc(p[0], p[1], 6, 0, G_2PI); c.fill(); };
+  const plane = (cv, R) => {
+    const s = gSetup(cv); if (!s) return null;
+    const k = Math.min(s.W, s.H) / (2 * R), P = p => [s.W / 2 + p[0] * k, s.H / 2 - p[1] * k];
+    path(s.c, [[0, s.H / 2], [s.W, s.H / 2]], '#bbb', 1); path(s.c, [[s.W / 2, 0], [s.W / 2, s.H]], '#bbb', 1);
+    return {...s, k, P};
+  };
+  function draw() {
+    const w = value(), Z = plane(cz, 3);
+    if (!Z) return;
+    Z.c.setLineDash([3, 3]); Z.c.beginPath(); Z.c.strokeStyle = '#888'; Z.c.arc(...Z.P(a), Math.hypot(z[0] - a[0], z[1] - a[1]) * Z.k, 0, G_2PI); Z.c.stroke(); Z.c.setLineDash([]);
+    dot(Z.c, Z.P(a), '#c74440'); dot(Z.c, Z.P(z), '#111');
+    const R = Math.max(2.5, ...trail.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1)), W = plane(cw, R);
+    path(W.c, trail.map(W.P), '#2d70b3', 2); dot(W.c, W.P(w), '#111');
+    W.c.fillText('±' + R.toFixed(1), 6, 14);
+    // surface: log is a helicoid (height = arg); √ is drawn with height = Re w over two turns
+    const S = gSetup(cs), r0 = Math.hypot(z[0] - a[0], z[1] - a[1]), turns = Math.floor((th + Math.PI) / G_2PI);
+    const lo = isLog() ? Math.min(-1, turns - 1) * G_2PI - Math.PI : 0, hi = isLog() ? Math.max(1, turns + 1) * G_2PI + Math.PI : 2 * G_2PI;
+    const P = (r, t) => {
+      const h = isLog() ? (t - (lo + hi) / 2) / (hi - lo) * 4 : Math.sqrt(r) * Math.cos(t / 2), x = r * Math.cos(t), y = r * Math.sin(t);
+      const k = Math.min(S.W, S.H) / 8;
+      return [S.W / 2 + (x * 0.9 - y * 0.45) * k, S.H / 2 - (h + (x * 0.2 + y * 0.4) * 0.8) * k];
+    };
+    const N = Math.round((hi - lo) / G_2PI * 40);
+    for (let i = 0; i <= N; i++) { const t = lo + (hi - lo) * i / N; path(S.c, [P(0, t), P(2.6, t)], t % (2 * G_2PI) < G_2PI ? '#9bbbe0' : '#c9a8e0', 1); }
+    [0.8, 1.7, 2.6].forEach(r => path(S.c, Array.from({length: N + 1}, (_, i) => P(r, lo + (hi - lo) * i / N)), '#6f86a3', 1));
+    const t = isLog() ? th : ((th % (2 * G_2PI)) + 2 * G_2PI) % (2 * G_2PI);
+    dot(S.c, P(Math.min(2.6, r0), t), '#c74440');
+    const fmt = v => v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i';
+    out.textContent = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\narg(z − a) followed continuously = ' + (th / Math.PI).toFixed(2) + 'π  (turns: ' + (th / G_2PI).toFixed(2) + ')\nw = ' + fmt(w) +
+      '\n' + (isLog() ? 'Sheet ' + turns + ' of infinitely many: each turn adds 2πi.' : 'Sheet ' + (((turns % 2) + 2) % 2 + 1) + ' of 2: one turn changes the sign, two turns restore w.');
+  }
+  const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
+  cz.addEventListener('pointerdown', e => {
+    clearInterval(timer); timer = 0;
+    const p = pos(e); drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.3 ? 'a' : 'z'; cz.setPointerCapture(e.pointerId);
+  });
+  cz.addEventListener('pointermove', e => { if (drag === 'a') move(z, pos(e)); else if (drag) move(pos(e), a); });
+  cz.addEventListener('pointerup', () => { drag = null; }); cz.addEventListener('pointercancel', () => { drag = null; });
+  sel.addEventListener('change', reset);
+  el.addEventListener('click', e => {
+    const t = e.target.dataset.t;
+    if (t === 'close') { clearInterval(timer); timer = 0; el.hidden = true; }
+    else if (t === 'reset') reset();
+    else if ((t === 'ccw' || t === 'cw') && !timer) {
+      const d = [z[0] - a[0], z[1] - a[1]], r = Math.hypot(...d), t0 = Math.atan2(d[1], d[0]), s = t === 'ccw' ? 1 : -1;
+      let i = 0;
+      timer = setInterval(() => {
+        const q = t0 + s * G_2PI * ++i / 90;
+        move([a[0] + r * Math.cos(q), a[1] + r * Math.sin(q)], a);
+        if (i === 90) { clearInterval(timer); timer = 0; }
+      }, 30);
+    }
+  });
+  new ResizeObserver(draw).observe(el);
+  reset();
+  return {el, fw};
+}
+function openBranchLab() { if (!bp) bp = buildBranchLab(); else bp.el.hidden = false; }
 
 function closeFigLab() { if (fl) fl.el.hidden = true; flFab?.classList.remove('on'); }
 function toggleFigLab() {
