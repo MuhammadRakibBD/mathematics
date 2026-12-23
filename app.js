@@ -4436,16 +4436,21 @@ const agOptions = () => '<option value="">Choose a function…</option>' + [['Si
 
 function agBuild(host) {
   const el = document.createElement('div');
-  el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span class="agloops"></span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
-    '<div style="font-size:12px">Drag z (black). Drag the red point to move a.</div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
+  el.innerHTML = '<div class="flrow"><b class="agname"></b><input class="agf" type="text" aria-label="f(z)" placeholder="f(z), e.g. z^2+1/z" style="flex:1;min-width:140px"><span>a = <input class="agx" type="number" step="0.1" aria-label="Real part of a" style="width:70px"> + <input class="agy" type="number" step="0.1" aria-label="Imaginary part of a" style="width:70px"> i</span><span class="agloops"></span><button class="flbtn" type="button" data-z="reset">Reset</button></div>' +
+    '<div style="font-size:12px">Drag z (black). Set a by typing it above or by dragging a red point.</div>' +
+    '<div class="agtab" style="margin:4px 0"></div><div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
     '</div><div class="agout" style="white-space:pre-line;margin-top:6px"></div>';
   host.appendChild(el);
   const [cz, cw, cs] = el.querySelectorAll('canvas'), input = el.querySelector('.agf'), out = el.querySelector('.agout'), loops = el.querySelector('.agloops');
   const bg = document.createElement('canvas');
   let key = 'log', d = AG.log, f = null, a, z, th, trail, wind, drag = null, timer = 0, stale = true;
   const stop = () => { clearInterval(timer); timer = 0; };
-  const pts = na => d.b.map(b => [na[0] + b[0], na[1] + b[1]]);
+  const ax = el.querySelector('.agx'), ay = el.querySelector('.agy');
+  [ax, ay].forEach(x => x.addEventListener('input', () => {
+    const na = [parseFloat(ax.value), parseFloat(ay.value)];
+    if (na.every(Number.isFinite)) { stop(); move(z, na); }
+  }));
+  const pts = na => (d.b || [[0, 0]]).map(b => [na[0] + b[0], na[1] + b[1]]);
   const value = () => {
     if (!d.b) return f.f({z: [z[0] - a[0], z[1] - a[1]], p: {}});
     return d.w(pts(a).map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), th);
@@ -4453,11 +4458,9 @@ function agBuild(host) {
   const turnTo = (old, v) => { const s = Math.atan2(v[1], v[0]) - old; return old + s - G_2PI * Math.round(s / G_2PI); };
   // follow angles continuously (analytic continuation)
   const move = (nz, na) => {
-    if (d.b) {
-      const P = pts(na);
-      if (P.some(p => Math.hypot(nz[0] - p[0], nz[1] - p[1]) < 0.05)) return;
-      th = th.map((t, i) => turnTo(t, [nz[0] - P[i][0], nz[1] - P[i][1]]));
-    }
+    const P = pts(na), near = P.map(p => Math.hypot(nz[0] - p[0], nz[1] - p[1]) < 0.05);
+    if (d.b && near.some(Boolean)) return;   // z may not pass through a branch point
+    th = th.map((t, i) => near[i] ? t : turnTo(t, [nz[0] - P[i][0], nz[1] - P[i][1]]));
     if (na !== a) stale = true;
     z = nz; a = na;
     const w = value();
@@ -4470,7 +4473,7 @@ function agBuild(host) {
   };
   const reset = () => {
     stop(); a = [0, 0]; z = d.b ? [(d.b[0][0] || 0) + (d.b.length > 1 ? 0.8 : 1.5), 0] : [1.5, 0];
-    th = d.b ? d.b.map(() => 0) : []; trail = []; wind = 0; stale = true; move(z, a);
+    th = (d.b || [[0, 0]]).map(() => 0); trail = []; wind = 0; stale = true; move(z, a);
   };
   const compile = text => {
     try { const c = gCompile(text, G_CPLX); if (c.vars.size) throw new Error('use only z, i, pi and e'); f = c; return true; }
@@ -4507,23 +4510,64 @@ function agBuild(host) {
     }
     s.c.drawImage(bg, 0, 0, s.W, s.H);
   };
+  const branches = () => {
+    const P = pts(a), r = P.map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), arg = P.map(p => Math.atan2(z[1] - p[1], z[0] - p[0]));
+    // whole circuits already made round each point (sheet number)
+    const made = th.map((t, i) => Math.round((t - arg[i]) / G_2PI));
+    const cur = made[0], others = arg.map((t, i) => i ? t + G_2PI * made[i] : t);
+    const hi = Math.max(key === 'cbrt' ? 3 : 2, cur), list = [];
+    for (let k = Math.min(0, cur, hi - 2); k <= hi && list.length < 6; k++) {
+      const t = others.slice(); t[0] = arg[0] + G_2PI * k;
+      list.push({k, cur: k === cur, w: d.b ? d.w(r, t) : value()});
+    }
+    return list;
+  };
   function draw() {
     if (!trail) return;
     const w = value(), Z = plane(cz, 3, d.b ? null : colourMap);
     if (!Z) return;
+    [ax, ay].forEach((x, i) => { if (x !== document.activeElement) x.value = +a[i].toFixed(3); });
     (d.b ? pts(a) : [a]).forEach(p => dot(Z.c, Z.P(p), '#c74440'));
+    pts(a).forEach((p, i) => {
+      const at = (r, t) => Z.P([p[0] + r * Math.cos(t), p[1] + r * Math.sin(t)]), col = i ? '#388c46' : '#6042a6';
+      path(Z.c, [Z.P(p), at(1, 0)], '#666', 1);
+      path(Z.c, [Z.P(p), Z.P(z)], col, 1.5);
+      const n = Math.min(600, Math.ceil(Math.abs(th[i]) * 20));
+      path(Z.c, Array.from({length: n + 1}, (_, k) => { const t = th[i] * k / (n || 1); return at(0.35 + 0.04 * Math.abs(t) / Math.PI, t); }), col, 2);
+      const m = at(Math.hypot(z[0] - p[0], z[1] - p[1]) / 2, th[i]);
+      Z.c.fillStyle = col; Z.c.font = '13px sans-serif'; Z.c.fillText('r', m[0] + 4, m[1] - 4); Z.c.fillText('θ', ...at(0.6, th[i] / 2));
+    });
     dot(Z.c, Z.P(z), '#111');
-    const R = Math.min(50, Math.max(2.5, ...trail.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
+    const list = branches(), R = Math.min(50, Math.max(2.5, ...trail.concat(list.map(q => q.w)).map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
     path(W.c, trail.map(W.P), '#2d70b3', 2); if (w.every(Number.isFinite)) dot(W.c, W.P(w), '#111');
     W.c.fillText('±' + R.toFixed(1), 6, 14);
+    if (d.b) list.forEach(q => {
+      const m = W.P(q.w); W.c.strokeStyle = '#c74440'; W.c.lineWidth = 1.5; W.c.beginPath(); W.c.arc(m[0], m[1], 8, 0, G_2PI); W.c.stroke();
+      W.c.fillStyle = '#c74440'; W.c.fillText(String(q.k), m[0] + 10, m[1] - 6);
+    });
     const fmt = v => v.every(Number.isFinite) ? v[0].toFixed(3) + (v[1] < 0 ? ' − ' : ' + ') + Math.abs(v[1]).toFixed(3) + 'i' : 'undefined';
+    const first = d.b ? d.w(pts(a).map(p => Math.hypot(z[0] - p[0], z[1] - p[1])), pts(a).map(p => Math.atan2(z[1] - p[1], z[0] - p[0]))) : w;
+    const cell = 'style="border:1px solid #cdd6e2;padding:2px 8px"';
+    el.querySelector('.agtab').innerHTML = '<b>Same z, after each circuit' + (d.b && d.b.length > 1 ? ' round a+1' : ' round a') + '</b><table style="border-collapse:collapse"><tr>' +
+      ['Circuits', 'w', 'Compared with the start'].map(h => '<th ' + cell + '>' + h + '</th>').join('') + '</tr>' +
+      list.map(q => {
+        const same = Math.hypot(q.w[0] - first[0], q.w[1] - first[1]) < 1e-6;
+        const note = same ? (q.k ? 'returns to the same value' : 'start') : key === 'log' ? 'changed: ' + (q.k < 0 ? '−' : '+') + Math.abs(2 * q.k) + 'πi' : Math.hypot(q.w[0] + first[0], q.w[1] + first[1]) < 1e-6 ? 'changed: sign flipped' : 'changed: rotated by ' + Math.round((((q.k % 3) + 3) % 3) * 120) + '°';
+        return '<tr style="' + (q.cur ? 'background:#fff3b0;font-weight:700' : '') + '">' + [q.k + (q.cur ? ' ◀ now' : ''), fmt(q.w), note].map(x => '<td ' + cell + '>' + x + '</td>').join('') + '</tr>';
+      }).join('') + '</table>';
     let text = 'z = ' + fmt(z) + ',  a = ' + fmt(a) + '\nw = ' + fmt(w) + ',  |w| = ' + Math.hypot(...w).toFixed(3) + ',  Arg w = ' + Math.atan2(w[1], w[0]).toFixed(3);
+    const P = pts(a);
+    th.forEach((t, i) => {
+      const n = t / G_2PI, full = Math.trunc(n + Math.sign(n) * 1e-6), tag = th.length > 1 ? (i ? '₂' : '₁') : '';
+      text += '\nr' + tag + ' = ' + Math.hypot(z[0] - P[i][0], z[1] - P[i][1]).toFixed(3) + ',  θ' + tag + ' = ' + (t / Math.PI).toFixed(2) + 'π rad (' + (t * 180 / Math.PI).toFixed(0) + '°),  principal Arg = ' + (Math.atan2(z[1] - P[i][1], z[0] - P[i][0]) / Math.PI).toFixed(2) + 'π' +
+        '\nCircuits' + tag + ': ' + Math.abs(full) + ' complete' + (full ? (full > 0 ? ' anticlockwise' : ' clockwise') : '') + ' (net turns ' + n.toFixed(2) + ')';
+    });
     if (!d.b) text += '\nSingle-valued: returning to the same z gives the same w.\nTurns of w round 0: ' + (wind / G_2PI).toFixed(2) + ' (for a closed loop: zeros − poles inside)\n' + d.info;
     else {
-      text += '\nTurns of z round each branch point: ' + th.map(t => (t / G_2PI).toFixed(2)).join(', ') + '\n' + d.sheets;
+      text += '\n' + d.sheets;
       surface();
     }
-    out.textContent = text;
+    out.textContent = text.replace(/-(?=0(\.0+)?(π|°|\)|,|\s|$))/g, '');   // no "−0"
   }
   // log: helicoid; roots: height = Re w over 2 or 3 turns. √(z² − 1) is shown near the point a + 1
   function surface() {
@@ -4555,7 +4599,7 @@ function agBuild(host) {
   const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
   cz.addEventListener('pointerdown', e => {
     stop(); const p = pos(e);
-    drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.3 || (d.b && pts(a).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3)) ? {from: p, a: a.slice()} : 'z';
+    drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.45 || (d.b && pts(a).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.45)) ? {from: p, a: a.slice()} : 'z';
     cz.setPointerCapture(e.pointerId);
   });
   cz.addEventListener('pointermove', e => {
