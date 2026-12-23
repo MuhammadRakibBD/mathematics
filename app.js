@@ -3946,6 +3946,23 @@ G_PRESETS['3d'].push(
 
 
 // ---------- the figure dialog: movable, resizable, closed with × ----------
+// example menu grouped by topic: [group name, pattern]; the first match wins, the rest go to "Other"
+const G_GROUPS = {
+  '2d': [['Vector calculus', /vector|contour|gradient|integral|trajectory/i], ['Special functions', /gamma|factorial|beta|erf|zeta|bessel|airy|lambert|sinc|legendre/i], ['Applications', /taxi|tax|feasible|projectile/i], ['Curves (parametric and polar)', /circle|lissajous|spiral|cycloid|rose|cardioid/i], ['Basic functions', /./]],
+  '3d': [['Vector calculus', /vector field|flux|trajectory/i], ['Special functions', /beta|drum/i], ['Riemann surfaces', /riemann|square-root/i], ['Knots', /knot/i], ['Minimal surfaces', /catenoid|helicoid|enneper|scherk/i], ['Topological surfaces', /torus|möbius|klein|cross-cap|roman/i], ['Quadric surfaces', /sphere|ellipsoid|ellipti|hyperbol|cone|cylinder|paraboloid|saddle  /i], ['Other surfaces', /./]],
+  cx: [['Special functions', /gamma|zeta|erf/i], ['Mappings', /möbius|grid/i], ['Branches and multivalued', /log|√/i], ['Elementary functions', /./]],
+  tf: [['Linear and affine maps', /^(linear map|affine|matrix|singular|quadratic|kernel)/i], ['Transforms and series', /fourier|laplace|z-transform|convolution/i], ['Vector spaces', /^(vector space|basis|quotient|dual)/i], ['Norms and metrics', /^(norms|metric)/i], ['Inner products and Hilbert spaces', /^(inner|gram|function space|hilbert)/i], ['Algebra: groups and rings', /^(group|ring|homomorphism)/i]]
+};
+function gExampleOptions(kind, show) {
+  const rules = G_GROUPS[kind] || [], out = new Map(rules.map(r => [r[0], '']));
+  G_PRESETS[kind].forEach((p, i) => {
+    if (show && !show(p)) return;
+    const g = (rules.find(r => r[1].test(p[0])) || ['Other'])[0];
+    out.set(g, (out.get(g) || '') + '<option value="' + i + '">' + esc(p[0]) + '</option>');
+  });
+  return [...out].filter(x => x[1]).map(([g, o]) => '<optgroup label="' + esc(g) + '">' + o + '</optgroup>').join('');
+}
+
 function graphDialog(existing) {
   return new Promise(res => {
     const g0 = isObj(existing) ? existing : null;
@@ -4016,7 +4033,7 @@ function graphDialog(existing) {
     };
     const applyKind = () => {
       kSel.value = kind;
-      pSel.innerHTML = '<option value="">Examples…</option>' + G_PRESETS[kind].map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('');
+      pSel.innerHTML = '<option value="">Examples…</option>' + gExampleOptions(kind);
       help.innerHTML = HELP[kind];
       q('.gz').style.display = kind === '3d' ? '' : 'none';
       q('.go3').style.display = kind === '3d' ? '' : 'none';
@@ -4510,7 +4527,7 @@ function buildFigLab() {
     kSel.value = kind; fillCoords();
     const sys = COORDS[kind] ? q('.gcoord').value : '';
     pSel.innerHTML = '<option value="">Examples or new graph…</option><option value="new">＋ New graph</option>' +
-      G_PRESETS[kind].map((p, i) => !sys || systemOf(p) === sys ? '<option value="' + i + '">' + esc(p[0]) + '</option>' : '').join('');
+      gExampleOptions(kind, p => !sys || systemOf(p) === sys);
     help.innerHTML = HELP[kind];
     q('.gz').style.display = kind === '3d' ? '' : 'none';
     q('.go3').style.display = kind === '3d' ? '' : 'none';
