@@ -4441,9 +4441,10 @@ function agBuild(host) {
     '<div class="flrow">Loop centre c = <input class="agcx" type="number" step="0.1" aria-label="Real part of c" style="width:70px"> + <input class="agcy" type="number" step="0.1" aria-label="Imaginary part of c" style="width:70px"> i <span class="agloops"></span><label><input class="agtap" type="checkbox"> tap the plane to place c</label></div>' +
     '<div class="agcard" aria-live="polite" style="border:3px solid;border-radius:10px;padding:8px 12px;margin:8px 0"></div>' +
     '<div class="agver" style="border-radius:10px;padding:8px 12px;margin:0 0 8px"></div>' +
+    '<div class="agbook" style="overflow-x:auto;margin:0 0 8px"></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['z-plane (Argand)', 'w-plane (path of w)', 'Riemann surface'].map(t => '<div style="flex:1;min-width:180px"><b>' + t + '</b><canvas style="display:block;width:100%;height:220px;border:1px solid #cdd6e2;border-radius:8px;touch-action:none"></canvas></div>').join('') +
-    '</div><details><summary style="cursor:pointer;margin-top:8px">All branches at this z</summary><div class="agtab" style="overflow-x:auto"></div></details>' +
-    '<details><summary style="cursor:pointer;margin-top:4px">How to use</summary><div style="margin:4px 0">Drag the black point z. Red points are branch points, blue is the loop centre c, dashed red lines are cuts. Press “Loop round c” and watch the card colour: a new colour means a new branch.</div></details>';
+    '</div>' +
+    '<details><summary style="cursor:pointer;margin-top:4px">How to use</summary><div style="margin:4px 0">Drag the black point z. Red points are branch points, blue is the loop centre c, dashed red lines are cuts. A is where the circuits start. Press “Loop round c” once for each circuit.</div></details>';
   host.appendChild(el);
   const [cz, cw, cs] = el.querySelectorAll('canvas'), input = el.querySelector('.agf'), out = el.querySelector('.agver'), card = el.querySelector('.agcard'), loops = el.querySelector('.agloops');
   const bg = document.createElement('canvas');
@@ -4452,7 +4453,8 @@ function agBuild(host) {
   const cutBox = el.querySelector('.agcut'), kBox = el.querySelector('.agk'), tap = el.querySelector('.agtap'), cx = el.querySelector('.agcx'), cy = el.querySelector('.agcy');
   let cen = null, alpha = [180, 180];   // cen null: c stays on the first branch point
   const centre = () => cen || pts(a)[0];
-  let ph = null, shownK = null;
+  let ph = null, shownK = null, A = null, done = 0;   // A: starting point of the circuits
+  const mark = () => { done = 0; A = {z: z.slice(), t: th.slice()}; };
   const COL = ['#1d5fbf', '#c2410c', '#15803d', '#7e22ce', '#be123c', '#0f766e'];
   const colour = k => COL[mod(k, COL.length)];
   // [R, phi] of the value now on screen
@@ -4500,6 +4502,7 @@ function agBuild(host) {
     if (na !== a) stale = true;
     const before = cutOn() && z && trail.length ? pts(a).map((p, i) => princ(z, p, i)) : null;
     z = nz; a = na;
+    if (!A) mark();
     if (before && pts(a).some((p, i) => Math.abs(princ(z, p, i) - before[i]) > Math.PI)) trail.push(null);
     const w = value();
     if (w.every(Number.isFinite)) {
@@ -4510,7 +4513,7 @@ function agBuild(host) {
   };
   const reset = () => {
     stop(); a = [0, 0]; z = d.b ? [(d.b[0][0] || 0) + (d.b.length > 1 ? 0.8 : 1.5), 0] : [1.5, 0];
-    th = (d.b || [[0, 0]]).map(() => 0); trail = []; ph = null; shownK = null; cen = null; stale = true; move(z, a);
+    th = (d.b || [[0, 0]]).map(() => 0); trail = []; ph = null; shownK = null; cen = null; A = null; done = 0; stale = true; move(z, a);
   };
   const compile = text => {
     try { const c = gCompile(text, G_CPLX); if (c.vars.size) throw new Error('use only z, i, pi and e'); f = c; return true; }
@@ -4569,10 +4572,23 @@ function agBuild(host) {
     return [changes ? '#ffedd5' : '#dcfce7', changes ? '#7c2d12' : '#14532d', head + 'This loop holds ' + m + ' branch point' + (m === 1 ? '' : 's') + ': ' +
       (changes ? 'branch ' + k + ' → ' + to : 'w comes back') + (changes && !isBP ? '<br>Shrink the loop to test c itself.' : '')];
   };
-  const table = () => {
-    const cell = 'style="border:1px solid #cdd6e2;padding:3px 10px"', r = mods(z);
-    return '<table style="border-collapse:collapse">' + branches().map(q =>
-      '<tr style="color:' + colour(q.k) + (q.cur ? ';background:#fff3b0;font-weight:700' : '') + '"><td ' + cell + '>Branch ' + q.k + '</td><td ' + cell + '>' + wStr(r, q.t) + '</td></tr>').join('') + '</table>';
+  // the textbook working: w at A, then after each complete circuit round c
+  const book = () => {
+    if (!d.b) return '';
+    if (cutOn()) return '<b>Branch cut on:</b> circuits are not allowed to cross it, so w stays on branch ' + currentK() + '.';
+    const c = centre(), rho = Math.hypot(A.z[0] - c[0], A.z[1] - c[1]), inside = pts(a).map(p => Math.hypot(p[0] - c[0], p[1] - c[1]) < rho ? 1 : 0);
+    const m = inside.reduce((s, x) => s + x, 0), r = mods(A.z), first = d.w(r, A.t), sh = sheets();
+    const rows = Array.from({length: Math.max(sh || 2, done) + 1}, (_, n) => {
+      const t = A.t.map((v, i) => v + G_2PI * n * inside[i]), w = d.w(r, t), turn = n ? ' + ' + 2 * n + 'π' : '';
+      const th1 = inside[0] ? 'θ<sub>1</sub>' + turn : 'θ<sub>1</sub>';
+      const form = key === 'log' ? 'ln r + i(' + th1 + ')' : key === 'sqrt' ? '√r e<sup>i(' + th1 + ')/2</sup>' : key === 'cbrt' ? '∛r e<sup>i(' + th1 + ')/3</sup>' : '√(r<sub>1</sub>r<sub>2</sub>) e<sup>i(θ<sub>1</sub>+θ<sub>2</sub>' + (n * m ? ' + ' + 2 * n * m + 'π' : '') + ')/2</sup>';
+      const same = Math.hypot(w[0] - first[0], w[1] - first[1]) < 1e-6, minus = Math.hypot(w[0] + first[0], w[1] + first[1]) < 1e-6;
+      const note = !n ? 'start' : same ? '= starting value' : minus ? '= −(starting value)' : 'new value';
+      const bg = n === done ? '#fff3b0' : 'transparent';
+      return '<div style="background:' + bg + ';border-left:5px solid ' + (same ? '#15803d' : '#c2410c') + ';padding:4px 10px;margin:4px 0;color:#1c2633">' +
+        '<b>' + (n ? 'After circuit ' + n : 'At A') + (n === done ? ' ◀ you are here' : '') + '</b><br>w = ' + form + ' = ' + wStr(r, t) + ' &nbsp;<b>' + note + '</b></div>';
+    });
+    return '<b>z = r e<sup>iθ</sup>, with r' + (d.b.length > 1 ? '<sub>1</sub>' : '') + ' = ' + r[0].toFixed(3) + ', θ<sub>1</sub> = ' + piStr(A.t[0]) + '</b>' + rows.join('');
   };
   function draw() {
     if (!trail) return;
@@ -4599,6 +4615,7 @@ function agBuild(host) {
     Z.c.fillStyle = '#2d70b3'; Z.c.beginPath(); Z.c.arc(C[0], C[1], 4, 0, G_2PI); Z.c.fill(); Z.c.fillText('c', C[0] + 6, C[1] + 13);
     [cx, cy].forEach((x, i) => { if (x !== document.activeElement) x.value = +c[i].toFixed(3); });
     const k = d.b ? currentK() : 0;
+    if (d.b) { const q = Z.P(A.z); Z.c.fillStyle = '#111'; Z.c.font = 'bold 14px sans-serif'; Z.c.fillText('A', q[0] + 8, q[1] - 8); }
     dot(Z.c, Z.P(z), colour(k));
     const list = d.b ? branches() : [], R = Math.min(50, Math.max(2.5, ...trail.filter(Boolean).concat(list.map(q => q.w)).map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) * 1.1))), W = plane(cw, R);
     trail.forEach((p, i) => { if (i && p && trail[i - 1]) path(W.c, [W.P(trail[i - 1]), W.P(p)], colour(p[2]), 2.5); });
@@ -4620,7 +4637,7 @@ function agBuild(host) {
     shownK = k;
     const [bg2, fg2, html] = verdict();
     out.style.background = bg2; out.style.color = fg2; out.innerHTML = html;
-    el.querySelector('.agtab').innerHTML = d.b ? table() : 'Only one value.';
+    el.querySelector('.agbook').innerHTML = book();
     if (d.b) surface();
   }
   // log: helicoid; roots: height = Re w over 2 or 3 turns. √(z² − 1) is shown near the point a + 1
@@ -4642,18 +4659,18 @@ function agBuild(host) {
     if (timer) return;
     const c = centre().slice(), t0 = Math.atan2(z[1] - c[1], z[0] - c[0]), r = Math.hypot(z[0] - c[0], z[1] - c[1]);
     if (r < 0.05 || (d.b && pts(a).some(p => Math.abs(Math.hypot(p[0] - c[0], p[1] - c[1]) - r) < 0.05))) return;
-    cen = c; let n = 0;
+    cen = c; if (!done) mark(); let n = 0;
     timer = setInterval(() => {
       if (!el.isConnected) return stop();
       const q = t0 + G_2PI * ++n / 180;
       move([c[0] + r * Math.cos(q), c[1] + r * Math.sin(q)], a);
-      if (n === 180) stop();
+      if (n === 180) { stop(); done++; draw(); }
     }, 20);
   };
   const pos = e => { const r = cz.getBoundingClientRect(), k = Math.min(r.width, r.height) / 6; return [(e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k]; };
   cz.addEventListener('pointerdown', e => {
     stop(); const p = pos(e);
-    if (tap.checked) { cen = p; tap.checked = false; draw(); return; }
+    if (tap.checked) { cen = p; tap.checked = false; mark(); draw(); return; }
     drag = Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.45 || (d.b && pts(a).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.45)) ? {from: p, a: a.slice()} : 'z';
     cz.setPointerCapture(e.pointerId);
   });
@@ -4661,6 +4678,7 @@ function agBuild(host) {
     if (!drag) return;
     const p = pos(e);
     if (drag === 'z') move(p, a); else move(z, [drag.a[0] + p[0] - drag.from[0], drag.a[1] + p[1] - drag.from[1]]);
+    mark(); draw();
   });
   cz.addEventListener('pointerup', () => { drag = null; }); cz.addEventListener('pointercancel', () => { drag = null; });
   input.addEventListener('input', () => { if (compile(input.value)) { d.f = input.value; reset(); } });
@@ -4668,15 +4686,15 @@ function agBuild(host) {
     const n = e.target.dataset.c; if (!n) return;
     stop(); const P = pts(a);
     cen = n === 'a' ? null : n === 'a+1' ? P[0] : n === 'a−1' ? P[1] : n === 'midway' ? a.slice() : [P[0][0] + 1, P[0][1] + 0.5];
-    draw();
+    mark(); draw();
   });
-  const redo = () => { stop(); trail = []; ph = null; stale = true; move(z, a); };
+  const redo = () => { stop(); trail = []; ph = null; stale = true; move(z, a); mark(); draw(); };
   el.addEventListener('input', e => {
     const x = e.target;
     if (x === cutBox) { el.querySelector('.agopts').style.display = x.checked ? '' : 'none'; th = pts(a).map((p, i) => princ(z, p, i)); redo(); }
     else if (x === kBox) redo();
     else if (x.classList.contains('agal')) { if (Number.isFinite(parseFloat(x.value))) { alpha[+x.dataset.i] = parseFloat(x.value); redo(); } }
-    else if (x === cx || x === cy) { const c = [parseFloat(cx.value), parseFloat(cy.value)]; if (c.every(Number.isFinite)) { stop(); cen = c; draw(); } }
+    else if (x === cx || x === cy) { const c = [parseFloat(cx.value), parseFloat(cy.value)]; if (c.every(Number.isFinite)) { stop(); cen = c; mark(); draw(); } }
   });
   new ResizeObserver(() => { stale = true; draw(); }).observe(el);
   set(key);
