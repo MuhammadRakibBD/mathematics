@@ -1016,7 +1016,7 @@ function toolbar(hasEdit) {
 function sizeImgs() {
   app.querySelectorAll('.doc img').forEach(i => { const k = i.getAttribute('src'), u = localPics[k]; if (u) { i.dataset.gh = k; i.src = u; } });
   app.querySelectorAll('.doc img[data-w]').forEach(i => { i.style.width = (parseFloat(i.dataset.w) * 96) + 'px'; });
-  app.querySelectorAll('.editing .doc img').forEach(i => { i.draggable = true; });   // drag a picture to where you want it
+  app.querySelectorAll('.editing .doc img').forEach(i => { i.draggable = false; });   // pictures are moved with pointer events (see below)
 }
 // Keeps the editing toolbar just under the sticky header, so no row is ever hidden behind it
 function fitTools() {
@@ -1164,6 +1164,7 @@ const stripGraphs = h => {
   d.querySelectorAll('.igraph').forEach(g => { g.innerHTML = 'Interactive figure'; g.removeAttribute('contenteditable'); g.removeAttribute('style'); });
   // equations are locked only while editing: remove the lock before saving
   d.querySelectorAll('math[contenteditable],.eqi[contenteditable]').forEach(x => x.removeAttribute('contenteditable'));
+  d.querySelectorAll('.tb-sel').forEach(x => { x.classList.remove('tb-sel'); if (!x.getAttribute('class')) x.removeAttribute('class'); });
   return d.innerHTML;
 };
 const currentHtml = () => srcMode ? $('srcBox').value : stripGraphs($('docBody').innerHTML);
@@ -1865,6 +1866,367 @@ document.addEventListener('keydown', e => {
   }
 }, true);
 
+
+// ---------- table tools (like Word): borders, shading, size, rows, columns, merge ----------
+const TB = {sel: [], bar: null, table: null, cell: null, anchor: null};
+// every cell's real position, taking merged cells into account
+function tbGrid(t) {
+  const g = [];
+  [...t.rows].forEach((tr, r) => {
+    g[r] = g[r] || []; let c = 0;
+    [...tr.cells].forEach(td => {
+      while (g[r][c]) c++;
+      for (let i = 0; i < td.rowSpan && r + i < t.rows.length; i++) { g[r + i] = g[r + i] || []; for (let j = 0; j < td.colSpan; j++) g[r + i][c + j] = td; }
+      c += td.colSpan;
+    });
+  });
+  return g;
+}
+const tbCols = g => Math.max(...g.map(r => r.length));
+// the rectangle (rows r1..r2, columns c1..c2) covering these cells, grown until no merged cell sticks out
+function tbRect(g, cells) {
+  const set = new Set(cells); let b, grew = true;
+  while (grew) {
+    grew = false; b = {r1: 1e9, c1: 1e9, r2: -1, c2: -1};
+    g.forEach((row, r) => row.forEach((td, c) => { if (set.has(td)) { b.r1 = Math.min(b.r1, r); b.r2 = Math.max(b.r2, r); b.c1 = Math.min(b.c1, c); b.c2 = Math.max(b.c2, c); } }));
+    for (let r = b.r1; r <= b.r2; r++) for (let c = b.c1; c <= b.c2; c++) { const td = g[r][c]; if (td && !set.has(td)) { set.add(td); grew = true; } }
+  }
+  return b;
+}
+const tbNewCell = like => { const n = document.createElement(like && like.tagName === 'TH' ? 'th' : 'td'); if (like && like.getAttribute('style')) { n.setAttribute('style', like.getAttribute('style')); n.style.width = n.style.height = ''; } n.innerHTML = '<br>'; return n; };
+// puts a cell into row r in front of whatever starts at column c or later
+function tbPlace(t, g, r, c, cell) {
+  const tr = t.rows[r];
+  const next = [...tr.cells].find(x => g[r].indexOf(x) >= c);
+  tr.insertBefore(cell, next || null);
+}
+// one <col> per column, with the present widths, so that columns can be sized
+function tbColgroup(t) {
+  const g = tbGrid(t), n = tbCols(g);
+  let cg = t.querySelector(':scope > colgroup');
+  if (cg && cg.children.length === n) return [...cg.children];
+  const k = t.getBoundingClientRect().width / (t.offsetWidth || 1) || 1;
+  const widths = Array.from({length: n}, (_, c) => {
+    for (const row of g) { const td = row[c]; if (td && td.colSpan === 1) return td.getBoundingClientRect().width / k; }
+    return t.offsetWidth / n;
+  });
+  cg?.remove(); cg = document.createElement('colgroup');
+  widths.forEach(w => { const col = document.createElement('col'); col.style.width = Math.round(w) + 'px'; cg.appendChild(col); });
+  t.prepend(cg);
+  return [...cg.children];
+}
+function tbFixWidth(t) {
+  const sum = [...t.querySelectorAll(':scope > colgroup > col')].reduce((a, c) => a + (parseFloat(c.style.width) || 0), 0);
+  if (sum) { t.style.tableLayout = 'fixed'; t.style.width = Math.round(sum) + 'px'; t.style.maxWidth = 'none'; }
+}
+function tbInsertRow(t, after) {
+  const g = tbGrid(t), b = tbRect(g, tbTargets()), at = after ? b.r2 + 1 : b.r1, ref = after ? b.r2 : b.r1;
+  const tr = document.createElement('tr'), seen = new Set();
+  for (let c = 0; c < tbCols(g); c++) {
+    const over = at > 0 && at < g.length && g[at][c] && g[at - 1][c] === g[at][c];
+    if (over) { if (!seen.has(g[at][c])) { seen.add(g[at][c]); g[at][c].rowSpan++; } }
+    else tr.appendChild(tbNewCell(g[ref][c] && g[ref][c].tagName === 'TD' ? g[ref][c] : null));
+  }
+  if (at >= t.rows.length) t.rows[t.rows.length - 1].after(tr); else t.rows[at].before(tr);
+}
+function tbInsertCol(t, after) {
+  const g = tbGrid(t), b = tbRect(g, tbTargets()), at = after ? b.c2 + 1 : b.c1, ref = after ? b.c2 : b.c1;
+  const had = t.querySelector(':scope > colgroup'), cols = had ? tbColgroup(t) : null, seen = new Set();
+  g.forEach((row, r) => {
+    if (at > 0 && row[at] && row[at - 1] === row[at]) { if (!seen.has(row[at])) { seen.add(row[at]); row[at].colSpan++; } return; }
+    tbPlace(t, g, r, at, tbNewCell(row[ref]));
+  });
+  if (cols) { const col = cols[ref].cloneNode(); if (cols[at]) cols[at].before(col); else had.appendChild(col); tbFixWidth(t); }
+}
+function tbDeleteRows(t) {
+  const g = tbGrid(t), b = tbRect(g, tbTargets()), rows = [...t.rows];
+  if (b.r2 - b.r1 + 1 >= rows.length) return tbDelete(t);
+  new Set(g.flat()).forEach(td => {
+    const inRows = g.map((row, r) => row.includes(td) ? r : -1).filter(r => r >= 0);
+    const gone = inRows.filter(r => r >= b.r1 && r <= b.r2).length;
+    if (!gone || gone === inRows.length) return;
+    const startsHere = inRows[0] >= b.r1, col = g[inRows[0]].indexOf(td);
+    td.rowSpan = inRows.length - gone;
+    if (startsHere) tbPlace(t, g, b.r2 + 1, col, td);
+  });
+  for (let r = b.r2; r >= b.r1; r--) rows[r].remove();
+}
+function tbDeleteCols(t) {
+  const g = tbGrid(t), b = tbRect(g, tbTargets()), n = tbCols(g);
+  if (b.c2 - b.c1 + 1 >= n) return tbDelete(t);
+  const cols = t.querySelector(':scope > colgroup') ? tbColgroup(t) : null;
+  new Set(g.flat()).forEach(td => {
+    const row = g.find(x => x.includes(td));
+    const span = row.filter(x => x === td).length, gone = row.filter((x, c) => x === td && c >= b.c1 && c <= b.c2).length;
+    if (gone === span) td.remove(); else if (gone) td.colSpan = span - gone;
+  });
+  if (cols) { for (let c = b.c2; c >= b.c1; c--) cols[c].remove(); tbFixWidth(t); }
+}
+function tbDelete(t) {
+  const w = t.parentElement.classList.contains('tw') ? t.parentElement : t;
+  const p = document.createElement('p'); p.innerHTML = '<br>'; w.replaceWith(p); setCaret(p);
+}
+function tbMerge(t) {
+  const g = tbGrid(t), b = tbRect(g, tbTargets()), first = g[b.r1][b.c1], cells = new Set();
+  for (let r = b.r1; r <= b.r2; r++) for (let c = b.c1; c <= b.c2; c++) if (g[r][c]) cells.add(g[r][c]);
+  if (cells.size < 2) { toast('Drag across two or more cells first, then press Merge.'); return; }
+  const filled = x => x.textContent.trim() || x.querySelector('img,math');
+  if (!filled(first)) first.innerHTML = '';
+  cells.forEach(x => { if (x === first) return; if (filled(x)) { if (first.childNodes.length) first.appendChild(document.createElement('br')); first.append(...x.childNodes); } x.remove(); });
+  if (!first.childNodes.length) first.innerHTML = '<br>';
+  first.colSpan = b.c2 - b.c1 + 1; first.rowSpan = b.r2 - b.r1 + 1;
+  tbMark([first]);
+}
+function tbSplit(t) {
+  const list = tbTargets().filter(x => x.colSpan > 1 || x.rowSpan > 1);
+  if (!list.length) { toast('Only a merged cell can be split.'); return; }
+  list.forEach(td => {
+    const g = tbGrid(t), b = tbRect(g, [td]);
+    td.colSpan = 1; td.rowSpan = 1;
+    for (let r = b.r1; r <= b.r2; r++) for (let c = b.c2; c >= b.c1; c--) if (r !== b.r1 || c !== b.c1) tbPlace(t, tbGrid(t), r, c, tbNewCell(td));
+  });
+}
+// ----- borders -----
+const tbStyle = () => ({s: TB.bar.querySelector('[data-t=bstyle]').value, w: TB.bar.querySelector('[data-t=bwidth]').value + 'px', c: TB.bar.querySelector('[data-t=bcolor]').value});
+const SIDES = {Top: [-1, 0, 'Bottom'], Bottom: [1, 0, 'Top'], Left: [0, -1, 'Right'], Right: [0, 1, 'Left']};
+function tbEdge(td, side, show) {
+  const v = tbStyle();
+  td.style['border' + side + 'Style'] = show ? v.s : 'hidden';
+  td.style['border' + side + 'Width'] = show ? v.w : '';
+  td.style['border' + side + 'Color'] = show ? v.c : '';
+}
+// kind: all | none | outer | inner | top | bottom | left | right
+function tbBorders(t, kind) {
+  const g = tbGrid(t), b = tbRect(g, TB.sel.length ? TB.sel : (['all', 'none', 'outer', 'inner'].includes(kind) ? [...t.querySelectorAll('td,th')] : [TB.cell]));
+  for (let r = b.r1; r <= b.r2; r++) for (let c = b.c1; c <= b.c2; c++) {
+    const td = g[r][c]; if (!td) continue;
+    const outer = {Top: r === b.r1, Bottom: r === b.r2, Left: c === b.c1, Right: c === b.c2};
+    for (const [side, [dr, dc, opp]] of Object.entries(SIDES)) {
+      const nb = g[r + dr] && g[r + dr][c + dc];
+      if (nb === td) continue;
+      const o = outer[side];
+      let show = null;
+      if (kind === 'all') show = true; else if (kind === 'none') show = false;
+      else if (kind === 'outer') { if (o) show = true; } else if (kind === 'inner') { if (!o) show = true; }
+      else if (o && side.toLowerCase() === kind) show = td.style['border' + side + 'Style'] === 'hidden';
+      if (show === null) continue;
+      tbEdge(td, side, show); if (nb) tbEdge(nb, opp, show);
+    }
+  }
+}
+// ----- size -----
+function tbSize(t, what, step) {
+  if (what === 'w') {
+    const g = tbGrid(t), b = tbRect(g, tbTargets()), cols = tbColgroup(t);
+    for (let c = b.c1; c <= b.c2; c++) cols[c].style.width = Math.max(30, parseFloat(cols[c].style.width) + step) + 'px';
+    tbFixWidth(t);
+  } else {
+    new Set(tbTargets().map(x => x.parentElement)).forEach(tr => { tr.style.height = Math.max(20, (parseFloat(tr.style.height) || tr.offsetHeight) + step) + 'px'; });
+  }
+}
+function tbAction(a, val) {
+  const t = TB.table, cell = TB.cell; if (!t || !t.isConnected) return;
+  commit();
+  const targets = tbTargets();
+  if (a === 'rowa' || a === 'rowb') tbInsertRow(t, a === 'rowb');
+  else if (a === 'cola' || a === 'colb') tbInsertCol(t, a === 'colb');
+  else if (a === 'delrow') tbDeleteRows(t);
+  else if (a === 'delcol') tbDeleteCols(t);
+  else if (a === 'deltbl') tbDelete(t);
+  else if (a === 'merge') tbMerge(t);
+  else if (a === 'split') tbSplit(t);
+  else if (a === 'border') tbBorders(t, val);
+  else if (a === 'fill') targets.forEach(x => { x.style.backgroundColor = val || ''; });
+  else if (a === 'fillall') t.querySelectorAll('td,th').forEach(x => { x.style.backgroundColor = val || ''; });
+  else if (a === 'wider' || a === 'narrower') tbSize(t, 'w', a === 'wider' ? 15 : -15);
+  else if (a === 'taller' || a === 'shorter') tbSize(t, 'h', a === 'taller' ? 8 : -8);
+  else if (a === 'even') { const cols = tbColgroup(t), w = cols.reduce((s, c) => s + parseFloat(c.style.width), 0) / cols.length; cols.forEach(c => { c.style.width = Math.round(w) + 'px'; }); tbFixWidth(t); }
+  else if (a === 'auto') { t.querySelector(':scope > colgroup')?.remove(); t.style.width = t.style.tableLayout = t.style.maxWidth = ''; t.querySelectorAll('tr,td,th').forEach(x => { x.style.width = x.style.height = ''; }); }
+  else if (a === 'pad') t.querySelectorAll('td,th').forEach(x => { x.style.padding = val; });
+  else if (a === 'valign') targets.forEach(x => { x.style.verticalAlign = val; });
+  else if (a === 'talign') targets.forEach(x => { x.style.textAlign = val; });
+  else if (a === 'place') { t.style.marginLeft = val === 'left' ? '0' : 'auto'; t.style.marginRight = val === 'right' ? '0' : 'auto'; }
+  commit();
+  if (!t.isConnected) tbClose(); else if (!cell.isConnected) { TB.cell = t.querySelector('td,th'); tbMark([]); }
+}
+// ----- selection of cells -----
+const tbTargets = () => TB.sel.length ? TB.sel : [TB.cell];
+function tbMark(cells) {
+  document.querySelectorAll('.tb-sel').forEach(x => { x.classList.remove('tb-sel'); if (!x.getAttribute('class')) x.removeAttribute('class'); });
+  TB.sel = cells; cells.forEach(x => x.classList.add('tb-sel'));
+  if (cells.length) TB.cell = cells[0];
+}
+// ----- the panel -----
+function tbClose() { TB.bar?.remove(); TB.bar = null; TB.table = TB.cell = null; tbMark([]); }
+function tbOpen(cell) {
+  TB.cell = cell; TB.table = cell.closest('table');
+  if (TB.bar) return;
+  const b = (a, label, title, v) => `<button type="button" data-t="${a}"${v !== undefined ? ` data-v="${v}"` : ''} title="${title || label}">${label}</button>`;
+  const row = (name, html) => `<div class="tbr"><span>${name}</span>${html}</div>`;
+  const bar = TB.bar = document.createElement('div');
+  bar.className = 'tbbar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Table tools');
+  bar.innerHTML = `<div class="tbhead"><b>Table tools</b>${b('close', '✕', 'Close')}</div><div class="tbbody">` +
+    row('Insert', b('rowa', 'Row above') + b('rowb', 'Row below') + b('cola', 'Column left') + b('colb', 'Column right')) +
+    row('Delete', b('delrow', 'Row') + b('delcol', 'Column') + b('deltbl', 'Table')) +
+    row('Cells', b('merge', 'Merge', 'Merge the selected cells') + b('split', 'Split', 'Split a merged cell')) +
+    row('Size', b('narrower', 'Column −', 'Narrower column') + b('wider', 'Column +', 'Wider column') + b('shorter', 'Row −', 'Shorter row') + b('taller', 'Row +', 'Taller row') + b('even', 'Equal columns') + b('auto', 'Auto fit')) +
+    row('Spacing', b('pad', 'Tight', '', '1px 4px') + b('pad', 'Normal', '', '5px 9px') + b('pad', 'Roomy', '', '12px 16px')) +
+    row('Borders', b('border', 'All', '', 'all') + b('border', 'None', 'Hide borders', 'none') + b('border', 'Outside', '', 'outer') + b('border', 'Inside', '', 'inner') + b('border', 'Top', 'Show or hide', 'top') + b('border', 'Bottom', 'Show or hide', 'bottom') + b('border', 'Left', 'Show or hide', 'left') + b('border', 'Right', 'Show or hide', 'right')) +
+    row('Line', '<select data-t="bstyle" aria-label="Border style"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="double">Double</option></select><select data-t="bwidth" aria-label="Border width"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select><input type="color" data-t="bcolor" value="#555555" aria-label="Border colour">') +
+    row('Cell fill', '<input type="color" data-t="fill" value="#fff2a8" aria-label="Fill colour for selected cells">' + b('fill', 'No fill', '', '')) +
+    row('Table fill', '<input type="color" data-t="fillall" value="#e8f1ff" aria-label="Fill colour for the whole table">' + b('fillall', 'No fill', '', '')) +
+    row('Text', b('talign', 'Left', '', 'left') + b('talign', 'Centre', '', 'center') + b('talign', 'Right', '', 'right') + b('valign', 'Top', '', 'top') + b('valign', 'Middle', '', 'middle') + b('valign', 'Bottom', '', 'bottom')) +
+    row('Table', b('place', 'Left', '', 'left') + b('place', 'Centre', '', 'center') + b('place', 'Right', '', 'right')) + '</div>';
+  bar.addEventListener('mousedown', e => { if (!e.target.closest('select,input')) e.preventDefault(); });
+  bar.addEventListener('click', e => {
+    e.stopPropagation();
+    const x = e.target.closest('button[data-t]'); if (!x) return;
+    if (x.dataset.t === 'close') return tbClose();
+    tbAction(x.dataset.t, x.dataset.v);
+  });
+  bar.addEventListener('change', e => { const k = e.target.dataset.t; if (k === 'fill' || k === 'fillall') tbAction(k, e.target.value); });
+  // the panel can be moved by its title, if it covers the table
+  bar.querySelector('.tbhead').addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const h = e.currentTarget, r = bar.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    h.setPointerCapture(e.pointerId);
+    h.onpointermove = ev => Object.assign(bar.style, {left: Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)) + 'px', top: Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px', right: 'auto', bottom: 'auto'});
+    h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
+  });
+  document.body.appendChild(bar);
+}
+// which column or row border is under the mouse (within 5px)
+function tbHit(e) {
+  const cell = e.target.closest?.('.editing .doc td, .editing .doc th'); if (!cell || srcMode) return null;
+  const r = cell.getBoundingClientRect(), t = cell.closest('table'), g = tbGrid(t);
+  const r0 = g.findIndex(x => x.includes(cell)), c0 = g[r0].indexOf(cell);
+  if (r.right - e.clientX < 6) return {t, cell, axis: 'col', i: c0 + cell.colSpan - 1};
+  if (e.clientX - r.left < 6 && c0 > 0) return {t, cell, axis: 'col', i: c0 - 1};
+  if (r.bottom - e.clientY < 6) return {t, cell, axis: 'row', i: r0 + cell.rowSpan - 1};
+  if (e.clientY - r.top < 6 && r0 > 0) return {t, cell, axis: 'row', i: r0 - 1};
+  return null;
+}
+document.addEventListener('pointermove', e => {
+  const d = $('docBody'); if (!editing || !d || e.buttons) return;
+  const h = tbHit(e); d.style.cursor = h ? (h.axis === 'col' ? 'col-resize' : 'row-resize') : '';
+});
+document.addEventListener('pointerdown', e => {
+  if (!editing || srcMode || e.button !== 0) return;
+  if (e.target.closest?.('.tbbar')) return;
+  const cell = e.target.closest?.('.editing .doc td, .editing .doc th');
+  if (!cell) { if (!e.target.closest?.('.tools,.palpop,.fmtpop,.dlg')) tbClose(); return; }
+  if (e.target.closest('img')) return;
+  const hit = tbHit(e);
+  if (hit) {   // drag a border to stretch or squeeze a column or row
+    e.preventDefault(); commit();
+    const t = hit.t, col = hit.axis === 'col' && tbColgroup(t)[hit.i], tr = !col && t.rows[hit.i];
+    const k = t.getBoundingClientRect().width / (t.offsetWidth || 1) || 1;
+    const start = col ? e.clientX : e.clientY, size = col ? parseFloat(col.style.width) : tr.offsetHeight;
+    const mv = ev => {
+      const v = Math.max(col ? 30 : 20, size + ((col ? ev.clientX : ev.clientY) - start) / k) + 'px';
+      if (col) { col.style.width = v; tbFixWidth(t); } else tr.style.height = v;
+    };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); commit(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    return;
+  }
+  const t = cell.closest('table');
+  if (e.shiftKey && TB.table === t && TB.anchor?.isConnected) { e.preventDefault(); tbSelectTo(t, TB.anchor, cell); return; }
+  tbMark([]); tbOpen(cell); TB.anchor = cell;
+  if (e.pointerType !== 'mouse') return;
+  let multi = false;   // dragging over other cells selects a block of cells
+  const mv = ev => {
+    const o = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('td,th');
+    if (!o || o.closest('table') !== t || (o === cell && !multi)) return;
+    multi = true; getSelection().removeAllRanges(); ev.preventDefault(); tbSelectTo(t, cell, o);
+  };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (multi) setCaret(cell); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}, true);
+function tbSelectTo(t, a, b) {
+  const g = tbGrid(t), r = tbRect(g, [a, b]), cells = new Set();
+  for (let i = r.r1; i <= r.r2; i++) for (let j = r.c1; j <= r.c2; j++) if (g[i][j]) cells.add(g[i][j]);
+  tbMark([...cells]); TB.cell = cells.has(b) ? b : a;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tbClose(); });
+window.addEventListener('hashchange', () => tbClose());
+document.addEventListener('click', e => { if (e.target.closest?.('[data-act=save],[data-act=cancel],[data-act=src],[data-act=reset]')) tbClose(); }, true);
+
+// ---------- drag a picture with the mouse (or a finger) to any place in the text ----------
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (!p) return null; const r = document.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); return r; }
+  return document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+}
+let picDragged = false;
+document.addEventListener('dragstart', e => { if (editing && e.target.closest?.('.editing .doc img')) e.preventDefault(); }, true);
+document.addEventListener('pointerdown', e => {
+  const img = e.target.closest?.('.editing .doc img');
+  if (!img || srcMode || e.button !== 0) return;
+  e.preventDefault();
+  const root = $('docBody'), sx = e.clientX, sy = e.clientY;
+  let ghost = null, mark = null, range = null, x = sx, y = sy, raf = 0;
+  const update = () => {
+    Object.assign(ghost.style, {left: x + 12 + 'px', top: y + 12 + 'px'});
+    const r = caretAt(x, y);
+    range = r && root.contains(r.startContainer) ? r : null;
+    if (range) {
+      const n = range.startContainer, el = n.nodeType === 1 ? n : n.parentElement, locked = el.closest('.eqi,math,.igraph');
+      if (locked && root.contains(locked)) { range.setStartBefore(locked); range.collapse(true); }
+      let box = range.getClientRects()[0];
+      if (!box) { const at = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement; const q = at.getBoundingClientRect(); box = {left: q.left, top: q.top, height: 20}; }
+      Object.assign(mark.style, {display: 'block', left: box.left + 'px', top: box.top + 'px', height: (box.height || 20) + 'px'});
+    } else mark.style.display = 'none';
+  };
+  const scroll = () => { const d = y < 130 ? -12 : y > innerHeight - 70 ? 12 : 0; if (d) { scrollBy(0, d); update(); } raf = requestAnimationFrame(scroll); };
+  const mv = ev => {
+    x = ev.clientX; y = ev.clientY;
+    if (!ghost) {
+      if (Math.hypot(x - sx, y - sy) < 6) return;
+      closePop(); tbClose(); commit();
+      ghost = img.cloneNode(); ghost.removeAttribute('data-align'); ghost.className = 'picghost'; ghost.style.width = Math.min(160, img.offsetWidth) + 'px';
+      mark = document.createElement('div'); mark.className = 'picmark';
+      document.body.append(ghost, mark); raf = requestAnimationFrame(scroll);
+    }
+    update();
+  };
+  const up = ev => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    if (!ghost) return;
+    cancelAnimationFrame(raf); ghost.remove(); mark.remove();
+    picDragged = true; setTimeout(() => { picDragged = false; }, 60);
+    if (!range || ev.type === 'pointercancel') return;
+    const old = img.parentElement;
+    if (range.startContainer === old && old.childNodes.length === 1) return;
+    range.insertNode(img);
+    if (img.parentElement === root || img.parentElement.matches('table,tbody,tr,ul,ol')) { const p = document.createElement('p'); img.before(p); p.appendChild(img); }
+    // remove the empty line the picture leaves behind
+    if (old !== root && old !== img.parentElement && old.matches('p,div:not(.tw)') && !old.textContent.trim() && !old.querySelector('img,math,table,.igraph,hr,video')) old.remove();
+    commit();
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}, true);
+// letting go after a drag must not also count as a click
+document.addEventListener('click', e => { if (picDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.editing .doc img{touch-action:none;-webkit-user-drag:none;user-select:none}
+.picghost{position:fixed;z-index:95;opacity:.65;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+.picmark{position:fixed;z-index:95;width:3px;background:#1f6feb;pointer-events:none}
+.doc .tw{overflow-x:auto}
+.editing .doc td.tb-sel,.editing .doc th.tb-sel{box-shadow:inset 0 0 0 100vmax rgba(31,111,235,.25)}
+.editing .doc table td,.editing .doc table th{outline:1px dashed rgba(120,130,150,.35);outline-offset:-1px}
+.tbbar{position:fixed;z-index:58;right:10px;bottom:10px;width:310px;max-width:calc(100vw - 20px);max-height:65vh;display:flex;flex-direction:column;background:#fff;color:#1c2633;border:1px solid #cdd6e2;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.28);font-size:12px}
+.tbhead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;cursor:move;touch-action:none;border-bottom:1px solid #e3e8f0}
+.tbbody{overflow:auto;padding:4px 10px 8px}
+.tbr{display:flex;flex-wrap:wrap;gap:3px;align-items:center;padding:3px 0}
+.tbr>span{width:100%;font-weight:700}
+.tbbar button,.tbbar select{min-height:26px;padding:2px 7px;border:1px solid #cdd6e2;border-radius:6px;background:#f6f8fb;color:#1c2633;font-size:12px;cursor:pointer}
+.tbbar button:hover{background:#dceafe}
+.tbbar input[type=color]{width:34px;height:26px;padding:0;border:1px solid #cdd6e2;background:none;cursor:pointer}
+`;
+  document.head.appendChild(st);
+}
 
 /* ==========================================================================
    11. COURSE STRUCTURE: add / delete / move / restore
@@ -5205,6 +5567,7 @@ function snapshot(root) {
   const c = root.cloneNode(true);
   c.querySelectorAll('.igraph').forEach(g => { g.innerHTML = ''; });
   c.querySelectorAll('img.sel').forEach(i => i.classList.remove('sel'));
+  c.querySelectorAll('.tb-sel').forEach(x => { x.classList.remove('tb-sel'); if (!x.getAttribute('class')) x.removeAttribute('class'); });
   return c.innerHTML;
 }
 function commit() {
