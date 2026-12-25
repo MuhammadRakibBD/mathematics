@@ -971,10 +971,11 @@ function page(c, s) {
 
   sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom(); paintBars();
   liveApply();
+  if (!isEd) liveButtons($('docBody'));
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
   if (!isEd) liveHide($('docBody'));
   mountGraphs($('docBody'), isEd);
-  if (isEd && !srcMode) { initEditor($('docBody')); liveEditorBar($('docBody')); }
+  if (isEd && !srcMode) initEditor($('docBody'));
 }
 
 // ---------- editor toolbar ----------
@@ -6985,8 +6986,8 @@ G_PRESETS.tf = [
 
 /* ==========================================================================
    16k. EDITING THE CHAPTER FIGURES (the LF figures that replace pictures)
-   A signed-in editor opens a page with "Edit this page"; a bar above the text
-   lists its interactive figures. Changes are saved with the other edits under
+   A signed-in editor sees an "Edit figure" button
+   beside each figure on the normal page (not in "Edit this page" mode). Changes are saved with the other edits under
    "_live" and are applied on top of the figure code, which stays unchanged.
    Only text and numbers are saved: no code.
    ========================================================================== */
@@ -7033,24 +7034,26 @@ const liveApply = () => Object.keys(liveData()).forEach(liveTrap);
 // Visitors: hide the picture of a figure the editor removed
 const liveHide = root => root.querySelectorAll('img').forEach(i => { if (liveData()[liveKey(i)]?.removed) i.style.display = 'none'; });
 
-// Edit mode: a bar above the text, outside the editable area so it is never saved into the page
-function liveEditorBar(root) {
-  const F = liveFigs(); if (!F || !root) return;
-  const keys = [...new Set([...root.querySelectorAll('img')].map(liveKey))].filter(k => liveData()[k] || F[k]);
-  if (!keys.length) return;
-  const bar = document.createElement('div');
-  bar.className = 'livebar';
-  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding:8px;border:1px dashed #1f9d55;border-radius:8px';
-  bar.innerHTML = '<b style="font-size:13px">Interactive figures:</b>';
-  for (const key of keys) {
+// Signed-in editors: a button beside each figure on the normal page, where the figure is running.
+// The label is drawn by CSS, so it adds no page text (highlight positions stay the same).
+{
+  const st = document.createElement('style');
+  st.textContent = '.liveedit{display:block;margin:10px 0 4px auto;padding:6px 14px;border:0;border-radius:8px;background:#1f9d55;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer}' +
+    '.liveedit::after{content:"✎ Edit figure"}.liveedit.gone::after{content:"✎ Removed figure (click to restore)"}';
+  document.head.appendChild(st);
+}
+function liveButtons(root) {
+  const F = liveFigs(); if (!F || !root || !canEdit) return;
+  for (const img of [...root.querySelectorAll('img')]) {
+    const key = liveKey(img);
+    if (!liveData()[key] && !F[key]) continue;
     liveTrap(key);
     const b = document.createElement('button');
-    const label = () => { const e = liveData()[key]; b.textContent = '✎ ' + (e?.removed ? '(removed) ' : '') + (e?.title ?? liveRecs.get(key)?.orig?.title ?? key); };
-    b.type = 'button'; b.className = 'btn'; label();
-    b.onclick = () => liveDialog(key, label);
-    bar.appendChild(b);
+    b.type = 'button'; b.className = 'liveedit' + (liveData()[key]?.removed ? ' gone' : '');
+    b.title = 'Edit this figure'; b.setAttribute('aria-label', 'Edit this figure');
+    b.onclick = () => liveDialog(key, () => refresh());
+    img.before(b);
   }
-  root.before(bar);
 }
 
 async function liveSave(key, edit) {
@@ -7069,7 +7072,7 @@ async function liveSave(key, edit) {
 
 function liveDialog(key, onDone) {
   const orig = liveRecs.get(key)?.orig;
-  if (!orig) { toast('This figure has not loaded yet. Open the page outside edit mode once, then try again.', 5000); return; }
+  if (!orig) { toast('This figure has not loaded yet. Reload the page and try again.', 5000); return; }
   const e = JSON.parse(JSON.stringify(liveData()[key] || {}));
   const d = modal('<div role="dialog" aria-modal="true" style="max-height:85vh;overflow:auto;width:min(520px,92vw);text-align:left"></div>');
   const box = d.firstChild;
@@ -7132,7 +7135,7 @@ function liveDialog(key, onDone) {
   const commitFig = async (edit, btn) => {
     if (!backend) { toast('Sign in as an editor to save changes.'); return; }
     btn.disabled = true;
-    try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved. It updates when you save or cancel the page edit.', 5000); }
+    try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved.', 3000); }
     catch (err) { btn.disabled = false; toast('Could not save: ' + (err.message || err), 5000); }
   };
   const reset = button('Restore original', 'btn', async () => { if (await confirmYes('Restore this figure to its original form? Type YES to confirm.')) commitFig(null, reset); });
