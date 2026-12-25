@@ -7051,10 +7051,12 @@ const liveButton = (cls, label, fn) => {
 };
 // The figure card holding the clicked element: the smallest box with both a canvas and the figure's title
 function liveCard(target, root) {
+  const graph = target.closest('.igraph');
+  if (graph) return {el: graph, graph: [...root.querySelectorAll('.igraph')].indexOf(graph)};
   const F = liveFigs(); if (!F) return null;
   const keys = [...new Set([...root.querySelectorAll('img')].map(liveKey))];
   for (let el = target; el && el !== root; el = el.parentElement) {
-    if (!el.querySelector('canvas')) continue;
+    if (!el.querySelector('canvas,input[type=range],select')) continue;
     const key = keys.find(k => F[k] && F[k].title && el.textContent.includes(F[k].title));
     if (key) return {el, key};
   }
@@ -7068,21 +7070,24 @@ document.addEventListener('click', ev => {
   liveClear();
   if (!hit) return;
   if (getComputedStyle(hit.el).position === 'static') hit.el.style.position = 'relative';
-  hit.el.appendChild(liveButton('livedots', 'Figure options', () => {
+  const isGraph = hit.graph !== undefined;
+  const corner = n => { if (isGraph) { n.style.left = '6px'; n.style.right = 'auto'; } return n; };   // graphs keep zoom buttons on the right
+  hit.el.appendChild(corner(liveButton('livedots', 'Figure options', () => {
     const open = hit.el.querySelector(':scope > .livemenu');
     if (open) { open.remove(); return; }
     const menu = document.createElement('div');
     menu.className = 'livemenu';
+    const find = isGraph ? liveFindGraph(hit.graph) : liveFindImg(hit.key);
     for (const [m, label, fn] of [
-      ['edit', 'Edit figure', () => { liveTrap(hit.key); liveDialog(hit.key, () => refresh()); }],
-      ['up', 'Move up', () => liveMove(hit.key, -1)],
-      ['down', 'Move down', () => liveMove(hit.key, 1)]]) {
+      ['edit', 'Edit figure', () => { if (isGraph) liveEditGraph(hit.graph); else { liveTrap(hit.key); liveDialog(hit.key, () => refresh()); } }],
+      ['up', 'Move up', () => liveMove(find, -1)],
+      ['down', 'Move down', () => liveMove(find, 1)]]) {
       const item = liveButton('liveitem', label, () => { liveClear(); fn(); });
       item.dataset.m = m;
       menu.appendChild(item);
     }
-    hit.el.appendChild(menu);
-  }));
+    hit.el.appendChild(corner(menu));
+  })));
 }, true);
 // A removed figure has nothing to click, so editors get a restore button in its place
 function liveButtons(root) {
@@ -7127,50 +7132,73 @@ function liveDraggable(box) {
   bar.onpointerup = bar.onpointercancel = () => { from = null; };
 }
 
-// Moves a figure's picture one block up (-1) or down (1) in the page HTML. Returns null at the start or end.
-function liveShift(html, key, dir) {
-  const tpl = document.createElement('template');
-  tpl.innerHTML = html;
-  const root = tpl.content;
-  let node = [...root.querySelectorAll('img')].find(i => liveKey(i) === key);
-  if (!node) return null;
-  const real = n => n && (n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+// How to find a figure in the page HTML: a picture by its file name, a graph by its position among the graphs
+const liveFindImg = key => root => [...root.querySelectorAll('img')].find(i => liveKey(i) === key);
+const liveFindGraph = n => root => root.querySelectorAll('.igraph')[n];
+
+// Moves a figure one block up (-1) or down (1) in the page HTML. Returns false at the start or end.
+function liveShift(root, node, dir) {
+  const real = n => n && ((n.nodeType === 1 && (n.textContent.trim() || n.matches('img,.igraph,table,hr,video,math') || n.querySelector('img,.igraph,table,hr,video,math'))) || (n.nodeType === 3 && n.textContent.trim()));
   const beside = (n, d) => { do n = d < 0 ? n.previousSibling : n.nextSibling; while (n && !real(n)); return n; };
-  // wrappers that hold only this picture (and its caption) move with it
+  // wrappers that hold only this figure (and its caption) move with it
   while (node.parentNode !== root && (node.parentNode.tagName === 'FIGURE' || [...node.parentNode.childNodes].filter(real).length === 1)) node = node.parentNode;
   const parent = node.parentNode, next = beside(node, dir);
   if (parent !== root && (parent.tagName === 'P' || !next)) dir < 0 ? parent.before(node) : parent.after(node);   // leave the paragraph or box
   else if (next) dir < 0 ? next.before(node) : next.after(node);
-  else return null;
+  else return false;
   if (parent !== root && ![...parent.childNodes].some(real)) parent.remove();
-  return tpl.innerHTML;
+  return true;
 }
 
-// Moving a figure changes the page itself, so it is saved like a page edit
-async function liveMove(key, dir) {
-  if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+// Changes the page itself and saves it like a page edit. change(root) returns false if there is nothing to do.
+async function livePage(change, note, done, nothing) {
+  if (!backend) { toast('Sign in as an editor to save changes.'); return false; }
   const id = curId(), item = findItem(id);
-  if (!item) return;
+  if (!item) return false;
   const isCourse = /^c\d+$/.test(id);
   const title = sanitize(isCourse ? chTitle(item) : secTitle(item));
   const shown = ovHtml(id, isCourse ? item.intro : item.html);
+  if (title === null || sanitize(shown) === null) { toast('The editor is still loading, try again in a moment.'); return false; }
   let val = null;
   const make = latest => {
-    const moved = liveShift(latest, key, dir), html = moved === null ? null : sanitize(fixGh(moved));
-    return html === null || title === null ? null : {id, html, title, at: Date.now()};
+    const tpl = document.createElement('template');
+    tpl.innerHTML = latest;
+    if (!change(tpl.content)) return null;
+    return {id, html: sanitize(fixGh(tpl.innerHTML)), title, at: Date.now()};
   };
-  if (title === null || sanitize(shown) === null) { toast('The editor is still loading, try again in a moment.'); return; }
-  if (!make(shown)) { toast(dir < 0 ? 'The figure is already at the top.' : 'The figure is already at the bottom.'); return; }
+  if (!make(shown)) { toast(nothing); return false; }
   try {
     if (backend === 'github') {
-      await ghEdits(cur => { val = make(cur[id]?.html ?? shown); if (val) { val.by = gh.login; cur[id] = val; } }, `Move figure on ${id} (by ${gh.login})`);
+      await ghEdits(cur => { val = make(cur[id]?.html ?? shown); if (val) { val.by = gh.login; cur[id] = val; } }, `${note} on ${id} (by ${gh.login})`);
       if (val) fileEdits[id] = val;
     } else { val = make(shown); await db.doc('edits/' + id).set(val); }
-    if (!val) return;
+    if (!val) return false;
     overrides[id] = val; plain = null; refresh();
-    [...$('docBody').querySelectorAll('img')].find(i => liveKey(i) === key)?.nextElementSibling?.scrollIntoView({block: 'center'});
-    toast('Figure moved. Visitors see it after the site refreshes.', 4000);
-  } catch (err) { toast('Could not move: ' + (err.message || err), 5000); }
+    toast(done, 4000);
+    return true;
+  } catch (err) { toast('Could not save: ' + (err.message || err), 5000); return false; }
+}
+
+async function liveMove(find, dir) {
+  const ok = await livePage(root => { const n = find(root); return !!n && liveShift(root, n, dir); }, 'Move figure',
+    'Figure moved. Visitors see it after the site refreshes.', dir < 0 ? 'The figure is already at the top.' : 'The figure is already at the bottom.');
+  if (!ok) return;
+  const el = find($('docBody'));   // keep the moved figure on screen
+  (el?.tagName === 'IMG' ? el.nextElementSibling : el)?.scrollIntoView({block: 'center'});
+}
+
+// Graphs made with the graph button: edit them with the same editor, without opening "Edit this page"
+async function liveEditGraph(n) {
+  const el = liveFindGraph(n)($('docBody'));
+  let g = null; try { g = JSON.parse(el.getAttribute('data-graph') || ''); } catch (e) {}
+  const id = curId(), out = await graphDialog(isObj(g) ? g : null);
+  if (!out || curId() !== id) return;
+  await livePage(root => {
+    const t = liveFindGraph(n)(root);
+    if (!t) return false;
+    if (out.remove) t.remove(); else t.setAttribute('data-graph', JSON.stringify(out.data));
+    return true;
+  }, out.remove ? 'Remove figure' : 'Edit figure', out.remove ? 'Figure removed.' : 'Figure saved.', 'This figure is no longer on the page.');
 }
 
 function liveDialog(key, onDone) {
