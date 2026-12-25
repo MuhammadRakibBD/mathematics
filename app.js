@@ -7049,21 +7049,21 @@ const liveButton = (cls, label, fn) => {
   b.type = 'button'; b.className = cls; b.title = label; b.setAttribute('aria-label', label); b.onclick = fn;
   return b;
 };
-// The figure card holding the clicked element: the smallest box with both a canvas and the figure's title
+// The editable figure holding the clicked element: an igraph, or a .live box that matches a known figure.
+// Plain pictures and text get no button.
 function liveCard(target, root) {
   const graph = target.closest('.igraph');
   if (graph) return {el: graph, graph: [...$('docBody').querySelectorAll('.igraph')].indexOf(graph)};
-  const F = liveFigs(); if (!F) return null;
-  // every known figure, by title: does not depend on where the loader puts the picture or the figure box
+  const F = liveFigs(), live = target.closest('.live');
+  if (!F || !live) return null;
   const flatten = t => String(t).replace(/\s+/g, '');
   const known = Object.keys(F).map(k => [k, flatten(F[k]?.title || '')]).filter(x => x[1]);
-  for (let el = target; el && el !== root; el = el.parentElement) {
-    if (!el.querySelector('canvas,svg,input[type=range],select')) continue;
+  // the title may sit just outside the box, but never look in a wrapper that holds another figure
+  for (let el = live; el && el !== root && el.querySelectorAll('.live').length <= 1; el = el.parentElement) {
     const text = flatten(el.textContent), hits = known.filter(x => text.includes(x[1]));
-    if (hits.length === 1) return {el, key: hits[0][0]};
-    if (hits.length > 1) return {el, key: hits.sort((a, b) => b[1].length - a[1].length)[0][0]};
+    if (hits.length) return {el, key: hits.sort((a, b) => b[1].length - a[1].length)[0][0]};
   }
-  if (target.tagName === 'CANVAS') console.warn('Figure editor: no figure title matches this drawing.', {figuresLoaded: known.map(x => x[0]), pictures: [...$('docBody').querySelectorAll('img')].map(liveKey), box: target.parentElement?.parentElement?.outerHTML.slice(0, 600)});
+  console.warn('Figure editor: no figure title matches this box.', live);
   return null;
 }
 const liveClear = () => document.querySelectorAll('.livedots,.livemenu').forEach(n => n.remove());
