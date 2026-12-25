@@ -85,7 +85,7 @@ F['image7.webp'] = {
 
 /* 1.9 Uniform continuity: sliding ε–δ box */
 const boxSlide = (title, note, fns) => ({
-  title, note,
+  title, note, scope: {fns},
   params: [{id: 'f', label: 'Function', type: 'select', options: fns.map((f, i) => [String(i), f.n]), val: '0'}, {id: 'e', label: 'ε', min: .05, max: .8, step: .01, val: .3, fmt: f2}, {id: 'x', label: 'Box position x₀', min: 0, max: 1, step: .001, val: .9, fmt: v => (+v).toFixed(2)}],
   anim: {id: 'x', from: 1, to: 0, dur: 7000, mode: 'bounce'},
   draw(g, p) {
@@ -260,4 +260,190 @@ F['image34.webp'] = {
     return `n = ${n}: sup |fₙ − f| = ${f3(s ? 1 / n : sup)} ${(s ? 1 / n : sup) < e ? `< ε — the whole graph is inside the tube ✔` : `≥ ε — part of the graph is outside ✘`}${s ? '' : ' (for xⁿ the sup is 1 for every n: not uniform).'}`;
   }
 };
+
+  /* ================= FIGURE EDITOR =================
+     Open your page with ?edit=1 at the end of the address to edit.
+     Visitors never see the editor; they only see what is saved in SAVED below. */
+  const SAVED = /*EDITS*/null/*END*/;
+
+  const editing = /[?&]edit=1\b/.test(location.search);
+  const STORE = 'fig-edits-ch1:' + location.pathname;
+  const BAKED = JSON.stringify(SAVED);
+  const scriptURL = document.currentScript && document.currentScript.src;
+  let E = JSON.parse(BAKED) || {figs: {}, added: []};
+  if (editing) try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.baked === BAKED) E = s.edits; } catch (err) {}
+
+  const originals = {};   // untouched copies of every figure in this file
+  const KEYS = ['image1', 'image3', 'image5', 'image7', 'image11', 'image13', 'image15', 'image16', 'image18', 'image20', 'image22', 'image26', 'image28', 'image30', 'image34'].map(k => k + '.webp');
+  const copyDef = d => ({...d, params: d.params.map(p => ({...p, options: p.options && p.options.map(o => [...o])})), anim: d.anim && {...d.anim}});
+  KEYS.forEach(k => { originals[k] = copyDef(F[k]); });
+
+  function plotDef(a) {
+    return {
+      title: 'New figure', note: 'Move the sliders.',
+      params: [{id: 'a', label: 'a', min: -3, max: 3, step: .1, val: 1}, {id: 'b', label: 'b', min: .1, max: 6, step: .1, val: 2}],
+      anim: {id: 'b', from: .1, to: 6, dur: 6000, mode: 'bounce'},
+      draw(g, p) {
+        g.view(-6.3, 6.3, -3.5, 3.5); g.axes();
+        const names = Object.getOwnPropertyNames(Math);
+        try {
+          const f = new Function(...names, 'a', 'b', 'x', 'return (' + (a.formula || 'a*sin(b*x)').replace(/\^/g, '**') + ');').bind(null, ...names.map(n => Math[n]), p.a, p.b);
+          g.fn(f, C.navy, 2.5);
+          return `y = ${a.formula || 'a*sin(b*x)'}   (a = ${p.a}, b = ${p.b})`;
+        } catch (err) { return 'Formula error: ' + err.message; }
+      }
+    };
+  }
+  const compile = (code, def) => {
+    const scope = def.scope || {};
+    return new Function('LF', 'C', 'f2', 'f3', 'root', ...Object.keys(scope), `return ({${code}}).draw;`)(LF, C, f2, f3, root, ...Object.values(scope));
+  };
+
+  function build(base, e) {
+    const d = copyDef(base);
+    if (e.title !== undefined) d.title = e.title;
+    if (e.note !== undefined) d.note = e.note;
+    d.params.forEach(q => Object.assign(q, (e.params || {})[q.id]));
+    if (e.anim === false) delete d.anim; else if (e.anim) d.anim = {...d.anim, ...e.anim};
+    let draw = base.draw;
+    if (e.code) try { draw = compile(e.code, base); } catch (err) { console.error('Figure code error:', err); }
+    const pairs = (e.replace || []).filter(r => r[0]);
+    const rep = s => pairs.reduce((t, [a, b]) => t.split(a).join(b), String(s));
+    d.draw = function (g, p) {
+      const text = g.text, label = g.label;
+      g.text = (s, ...r) => text.call(g, rep(s), ...r);
+      g.label = (s, ...r) => label.call(g, rep(s), ...r);
+      try { const out = draw.call(this, g, p); return out === undefined ? out : rep(out); }
+      finally { g.text = text; g.label = label; }
+    };
+    return d;
+  }
+
+  const imgs = key => [...document.querySelectorAll('img')].filter(i => (i.getAttribute('src') || '').split(/[?#]/)[0].split('/').pop() === key);
+
+  /* Apply saved edits to the figure definitions, before the page draws them. */
+  KEYS.forEach(k => {
+    const e = E.figs[k]; if (!e) return;
+    if (e.removed) { delete F[k]; imgs(k).forEach(i => { i.style.display = 'none'; }); }
+    else F[k] = build(originals[k], e);
+  });
+  E.added.forEach(a => {
+    const base = a.from === 'plot' ? plotDef(a) : originals[a.from];
+    F[a.key] = build(base, E.figs[a.key] || {});
+    const anchor = imgs(a.after).pop();
+    if (anchor && !imgs(a.key).length) {
+      const img = anchor.cloneNode();
+      img.removeAttribute('id'); img.removeAttribute('srcset'); img.style.display = '';
+      img.setAttribute('src', anchor.getAttribute('src').replace(a.after, a.key));
+      img.alt = F[a.key].title;
+      anchor.after(img);
+    }
+  });
+
+  if (!editing) return;
+
+  /* ---------- Editor panel ---------- */
+  function panel() {
+    const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+    const box = el('div');
+    box.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:min(390px,100%);overflow:auto;background:#fff;color:#222;border-left:2px solid #1f3a5f;padding:12px;z-index:99999;font:13px/1.5 system-ui,sans-serif;box-shadow:-4px 0 14px #0002';
+    const toggle = el('button', {textContent: '✎ Edit figures', onclick: () => { box.hidden = !box.hidden; }});
+    toggle.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:100000;padding:8px 14px;background:#ffd666;color:#222;border:0;border-radius:20px;cursor:pointer';
+    const save = () => { try { localStorage.setItem(STORE, JSON.stringify({baked: BAKED, edits: E})); return true; } catch (err) { alert('This browser cannot store the edits. Use "Download updated JS" before reloading.'); return false; } };
+    const btn = (t, fn) => { const b = el('button', {textContent: t, onclick: fn}); b.style.cssText = 'margin:3px 4px 3px 0;padding:3px 9px;cursor:pointer'; return b; };
+    const input = (value, on, type = 'text') => {
+      const n = el(type === 'area' ? 'textarea' : 'input');
+      if (type !== 'area') n.type = type;
+      n.value = value ?? ''; n.style.cssText = type === 'number' ? 'width:70px' : 'width:100%;box-sizing:border-box';
+      n.oninput = () => { if (type === 'number' && n.value === '') return; on(type === 'number' ? +n.value : n.value); save(); };
+      return n;
+    };
+    const row = (label, node) => el('label', {}, el('div', {textContent: label}), node);
+    const all = () => [...KEYS, ...E.added.map(a => a.key)];
+    let key = all()[0];
+    const picker = el('select'), body = el('div');
+    picker.style.width = '100%';
+
+    function list() {
+      picker.replaceChildren(...all().map(k => el('option', {value: k, textContent: (E.figs[k]?.removed ? '(removed) ' : '') + k + ' : ' + (E.figs[k]?.title ?? (originals[k] || F[k] || originals[E.added.find(a => a.key === k).from] || {title: 'New figure'}).title)})));
+      picker.value = key;
+    }
+    function show() {
+      list(); body.replaceChildren();
+      const added = E.added.find(a => a.key === key);
+      const base = added ? (added.from === 'plot' ? plotDef(added) : originals[added.from]) : originals[key];
+      const e = E.figs[key] ??= {};
+      body.append(row('Title', input(e.title ?? base.title, v => { e.title = v; })), row('Description', input(e.note ?? base.note, v => { e.note = v; }, 'area')));
+      if (added?.from === 'plot') body.append(row('Formula (use x, a, b)', input(added.formula || 'a*sin(b*x)', v => { added.formula = v; })));
+
+      body.append(el('h4', {textContent: 'Sliders and menus'}));
+      base.params.forEach(q => {
+        const cur = () => ({...q, ...(e.params || {})[q.id]});
+        const set = (k, v) => { ((e.params ??= {})[q.id] ??= {})[k] = v; };
+        const f = el('fieldset', {}, el('legend', {textContent: q.id}), row('Label', input(cur().label, v => set('label', v))));
+        if (q.type === 'select') {
+          cur().options.forEach((o, i) => f.append(row('Choice ' + (i + 1), input(o[1], v => { const opts = cur().options.map(x => [...x]); opts[i][1] = v; set('options', opts); }))));
+        } else {
+          ['min', 'max', 'step', 'val'].forEach(k => f.append(el('label', {}, (k === 'val' ? 'default' : k) + ' ', input(cur()[k], v => set(k, v), 'number'), ' ')));
+        }
+        body.append(f);
+      });
+
+      if (base.anim) {
+        const a = {...base.anim, ...e.anim};
+        const on = el('input', {type: 'checkbox', checked: e.anim !== false, onchange: () => { if (on.checked) delete e.anim; else e.anim = false; save(); show(); }});
+        body.append(el('h4', {textContent: 'Animation'}), el('label', {}, on, ' enabled'));
+        if (e.anim !== false) ['from', 'to', 'dur'].forEach(k => body.append(el('label', {}, ' ' + (k === 'dur' ? 'duration (ms)' : k) + ' ', input(a[k], v => { (e.anim ||= {})[k] = v; }, 'number'))));
+      }
+
+      body.append(el('h4', {textContent: 'Words in the drawing and result line'}));
+      (e.replace ||= []).forEach((r, i) => body.append(el('div', {}, row('Find', input(r[0], v => { r[0] = v; })), row('Replace with', input(r[1], v => { r[1] = v; })), btn('Delete', () => { e.replace.splice(i, 1); save(); show(); }))));
+      body.append(btn('+ Add replacement', () => { e.replace.push(['', '']); save(); show(); }));
+
+      const code = input(e.code || base.draw.toString(), () => {}, 'area');
+      code.oninput = null; code.rows = 14; code.style.fontFamily = 'monospace';
+      body.append(el('h4', {textContent: 'Drawing code (colours, shapes, maths, messages)'}), code,
+        btn('Keep this code', () => { try { compile(code.value, base); e.code = code.value; save(); alert('Code kept. Press "Apply and reload".'); } catch (err) { alert('Code error: ' + err.message); } }),
+        btn('Original code', () => { delete e.code; save(); show(); }));
+    }
+    const add = from => {
+      let n = 1; while (all().includes(`new${n}.webp`)) n++;
+      const k = `new${n}.webp`, cur = E.added.find(a => a.key === key);
+      const after = E.figs[key]?.removed ? KEYS.find(x => !E.figs[x]?.removed) : key;
+      E.added.push({key: k, from: from === 'copy' ? (cur ? cur.from : key) : 'plot', formula: from === 'copy' ? cur?.formula : undefined, after});
+      if (from === 'copy') E.figs[k] = JSON.parse(JSON.stringify({...E.figs[key], removed: false}));
+      key = k; save(); show();
+    };
+    const remove = () => {
+      const i = E.added.findIndex(a => a.key === key);
+      if (i < 0) { (E.figs[key] ??= {}).removed = !E.figs[key].removed; }
+      else {
+        const gone = E.added.splice(i, 1)[0];
+        E.added.forEach(a => { if (a.after === gone.key) a.after = gone.after; });
+        delete E.figs[key]; key = KEYS[0];
+      }
+      save(); show();
+    };
+    async function download() {
+      const json = JSON.stringify(E).replace(/</g, '\\u003c');
+      try {
+        const res = await fetch(scriptURL, {cache: 'no-store'}); if (!res.ok) throw new Error(res.status);
+        const src = (await res.text()).replace(/\/\*EDITS\*\/[\s\S]*?\/\*END\*\//, () => '/*EDITS*/' + json + '/*END*/');
+        const a = el('a', {href: URL.createObjectURL(new Blob([src], {type: 'text/javascript'})), download: scriptURL.split(/[?#]/)[0].split('/').pop()});
+        document.body.append(a); a.click(); a.remove();
+      } catch (err) {
+        prompt('Could not read this script file. Copy this text and put it between /*EDITS*/ and /*END*/ in the JS file:', json);
+      }
+    }
+    picker.onchange = () => { key = picker.value; show(); };
+    box.append(el('b', {textContent: 'Figure editor'}), picker,
+      btn('Remove / restore', remove), btn('Duplicate', () => add('copy')), btn('+ New formula figure', () => add('plot')), el('br'),
+      btn('Apply and reload', () => { if (save()) location.reload(); }), btn('Download updated JS', download),
+      btn('Discard my edits', () => { if (confirm('Discard all edits not yet saved in the JS file?')) { try { localStorage.removeItem(STORE); } catch (err) {} location.reload(); } }),
+      body);
+    box.hidden = true;
+    document.body.append(box, toggle);
+    show();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', panel); else panel();
 })();
