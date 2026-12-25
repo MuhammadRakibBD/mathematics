@@ -7040,7 +7040,7 @@ const liveHide = root => root.querySelectorAll('img').forEach(i => { if (liveDat
   const st = document.createElement('style');
   st.textContent = '.livedots,.liveitem,.livegone{border:1px solid rgba(120,130,150,.5);border-radius:8px;background:#fff;color:#1c2633;cursor:pointer;font:600 13px system-ui,sans-serif}' +
     '.livedots{position:absolute;top:6px;right:6px;z-index:5;width:32px;height:32px;min-height:0!important;padding:0!important;font-size:20px;line-height:1}.livedots::after{content:"\\22EE"}' +
-    '.liveitem{position:absolute;top:42px;right:6px;z-index:6;padding:8px 14px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}.liveitem::after{content:"\\270E  Edit figure"}' +
+    '.livemenu{position:absolute;top:42px;right:6px;z-index:6;display:flex;flex-direction:column;gap:2px;box-shadow:0 4px 14px rgba(0,0,0,.18);border-radius:8px;background:#fff}.liveitem{padding:8px 14px;white-space:nowrap;text-align:left}.liveitem[data-m=edit]::after{content:"\\270E  Edit figure"}.liveitem[data-m=up]::after{content:"\\2191  Move up"}.liveitem[data-m=down]::after{content:"\\2193  Move down"}' +
     '.livegone{display:block;margin:10px 0 4px auto;padding:6px 12px}.livegone::after{content:"\\22EE  Removed figure (click to restore)"}';
   document.head.appendChild(st);
 }
@@ -7060,18 +7060,28 @@ function liveCard(target, root) {
   }
   return null;
 }
-const liveClear = () => document.querySelectorAll('.livedots,.liveitem').forEach(n => n.remove());
+const liveClear = () => document.querySelectorAll('.livedots,.livemenu').forEach(n => n.remove());
 document.addEventListener('click', ev => {
-  if (ev.target.closest('.livedots,.liveitem,.dlg')) return;
+  if (ev.target.closest('.livedots,.livemenu,.dlg')) return;
   const root = $('docBody'), hit = canEdit && !editing && root && root.contains(ev.target) ? liveCard(ev.target, root) : null;
-  if (hit && hit.el.querySelector(':scope > .livedots')) { hit.el.querySelector(':scope > .liveitem')?.remove(); return; }
+  if (hit && hit.el.querySelector(':scope > .livedots')) { hit.el.querySelector(':scope > .livemenu')?.remove(); return; }
   liveClear();
   if (!hit) return;
   if (getComputedStyle(hit.el).position === 'static') hit.el.style.position = 'relative';
   hit.el.appendChild(liveButton('livedots', 'Figure options', () => {
-    const open = hit.el.querySelector(':scope > .liveitem');
+    const open = hit.el.querySelector(':scope > .livemenu');
     if (open) { open.remove(); return; }
-    hit.el.appendChild(liveButton('liveitem', 'Edit figure', () => { liveClear(); liveTrap(hit.key); liveDialog(hit.key, () => refresh()); }));
+    const menu = document.createElement('div');
+    menu.className = 'livemenu';
+    for (const [m, label, fn] of [
+      ['edit', 'Edit figure', () => { liveTrap(hit.key); liveDialog(hit.key, () => refresh()); }],
+      ['up', 'Move up', () => liveMove(hit.key, -1)],
+      ['down', 'Move down', () => liveMove(hit.key, 1)]]) {
+      const item = liveButton('liveitem', label, () => { liveClear(); fn(); });
+      item.dataset.m = m;
+      menu.appendChild(item);
+    }
+    hit.el.appendChild(menu);
   }));
 }, true);
 // A removed figure has nothing to click, so editors get a restore button in its place
@@ -7099,12 +7109,81 @@ async function liveSave(key, edit) {
   overrides._live = val;
 }
 
+// A title bar that moves the panel with a mouse or a finger
+function liveDraggable(box) {
+  const bar = document.createElement('div');
+  bar.className = 'livedrag';
+  bar.textContent = '✥ Drag to move';
+  bar.style.cssText = 'position:sticky;top:0;z-index:1;margin:0 -8px;padding:10px 8px;background:#1f3a5f;color:#fff;border-radius:8px;cursor:move;touch-action:none;user-select:none;font:600 13px system-ui,sans-serif';
+  box.appendChild(bar);
+  const place = (x, y) => {
+    box.style.left = Math.max(0, Math.min(x, innerWidth - box.offsetWidth)) + 'px';
+    box.style.top = Math.max(0, Math.min(y, innerHeight - 60)) + 'px';
+  };
+  place(innerWidth - Math.min(380, innerWidth * .94) - 12, 80);
+  let from = null;
+  bar.onpointerdown = e => { const r = box.getBoundingClientRect(); from = [e.clientX - r.left, e.clientY - r.top]; bar.setPointerCapture(e.pointerId); e.preventDefault(); };
+  bar.onpointermove = e => { if (from) place(e.clientX - from[0], e.clientY - from[1]); };
+  bar.onpointerup = bar.onpointercancel = () => { from = null; };
+}
+
+// Moves a figure's picture one block up (-1) or down (1) in the page HTML. Returns null at the start or end.
+function liveShift(html, key, dir) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const root = tpl.content;
+  let node = [...root.querySelectorAll('img')].find(i => liveKey(i) === key);
+  if (!node) return null;
+  const real = n => n && (n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+  const beside = (n, d) => { do n = d < 0 ? n.previousSibling : n.nextSibling; while (n && !real(n)); return n; };
+  // wrappers that hold only this picture (and its caption) move with it
+  while (node.parentNode !== root && (node.parentNode.tagName === 'FIGURE' || [...node.parentNode.childNodes].filter(real).length === 1)) node = node.parentNode;
+  const parent = node.parentNode, next = beside(node, dir);
+  if (parent !== root && (parent.tagName === 'P' || !next)) dir < 0 ? parent.before(node) : parent.after(node);   // leave the paragraph or box
+  else if (next) dir < 0 ? next.before(node) : next.after(node);
+  else return null;
+  if (parent !== root && ![...parent.childNodes].some(real)) parent.remove();
+  return tpl.innerHTML;
+}
+
+// Moving a figure changes the page itself, so it is saved like a page edit
+async function liveMove(key, dir) {
+  if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+  const id = curId(), item = findItem(id);
+  if (!item) return;
+  const isCourse = /^c\d+$/.test(id);
+  const title = sanitize(isCourse ? chTitle(item) : secTitle(item));
+  const shown = ovHtml(id, isCourse ? item.intro : item.html);
+  let val = null;
+  const make = latest => {
+    const moved = liveShift(latest, key, dir), html = moved === null ? null : sanitize(fixGh(moved));
+    return html === null || title === null ? null : {id, html, title, at: Date.now()};
+  };
+  if (title === null || sanitize(shown) === null) { toast('The editor is still loading, try again in a moment.'); return; }
+  if (!make(shown)) { toast(dir < 0 ? 'The figure is already at the top.' : 'The figure is already at the bottom.'); return; }
+  try {
+    if (backend === 'github') {
+      await ghEdits(cur => { val = make(cur[id]?.html ?? shown); if (val) { val.by = gh.login; cur[id] = val; } }, `Move figure on ${id} (by ${gh.login})`);
+      if (val) fileEdits[id] = val;
+    } else { val = make(shown); await db.doc('edits/' + id).set(val); }
+    if (!val) return;
+    overrides[id] = val; plain = null; refresh();
+    [...$('docBody').querySelectorAll('img')].find(i => liveKey(i) === key)?.nextElementSibling?.scrollIntoView({block: 'center'});
+    toast('Figure moved. Visitors see it after the site refreshes.', 4000);
+  } catch (err) { toast('Could not move: ' + (err.message || err), 5000); }
+}
+
 function liveDialog(key, onDone) {
   const orig = liveRecs.get(key)?.orig;
   if (!orig) { toast('This figure has not loaded yet. Reload the page and try again.', 5000); return; }
   const e = JSON.parse(JSON.stringify(liveData()[key] || {}));
-  const d = modal('<div role="dialog" aria-modal="true" style="max-height:85vh;overflow:auto;width:min(520px,92vw);text-align:left"></div>');
+  document.querySelectorAll('.livepanel').forEach(n => n.remove());
+  const d = modal('<div role="dialog" aria-label="Edit figure"></div>');
+  d.classList.add('livepanel');
+  d.style.cssText = 'background:transparent;pointer-events:none';   // the page stays visible and usable
   const box = d.firstChild;
+  box.style.cssText = 'pointer-events:auto;position:fixed;margin:0;box-sizing:border-box;width:min(380px,94vw);max-height:70vh;overflow:auto;text-align:left;padding-top:0;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+  liveDraggable(box);
   const el = (tag, text, css) => { const n = document.createElement(tag); if (text) n.textContent = text; if (css) n.style.cssText = css; return n; };
   const head = t => box.appendChild(el('h4', t, 'margin:12px 0 4px'));
   const field = (label, value, type, parent = box) => {
