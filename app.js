@@ -7122,8 +7122,8 @@ async function liveSave(key, edit) {
 function liveDraggable(box) {
   const bar = document.createElement('div');
   bar.className = 'livedrag';
-  bar.textContent = ' ';
-  bar.style.cssText = 'position:sticky;top:0;z-index:1;margin:0 -8px;padding:10px 8px;background:#1f3a5f;color:#fff;border-radius:8px;cursor:move;touch-action:none;user-select:none;font:600 13px system-ui,sans-serif';
+  bar.textContent = 'Edit ';
+
   box.appendChild(bar);
   const place = (x, y) => {
     box.style.left = Math.max(0, Math.min(x, innerWidth - box.offsetWidth)) + 'px';
