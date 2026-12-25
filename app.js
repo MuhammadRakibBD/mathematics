@@ -6986,8 +6986,8 @@ G_PRESETS.tf = [
 
 /* ==========================================================================
    16k. EDITING THE CHAPTER FIGURES (the LF figures that replace pictures)
-   A signed-in editor sees an "Edit figure" button
-   beside each figure on the normal page (not in "Edit this page" mode). Changes are saved with the other edits under
+   A signed-in editor clicks a figure on the
+   normal page to show a three-dot button with "Edit figure". Changes are saved with the other edits under
    "_live" and are applied on top of the figure code, which stays unchanged.
    Only text and numbers are saved: no code.
    ========================================================================== */
@@ -7034,25 +7034,54 @@ const liveApply = () => Object.keys(liveData()).forEach(liveTrap);
 // Visitors: hide the picture of a figure the editor removed
 const liveHide = root => root.querySelectorAll('img').forEach(i => { if (liveData()[liveKey(i)]?.removed) i.style.display = 'none'; });
 
-// Signed-in editors: a button beside each figure on the normal page, where the figure is running.
-// The label is drawn by CSS, so it adds no page text (highlight positions stay the same).
+// Signed-in editors: click a figure to show a three-dot button in its corner.
+// Labels are drawn by CSS, so they add no page text (highlight positions stay the same).
 {
   const st = document.createElement('style');
-  st.textContent = '.liveedit{display:block;margin:10px 0 4px auto;padding:6px 14px;border:0;border-radius:8px;background:#1f9d55;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer}' +
-    '.liveedit::after{content:"✎ Edit figure"}.liveedit.gone::after{content:"✎ Removed figure (click to restore)"}';
+  st.textContent = '.livedots,.liveitem,.livegone{border:1px solid rgba(120,130,150,.5);border-radius:8px;background:#fff;color:#1c2633;cursor:pointer;font:600 13px system-ui,sans-serif}' +
+    '.livedots{position:absolute;top:6px;right:6px;z-index:5;width:32px;height:32px;min-height:0!important;padding:0!important;font-size:20px;line-height:1}.livedots::after{content:"\\22EE"}' +
+    '.liveitem{position:absolute;top:42px;right:6px;z-index:6;padding:8px 14px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}.liveitem::after{content:"\\270E  Edit figure"}' +
+    '.livegone{display:block;margin:10px 0 4px auto;padding:6px 12px}.livegone::after{content:"\\22EE  Removed figure (click to restore)"}';
   document.head.appendChild(st);
 }
+const liveButton = (cls, label, fn) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = cls; b.title = label; b.setAttribute('aria-label', label); b.onclick = fn;
+  return b;
+};
+// The figure card holding the clicked element: the smallest box with both a canvas and the figure's title
+function liveCard(target, root) {
+  const F = liveFigs(); if (!F) return null;
+  const keys = [...new Set([...root.querySelectorAll('img')].map(liveKey))];
+  for (let el = target; el && el !== root; el = el.parentElement) {
+    if (!el.querySelector('canvas')) continue;
+    const key = keys.find(k => F[k] && F[k].title && el.textContent.includes(F[k].title));
+    if (key) return {el, key};
+  }
+  return null;
+}
+const liveClear = () => document.querySelectorAll('.livedots,.liveitem').forEach(n => n.remove());
+document.addEventListener('click', ev => {
+  if (ev.target.closest('.livedots,.liveitem,.dlg')) return;
+  const root = $('docBody'), hit = canEdit && !editing && root && root.contains(ev.target) ? liveCard(ev.target, root) : null;
+  if (hit && hit.el.querySelector(':scope > .livedots')) { hit.el.querySelector(':scope > .liveitem')?.remove(); return; }
+  liveClear();
+  if (!hit) return;
+  if (getComputedStyle(hit.el).position === 'static') hit.el.style.position = 'relative';
+  hit.el.appendChild(liveButton('livedots', 'Figure options', () => {
+    const open = hit.el.querySelector(':scope > .liveitem');
+    if (open) { open.remove(); return; }
+    hit.el.appendChild(liveButton('liveitem', 'Edit figure', () => { liveClear(); liveTrap(hit.key); liveDialog(hit.key, () => refresh()); }));
+  }));
+}, true);
+// A removed figure has nothing to click, so editors get a restore button in its place
 function liveButtons(root) {
-  const F = liveFigs(); if (!F || !root || !canEdit) return;
+  if (!root || !canEdit) return;
   for (const img of [...root.querySelectorAll('img')]) {
     const key = liveKey(img);
-    if (!liveData()[key] && !F[key]) continue;
+    if (!liveData()[key]?.removed) continue;
     liveTrap(key);
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'liveedit' + (liveData()[key]?.removed ? ' gone' : '');
-    b.title = 'Edit this figure'; b.setAttribute('aria-label', 'Edit this figure');
-    b.onclick = () => liveDialog(key, () => refresh());
-    img.before(b);
+    img.before(liveButton('livegone', 'Restore removed figure', () => liveDialog(key, () => refresh())));
   }
 }
 
