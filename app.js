@@ -26,6 +26,7 @@
    16f. Font switch (original font / Times New Roman, for all visitors)
    16g. Colour themes (original blue / maroon, for all visitors)
    16h. TRANSFORMATIONS (fourth kind of interactive figure, k: 'tf')
+   16k. Editing the chapter figures (LF figures)
    17. Start-up
    ========================================================================== */
 {
@@ -969,9 +970,11 @@ function page(c, s) {
     <nav class="pn">${prev ? `<a href="#${prev.id}"><small>Previous</small>${clean(secShort(prev))}</a>` : ''}${next ? `<a class="r" href="#${next.id}"><small>Next</small>${clean(secShort(next))}</a>` : ''}</nav></div></div>`;
 
   sizeImgs(); wrapTables(); wrapMath(); fitTools(); applyZoom(); paintBars();
+  liveApply();
   if (window.LiveFigures) { if (!isEd) LiveFigures.mount($('docBody'), id); else LiveFigures.unmount(); }
+  if (!isEd) liveHide($('docBody'));
   mountGraphs($('docBody'), isEd);
-  if (isEd && !srcMode) initEditor($('docBody'));
+  if (isEd && !srcMode) { initEditor($('docBody')); liveEditorBar($('docBody')); }
 }
 
 // ---------- editor toolbar ----------
@@ -6978,6 +6981,173 @@ G_PRESETS.tf = [
   ex('Group: units mod n, U(n)', 'cayley: units, n', {n: [8, 2, 24]});
   ex('Ring and field: Z_n multiplication', 'ring: n', {n: [6, 2, 20]});
   ex('Homomorphism, kernel and image', 'hom: n, m, g', {n: [12, 1, 36], m: [4, 1, 36], g: [1, 0, 36]});
+}
+
+/* ==========================================================================
+   16k. EDITING THE CHAPTER FIGURES (the LF figures that replace pictures)
+   A signed-in editor opens a page with "Edit this page"; a bar above the text
+   lists its interactive figures. Changes are saved with the other edits under
+   "_live" and are applied on top of the figure code, which stays unchanged.
+   Only text and numbers are saved: no code.
+   ========================================================================== */
+const liveRecs = new Map();   // picture file name -> {orig: the figure as written in its script}
+const liveData = () => (isObj(overrides._live) && isObj(overrides._live.figs)) ? overrides._live.figs : {};
+const liveFigs = () => (typeof LF !== 'undefined' && LF && LF.fig) ? LF.fig : null;
+const liveKey = img => String(img.dataset.gh || img.getAttribute('src') || '').split(/[?#]/)[0].split('/').pop();
+
+function liveBuild(orig, e) {
+  const d = {...orig};
+  if (typeof e.title === 'string') d.title = e.title;
+  if (typeof e.note === 'string') d.note = e.note;
+  d.params = (orig.params || []).map(q => ({...q, ...((e.params || {})[q.id] || {})}));
+  if (e.anim === false) delete d.anim; else if (e.anim && orig.anim) d.anim = {...orig.anim, ...e.anim};
+  const pairs = (e.replace || []).filter(r => r[0]);
+  if (pairs.length) {
+    const rep = s => pairs.reduce((t, [a, b]) => t.split(a).join(b), String(s));
+    d.draw = function (g, p) {   // swap words drawn in the picture and in the result line
+      const text = g.text, label = g.label;
+      g.text = (s, ...r) => text.call(g, rep(s), ...r);
+      g.label = (s, ...r) => label.call(g, rep(s), ...r);
+      try { const out = orig.draw.call(this, g, p); return out === undefined ? out : rep(out); }
+      finally { g.text = text; g.label = label; }
+    };
+  }
+  return d;
+}
+
+// Makes LF.fig[key] return the edited figure. Works whether the figure script has loaded yet or not.
+function liveTrap(key) {
+  const F = liveFigs();
+  if (!F || liveRecs.has(key)) return;
+  const rec = {orig: F[key]};
+  Object.defineProperty(F, key, {configurable: true, enumerable: true,
+    set: v => { rec.orig = v; },
+    get: () => {
+      const e = liveData()[key];
+      if (!rec.orig || !e) return rec.orig;
+      return e.removed ? undefined : liveBuild(rec.orig, e);
+    }});
+  liveRecs.set(key, rec);
+}
+const liveApply = () => Object.keys(liveData()).forEach(liveTrap);
+// Visitors: hide the picture of a figure the editor removed
+const liveHide = root => root.querySelectorAll('img').forEach(i => { if (liveData()[liveKey(i)]?.removed) i.style.display = 'none'; });
+
+// Edit mode: a bar above the text, outside the editable area so it is never saved into the page
+function liveEditorBar(root) {
+  const F = liveFigs(); if (!F || !root) return;
+  const keys = [...new Set([...root.querySelectorAll('img')].map(liveKey))].filter(k => liveData()[k] || F[k]);
+  if (!keys.length) return;
+  const bar = document.createElement('div');
+  bar.className = 'livebar';
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding:8px;border:1px dashed #1f9d55;border-radius:8px';
+  bar.innerHTML = '<b style="font-size:13px">Interactive figures:</b>';
+  for (const key of keys) {
+    liveTrap(key);
+    const b = document.createElement('button');
+    const label = () => { const e = liveData()[key]; b.textContent = '✎ ' + (e?.removed ? '(removed) ' : '') + (e?.title ?? liveRecs.get(key)?.orig?.title ?? key); };
+    b.type = 'button'; b.className = 'btn'; label();
+    b.onclick = () => liveDialog(key, label);
+    bar.appendChild(b);
+  }
+  root.before(bar);
+}
+
+async function liveSave(key, edit) {
+  const figs = JSON.parse(JSON.stringify(liveData()));
+  const put = all => { if (edit) all[key] = edit; else delete all[key]; return {id: '_live', figs: all, at: Date.now()}; };
+  let val;
+  if (backend === 'github') {
+    await ghEdits(cur => { val = put((cur._live && cur._live.figs) || {}); cur._live = val; }, `Edit figure ${key} (by ${gh.login})`);
+    fileEdits._live = val;
+  } else {
+    val = put(figs);
+    await db.doc('edits/_live').set(val);
+  }
+  overrides._live = val;
+}
+
+function liveDialog(key, onDone) {
+  const orig = liveRecs.get(key)?.orig;
+  if (!orig) { toast('This figure has not loaded yet. Open the page outside edit mode once, then try again.', 5000); return; }
+  const e = JSON.parse(JSON.stringify(liveData()[key] || {}));
+  const d = modal('<div role="dialog" aria-modal="true" style="max-height:85vh;overflow:auto;width:min(520px,92vw);text-align:left"></div>');
+  const box = d.firstChild;
+  const el = (tag, text, css) => { const n = document.createElement(tag); if (text) n.textContent = text; if (css) n.style.cssText = css; return n; };
+  const head = t => box.appendChild(el('h4', t, 'margin:12px 0 4px'));
+  const field = (label, value, type, parent = box) => {
+    const wrap = el('label', label, 'display:block;font-size:13px;margin:4px 0');
+    const n = el(type === 'area' ? 'textarea' : 'input', '', TA);
+    if (type === 'area') n.rows = 3; else n.type = type || 'text';
+    if (type === 'number') n.step = 'any';
+    n.value = value ?? ''; wrap.appendChild(n); parent.appendChild(wrap); return n;
+  };
+  const check = (label, on) => { const wrap = el('label', '', 'display:block;font-size:14px;margin:4px 0'), n = el('input'); n.type = 'checkbox'; n.checked = on; wrap.append(n, ' ' + label); box.appendChild(wrap); return n; };
+  const readers = [];   // each one copies a field into the edit when Save is pressed
+  const changed = (obj, k, input, was, asNumber) => readers.push(() => {
+    const v = asNumber ? (input.value === '' ? was : +input.value) : input.value;
+    if (v === was) delete obj[k]; else obj[k] = v;
+  });
+
+  head('Texts');
+  changed(e, 'title', field('Title', e.title ?? orig.title), orig.title);
+  changed(e, 'note', field('Description', e.note ?? orig.note, 'area'), orig.note);
+
+  head('Sliders and menus');
+  const params = e.params || {};
+  for (const q of orig.params || []) {
+    const set = params[q.id] = params[q.id] || {}, cur = {...q, ...set};
+    const fs = el('fieldset', '', 'border:1px solid #ccc;border-radius:8px;margin:6px 0');
+    fs.appendChild(el('legend', q.id)); box.appendChild(fs);
+    changed(set, 'label', field('Label', cur.label, 'text', fs), q.label);
+    if (q.type === 'select') {
+      const inputs = cur.options.map((o, i) => field('Choice ' + (i + 1), o[1], 'text', fs));
+      readers.push(() => { const opts = q.options.map((o, i) => [o[0], inputs[i].value]); if (opts.every((o, i) => o[1] === q.options[i][1])) delete set.options; else set.options = opts; });
+    } else {
+      for (const [k, name] of [['min', 'Minimum'], ['max', 'Maximum'], ['step', 'Step'], ['val', 'Starting value']]) changed(set, k, field(name, cur[k], 'number', fs), q[k], true);
+    }
+  }
+
+  let animOn, anim;
+  if (orig.anim) {
+    head('Animation');
+    animOn = check('Play button', e.anim !== false);
+    anim = {...(e.anim || {})};
+    const cur = {...orig.anim, ...anim};
+    for (const [k, name] of [['from', 'From'], ['to', 'To'], ['dur', 'Duration (ms)']]) changed(anim, k, field(name, cur[k], 'number'), orig.anim[k], true);
+  }
+
+  head('Words inside the picture and result line');
+  const rows = el('div'), pairs = [];
+  const addPair = (a = '', b = '') => { const r = el('div', '', 'display:flex;gap:8px'); pairs.push([field('Find', a, 'text', r), field('Replace with', b, 'text', r)]); rows.appendChild(r); };
+  (e.replace || []).forEach(r => addPair(r[0], r[1]));
+  const more = el('button', '+ Add replacement'); more.type = 'button'; more.className = 'btn'; more.onclick = () => addPair();
+  box.append(rows, more);
+
+  head('Remove');
+  const gone = check('Remove this figure from the website', !!e.removed);
+
+  const foot = el('div', '', 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px');
+  const button = (t, cls, fn) => { const b = el('button', t); b.type = 'button'; b.className = cls; b.onclick = fn; foot.appendChild(b); return b; };
+  const commitFig = async (edit, btn) => {
+    if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+    btn.disabled = true;
+    try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved. It updates when you save or cancel the page edit.', 5000); }
+    catch (err) { btn.disabled = false; toast('Could not save: ' + (err.message || err), 5000); }
+  };
+  const reset = button('Restore original', 'btn', async () => { if (await confirmYes('Restore this figure to its original form? Type YES to confirm.')) commitFig(null, reset); });
+  button('Cancel', 'btn', () => d.remove());
+  const ok = button('Save figure', 'btn pri', () => {
+    readers.forEach(r => r());
+    for (const id of Object.keys(params)) if (!Object.keys(params[id]).length) delete params[id];
+    if (Object.keys(params).length) e.params = params; else delete e.params;
+    if (orig.anim) { if (!animOn.checked) e.anim = false; else if (Object.keys(anim).length) e.anim = anim; else delete e.anim; }
+    e.replace = pairs.map(([a, b]) => [a.value, b.value]).filter(r => r[0]);
+    if (!e.replace.length) delete e.replace;
+    if (gone.checked) e.removed = true; else delete e.removed;
+    commitFig(Object.keys(e).length ? e : null, ok);
+  });
+  box.appendChild(foot);
 }
 
 /* ==========================================================================
