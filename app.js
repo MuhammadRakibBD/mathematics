@@ -6996,23 +6996,60 @@ const liveData = () => (isObj(overrides._live) && isObj(overrides._live.figs)) ?
 const liveFigs = () => (typeof LF !== 'undefined' && LF && LF.fig) ? LF.fig : null;
 const liveKey = img => String(img.dataset.gh || img.getAttribute('src') || '').split(/[?#]/)[0].split('/').pop();
 
-function liveBuild(orig, e) {
+const liveColours = new Map();   // figure -> colours seen while it was drawn
+// Runs a figure's drawing code with the saved style applied to everything it paints on the canvas
+function liveStyled(key, style, run) {
+  const proto = CanvasRenderingContext2D.prototype, keep = {}, seen = liveColours.get(key) || new Set(), canvases = new Set();
+  liveColours.set(key, seen);
+  const patch = (prop, change) => {
+    const own = keep[prop] = Object.getOwnPropertyDescriptor(proto, prop);
+    Object.defineProperty(proto, prop, {...own, set(v) { canvases.add(this.canvas); change.call(this, v, own); }});
+  };
+  const colour = function (v, own) {
+    own.set.call(this, v);
+    const now = own.get.call(this);   // the browser writes it as #rrggbb or rgba(r, g, b, a)
+    if (typeof now !== 'string') return;   // gradients and patterns stay as they are
+    const m = now.match(/[\d.]+/g);
+    const hex = now[0] === '#' ? now : '#' + m.slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('');
+    seen.add(hex);
+    const to = style.colors?.[hex];
+    if (!to) return;
+    const rgb = [1, 3, 5].map(i => parseInt(to.slice(i, i + 2), 16));
+    own.set.call(this, now[0] === '#' ? to : `rgba(${rgb.join(',')},${m[3]})`);
+  };
+  patch('fillStyle', colour); patch('strokeStyle', colour);
+  patch('lineWidth', function (v, own) { own.set.call(this, v * (style.line || 1)); });
+  patch('font', function (v, own) { own.set.call(this, String(v).replace(/([\d.]+)px/, (_, n) => n * (style.font || 1) + 'px')); });
+  try { return run(); }
+  finally {
+    for (const prop in keep) Object.defineProperty(proto, prop, keep[prop]);
+    for (const c of canvases) {
+      if (style.bg) c.style.background = style.bg;
+      const card = style.width && c.closest('.live');
+      if (card) { card.style.maxWidth = style.width + '%'; card.style.marginInline = 'auto'; c.style.maxWidth = '100%'; c.style.height = 'auto'; }
+    }
+  }
+}
+
+function liveBuild(orig, e, key) {
   const d = {...orig};
   if (typeof e.title === 'string') d.title = e.title;
   if (typeof e.note === 'string') d.note = e.note;
   d.params = (orig.params || []).map(q => ({...q, ...((e.params || {})[q.id] || {})}));
   if (e.anim === false) delete d.anim; else if (e.anim && orig.anim) d.anim = {...orig.anim, ...e.anim};
   const pairs = (e.replace || []).filter(r => r[0]);
-  if (pairs.length) {
-    const rep = s => pairs.reduce((t, [a, b]) => t.split(a).join(b), String(s));
-    d.draw = function (g, p) {   // swap words drawn in the picture and in the result line
-      const text = g.text, label = g.label;
-      g.text = (s, ...r) => text.call(g, rep(s), ...r);
-      g.label = (s, ...r) => label.call(g, rep(s), ...r);
-      try { const out = orig.draw.call(this, g, p); return out === undefined ? out : rep(out); }
-      finally { g.text = text; g.label = label; }
-    };
-  }
+  const rep = t => pairs.reduce((out, [x, y]) => out.split(x).join(y), String(t));
+  if (orig.draw) d.draw = function (g, p) {
+    const text = g.text, label = g.label;
+    if (pairs.length) {   // swap words drawn in the picture and in the result line
+      g.text = (t, ...r) => text.call(g, rep(t), ...r);
+      g.label = (t, ...r) => label.call(g, rep(t), ...r);
+    }
+    try {
+      const out = liveStyled(key, e.style || {}, () => orig.draw.call(this, g, p));
+      return out === undefined || !pairs.length ? out : rep(out);
+    } finally { if (pairs.length) { g.text = text; g.label = label; } }
+  };
   return d;
 }
 
@@ -7025,8 +7062,9 @@ function liveTrap(key) {
     set: v => { rec.orig = v; },
     get: () => {
       const e = liveData()[key];
-      if (!rec.orig || !e) return rec.orig;
-      return e.removed ? undefined : liveBuild(rec.orig, e);
+      if (!rec.orig) return rec.orig;
+      if (!e) return canEdit ? liveBuild(rec.orig, {}, key) : rec.orig;   // editors: note the colours used
+      return e.removed ? undefined : liveBuild(rec.orig, e, key);
     }});
   liveRecs.set(key, rec);
 }
@@ -7083,7 +7121,7 @@ document.addEventListener('click', ev => {
     menu.className = 'livemenu';
     const find = isGraph ? liveFindGraph(hit.graph) : liveFindImg(hit.key);
     for (const [m, label, fn] of [
-      ['edit', 'Edit figure', () => { if (isGraph) liveEditGraph(hit.graph); else { liveTrap(hit.key); liveDialog(hit.key, () => refresh()); } }],
+      ['edit', 'Edit figure', () => { if (isGraph) liveEditGraph(hit.graph); else { liveTrap(hit.key); refresh(); liveDialog(hit.key, () => refresh()); } }],
       ['up', 'Move up', () => liveMove(find, -1)],
       ['down', 'Move down', () => liveMove(find, 1)]]) {
       const item = liveButton('liveitem', label, () => { liveClear(); fn(); });
@@ -7235,7 +7273,7 @@ function liveDialog(key, onDone) {
   const orig = liveRecs.get(key)?.orig;
   if (!orig) { toast('This figure has not loaded yet. Reload the page and try again.', 5000); return; }
   const saved = JSON.parse(JSON.stringify(liveData()[key] || {}));
-  document.querySelectorAll('.livepanel').forEach(n => n.remove());
+  document.querySelectorAll('.livepanel').forEach(n => { n.undo?.(); n.remove(); });
   liveStyle();
   const d = modal('<div class="lp" role="dialog" aria-label="Edit figure"></div>');
   d.classList.add('livepanel');
@@ -7327,6 +7365,42 @@ function liveDialog(key, onDone) {
     readers.push(draft => { if (!on.checked) draft.anim = false; });
   }
 
+  // Style: size, thickness and every colour the figure draws with
+  const look = tab('Style');
+  const style = JSON.parse(JSON.stringify(saved.style || {}));
+  const setStyle = (k, v, normal) => { if (v === normal) delete style[k]; else style[k] = v; };
+  const slider = (label, k, min, max, step, normal) => {
+    const n = field(look, label, style[k] ?? normal, 'range'), out = el('span');
+    Object.assign(n, {min, max, step}); n.value = style[k] ?? normal;
+    const show = () => out.textContent = ' ' + n.value + (k === 'width' ? '%' : '×');
+    n.before(out); show();
+    n.oninput = () => { setStyle(k, +n.value, normal); show(); };
+  };
+  slider('Figure width', 'width', 30, 100, 5, 100);
+  slider('Line thickness', 'line', 0.5, 3, 0.25, 1);
+  slider('Text size', 'font', 0.7, 2, 0.1, 1);
+  const picker = (parent, label, value, pick) => {
+    const n = field(parent, label, value, 'color'); n.oninput = () => pick(n.value); return n;
+  };
+  picker(look, 'Background', style.bg || '#ffffff', v => style.bg = v);
+  look.appendChild(el('p', 'lp-hint', 'Colours used in this figure. Pick a new one to replace it.'));
+  const swatches = el('div', 'lp-grid'); look.appendChild(swatches);
+  const showColours = () => {
+    const all = new Set([...(liveColours.get(key) || []), ...Object.keys(style.colors || {})]);
+    swatches.textContent = all.size ? '' : 'No colours found yet. Move a slider on the figure, then open this tab again.';
+    for (const from of all) picker(swatches, from, style.colors?.[from] || from, v => {
+      const map = style.colors ||= {};
+      if (v === from) delete map[from]; else map[from] = v;
+      if (!Object.keys(map).length) delete style.colors;
+    });
+  };
+  tabs.lastChild.addEventListener('click', showColours);
+  look.appendChild(btn('Reset style', '', () => {
+    Object.keys(style).forEach(k => delete style[k]);
+    look.querySelectorAll('input[type=range]').forEach((n, i) => { n.value = [100, 1, 1][i]; n.previousSibling.textContent = ''; });
+    showColours(); update(); preview();
+  }));
+
   // Word replacements
   const words = tab('Words');
   words.appendChild(el('p', 'lp-hint', 'Change words drawn inside the picture and in the result line.'));
@@ -7354,6 +7428,7 @@ function liveDialog(key, onDone) {
   const collect = () => {
     const e = JSON.parse(JSON.stringify(saved));
     if (e.anim === false) delete e.anim;
+    if (Object.keys(style).length) e.style = JSON.parse(JSON.stringify(style)); else delete e.style;
     readers.forEach(r => r(e));
     for (const id of Object.keys(e.params || {})) if (!Object.keys(e.params[id]).length) delete e.params[id];
     for (const k of ['params', 'anim']) if (e[k] && !Object.keys(e[k]).length) delete e[k];
@@ -7380,13 +7455,25 @@ function liveDialog(key, onDone) {
     cancel.textContent = 'Cancel';
     save.disabled = busy || !dirty || !!bad;
   }
+  const before = overrides._live;
+  let timer;
+  function preview() {   // shows the unsaved changes on the page, for this editor only
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (busy || problem()) return;
+      overrides._live = {...before, figs: {...(before?.figs || {}), [key]: collect()}};
+      refresh();
+    }, 300);
+  }
+  d.undo = () => { clearTimeout(timer); if (overrides._live !== before) { overrides._live = before; refresh(); } };
   function close() {   // a second press is needed to throw away changes
     if (busy) return;
     if (dirty && !armed) { armed = true; cancel.textContent = 'Discard?'; return; }
-    d.remove();
+    d.undo(); d.remove();
   }
   async function commit(edit) {
     if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+    clearTimeout(timer);
     busy = true; save.disabled = true; save.textContent = 'Saving…';
     try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved.', 3000); }
     catch (err) { busy = false; save.textContent = 'Save'; update(); toast('Could not save: ' + (err.message || err), 5000); }
@@ -7398,7 +7485,7 @@ function liveDialog(key, onDone) {
   }
 
   box.addEventListener('input', update);
-  box.addEventListener('change', update);
+  box.addEventListener('change', () => { update(); preview(); });
   box.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') close();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); submit(); }
