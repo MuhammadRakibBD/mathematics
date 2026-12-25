@@ -7118,20 +7118,46 @@ async function liveSave(key, edit) {
   overrides._live = val;
 }
 
-// A title bar that moves the panel with a mouse or a finger
-function liveDraggable(box) {
-  const bar = document.createElement('div');
-  bar.className = 'livedrag';
-  bar.textContent = 'Edit ';
+// Styles of the figure editor panel (added once)
+function liveStyle() {
+  if (document.getElementById('livecss')) return;
+  const st = document.createElement('style');
+  st.id = 'livecss';
+  st.textContent = `
+.dlg.livepanel{background:transparent;pointer-events:none}
+.livepanel>.lp{pointer-events:auto;position:fixed;display:flex;flex-direction:column;width:min(400px,94vw);max-width:none;max-height:min(600px,80vh);margin:0;padding:0;overflow:hidden;box-sizing:border-box;text-align:left;background:#fff;color:#1c2633;border:1px solid #d5dae3;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);font:14px system-ui,sans-serif}
+.lp *{box-sizing:border-box}.lp [hidden]{display:none}
+.lp-top{flex:none;border-bottom:1px solid #e3e7ee}.lp-body{overflow:auto;padding:14px}
+.lp-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:move;touch-action:none;user-select:none}
+.lp-name{flex:1}.lp-name b{display:block;font-size:15px}.lp-name small{color:#667085}
+.lp .lp-btn{padding:7px 14px;border:1px solid #c5ccd8;border-radius:8px;background:#fff;color:#1c2633;font:600 13px system-ui,sans-serif;cursor:pointer}
+.lp .lp-btn.pri{background:#1f4e8c;border-color:#1f4e8c;color:#fff}.lp .lp-btn.danger{color:#a11d2d;border-color:#dba3aa}
+.lp .lp-btn:disabled{opacity:.45;cursor:default}
+.lp-tabs{display:flex;overflow-x:auto;padding:0 8px}
+.lp .lp-btn.lp-tab{border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 9px;color:#667085}
+.lp .lp-btn.lp-tab[aria-selected=true]{color:#1f4e8c;border-bottom-color:#1f4e8c}
+.lp-error:not(:empty){padding:8px 12px;background:#fdecee;color:#8a1624}
+.lp-field{display:block;margin:0 0 10px;font-size:12px;font-weight:600}
+.lp .lp-field input,.lp .lp-field textarea{display:block;width:100%;margin:4px 0 0;padding:8px;border:1px solid #c5ccd8;border-radius:8px;background:#fff;color:#111;font:14px system-ui,sans-serif}
+.lp .lp-field :disabled{opacity:.5}
+.lp-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}.lp-grid .wide{grid-column:1/-1}
+.lp-card{border:1px solid #e3e7ee;border-radius:10px;margin-bottom:8px;padding:0 10px}.lp-card summary{padding:10px 0;font-weight:600;cursor:pointer}
+.lp-check{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.lp-pair{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}.lp .lp-x{margin-bottom:10px}
+.lp-hint{margin:0 0 12px;color:#667085;font-size:13px}
+@media(max-width:600px){.livepanel>.lp{left:0!important;top:auto!important;bottom:0;width:100%;max-height:70vh;border-radius:14px 14px 0 0}}`;
+  document.head.appendChild(st);
+}
 
-  box.appendChild(bar);
+// Lets the panel be moved by its header with a mouse or a finger
+function liveDraggable(box, bar) {
   const place = (x, y) => {
     box.style.left = Math.max(0, Math.min(x, innerWidth - box.offsetWidth)) + 'px';
-    box.style.top = Math.max(0, Math.min(y, innerHeight - 60)) + 'px';
+    box.style.top = Math.max(0, Math.min(y, innerHeight - box.offsetHeight)) + 'px';
   };
-  place(innerWidth - Math.min(380, innerWidth * .94) - 12, 80);
+  place(innerWidth - box.offsetWidth - 12, 80);
   let from = null;
-  bar.onpointerdown = e => { const r = box.getBoundingClientRect(); from = [e.clientX - r.left, e.clientY - r.top]; bar.setPointerCapture(e.pointerId); e.preventDefault(); };
+  bar.onpointerdown = e => { if (e.target.closest('button')) return; const r = box.getBoundingClientRect(); from = [e.clientX - r.left, e.clientY - r.top]; bar.setPointerCapture(e.pointerId); e.preventDefault(); };
   bar.onpointermove = e => { if (from) place(e.clientX - from[0], e.clientY - from[1]); };
   bar.onpointerup = bar.onpointercancel = () => { from = null; };
 }
@@ -7208,89 +7234,179 @@ async function liveEditGraph(n) {
 function liveDialog(key, onDone) {
   const orig = liveRecs.get(key)?.orig;
   if (!orig) { toast('This figure has not loaded yet. Reload the page and try again.', 5000); return; }
-  const e = JSON.parse(JSON.stringify(liveData()[key] || {}));
+  const saved = JSON.parse(JSON.stringify(liveData()[key] || {}));
   document.querySelectorAll('.livepanel').forEach(n => n.remove());
-  const d = modal('<div role="dialog" aria-label="Edit figure"></div>');
+  liveStyle();
+  const d = modal('<div class="lp" role="dialog" aria-label="Edit figure"></div>');
   d.classList.add('livepanel');
-  d.style.cssText = 'background:transparent;pointer-events:none';   // the page stays visible and usable
   const box = d.firstChild;
-  box.style.cssText = 'pointer-events:auto;position:fixed;margin:0;box-sizing:border-box;width:min(380px,94vw);max-height:70vh;overflow:auto;text-align:left;padding-top:0;box-shadow:0 8px 30px rgba(0,0,0,.3)';
-  liveDraggable(box);
-  const el = (tag, text, css) => { const n = document.createElement(tag); if (text) n.textContent = text; if (css) n.style.cssText = css; return n; };
-  const head = t => box.appendChild(el('h4', t, 'margin:12px 0 4px'));
-  const field = (label, value, type, parent = box) => {
-    const wrap = el('label', label, 'display:block;font-size:13px;margin:4px 0');
-    const n = el(type === 'area' ? 'textarea' : 'input', '', TA);
-    if (type === 'area') n.rows = 3; else n.type = type || 'text';
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const btn = (text, cls, fn) => { const b = el('button', 'lp-btn ' + cls, text); b.type = 'button'; b.onclick = fn; return b; };
+
+  // Header: title, status, Cancel and Save stay at the top while the body scrolls
+  const top = el('div', 'lp-top'), bar = el('div', 'lp-bar'), name = el('div', 'lp-name'), status = el('small', '', 'No changes');
+  name.append(el('b', '', 'Edit figure'), status);
+  const cancel = btn('Cancel', '', () => close()), save = btn('Save', 'pri', () => submit());
+  bar.append(name, cancel, save);
+  const tabs = el('div', 'lp-tabs'), error = el('div', 'lp-error'), body = el('div', 'lp-body');
+  tabs.setAttribute('role', 'tablist'); error.setAttribute('role', 'alert');
+  top.append(bar, tabs, error); box.append(top, body);
+
+  const tab = label => {
+    const page = el('section');
+    const t = btn(label, 'lp-tab', () => {
+      [...body.children].forEach(p => p.hidden = p !== page);
+      [...tabs.children].forEach(b => b.setAttribute('aria-selected', b === t));
+      body.scrollTop = 0;
+    });
+    t.setAttribute('role', 'tab'); tabs.appendChild(t); body.appendChild(page);
+    return page;
+  };
+  const field = (parent, label, value, type) => {
+    const wrap = el('label', 'lp-field', label), n = el(type === 'area' ? 'textarea' : 'input');
+    if (type === 'area') n.rows = 4; else n.type = type || 'text';
     if (type === 'number') n.step = 'any';
     n.value = value ?? ''; wrap.appendChild(n); parent.appendChild(wrap); return n;
   };
-  const check = (label, on) => { const wrap = el('label', '', 'display:block;font-size:14px;margin:4px 0'), n = el('input'); n.type = 'checkbox'; n.checked = on; wrap.append(n, ' ' + label); box.appendChild(wrap); return n; };
-  const readers = [];   // each one copies a field into the edit when Save is pressed
-  const changed = (obj, k, input, was, asNumber) => readers.push(() => {
-    const v = asNumber ? (input.value === '' ? was : +input.value) : input.value;
-    if (v === was) delete obj[k]; else obj[k] = v;
-  });
-
-  head('Texts');
-  changed(e, 'title', field('Title', e.title ?? orig.title), orig.title);
-  changed(e, 'note', field('Description', e.note ?? orig.note, 'area'), orig.note);
-
-  head('Sliders and menus');
-  const params = e.params || {};
-  for (const q of orig.params || []) {
-    const set = params[q.id] = params[q.id] || {}, cur = {...q, ...set};
-    const fs = el('fieldset', '', 'border:1px solid #ccc;border-radius:8px;margin:6px 0');
-    fs.appendChild(el('legend', q.id)); box.appendChild(fs);
-    changed(set, 'label', field('Label', cur.label, 'text', fs), q.label);
-    if (q.type === 'select') {
-      const inputs = cur.options.map((o, i) => field('Choice ' + (i + 1), o[1], 'text', fs));
-      readers.push(() => { const opts = q.options.map((o, i) => [o[0], inputs[i].value]); if (opts.every((o, i) => o[1] === q.options[i][1])) delete set.options; else set.options = opts; });
-    } else {
-      for (const [k, name] of [['min', 'Minimum'], ['max', 'Maximum'], ['step', 'Step'], ['val', 'Starting value']]) changed(set, k, field(name, cur[k], 'number', fs), q[k], true);
-    }
-  }
-
-  let animOn, anim;
-  if (orig.anim) {
-    head('Animation');
-    animOn = check('Play button', e.anim !== false);
-    anim = {...(e.anim || {})};
-    const cur = {...orig.anim, ...anim};
-    for (const [k, name] of [['from', 'From'], ['to', 'To'], ['dur', 'Duration (ms)']]) changed(anim, k, field(name, cur[k], 'number'), orig.anim[k], true);
-  }
-
-  head('Words inside the picture and result line');
-  const rows = el('div'), pairs = [];
-  const addPair = (a = '', b = '') => { const r = el('div', '', 'display:flex;gap:8px'); pairs.push([field('Find', a, 'text', r), field('Replace with', b, 'text', r)]); rows.appendChild(r); };
-  (e.replace || []).forEach(r => addPair(r[0], r[1]));
-  const more = el('button', '+ Add replacement'); more.type = 'button'; more.className = 'btn'; more.onclick = () => addPair();
-  box.append(rows, more);
-
-  head('Remove');
-  const gone = check('Remove this figure from the website', !!e.removed);
-
-  const foot = el('div', '', 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px');
-  const button = (t, cls, fn) => { const b = el('button', t); b.type = 'button'; b.className = cls; b.onclick = fn; foot.appendChild(b); return b; };
-  const commitFig = async (edit, btn) => {
-    if (!backend) { toast('Sign in as an editor to save changes.'); return; }
-    btn.disabled = true;
-    try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved.', 3000); }
-    catch (err) { btn.disabled = false; toast('Could not save: ' + (err.message || err), 5000); }
+  const check = (parent, label, on) => {
+    const wrap = el('label', 'lp-check'), n = el('input');
+    n.type = 'checkbox'; n.checked = on; wrap.append(n, label); parent.appendChild(wrap); return n;
   };
-  const reset = button('Restore original', 'btn', async () => { if (await confirmYes('Restore this figure to its original form? Type YES to confirm.')) commitFig(null, reset); });
-  button('Cancel', 'btn', () => d.remove());
-  const ok = button('Save figure', 'btn pri', () => {
-    readers.forEach(r => r());
-    for (const id of Object.keys(params)) if (!Object.keys(params[id]).length) delete params[id];
-    if (Object.keys(params).length) e.params = params; else delete e.params;
-    if (orig.anim) { if (!animOn.checked) e.anim = false; else if (Object.keys(anim).length) e.anim = anim; else delete e.anim; }
+  const readers = [];   // each one copies a field into the draft
+  const bind = (path, k, input, was, asNumber) => readers.push(draft => {
+    const obj = path(draft);
+    const v = asNumber ? (input.value === '' ? was : +input.value) : input.value;
+    if (v === (asNumber ? was : was ?? '')) delete obj[k]; else obj[k] = v;
+  });
+  const ranges = [];    // number groups to validate
+
+  // Text
+  const text = tab('Text');
+  bind(x => x, 'title', field(text, 'Title', saved.title ?? orig.title), orig.title);
+  bind(x => x, 'note', field(text, 'Description', saved.note ?? orig.note, 'area'), orig.note);
+
+  // Controls: one collapsible card per slider or menu
+  if (orig.params?.length) {
+    const page = tab('Controls');
+    orig.params.forEach((q, index) => {
+      const cur = {...q, ...(saved.params || {})[q.id]};
+      const card = el('details', 'lp-card'), sum = el('summary', '', cur.label || q.id), grid = el('div', 'lp-grid');
+      card.open = index === 0; card.append(sum, grid); page.appendChild(card);
+      const at = x => ((x.params ||= {})[q.id] ||= {});
+      const label = field(grid, 'Label', cur.label); label.parentNode.classList.add('wide');
+      label.oninput = () => sum.textContent = label.value || q.id;
+      bind(at, 'label', label, q.label);
+      if (q.type === 'select') {
+        const inputs = cur.options.map((o, i) => field(grid, 'Choice ' + (i + 1), o[1]));
+        readers.push(draft => {
+          const opts = q.options.map((o, i) => [o[0], inputs[i].value]);
+          if (opts.every((o, i) => o[1] === q.options[i][1])) delete at(draft).options; else at(draft).options = opts;
+        });
+      } else {
+        const n = {};
+        for (const [k, t] of [['min', 'Minimum'], ['max', 'Maximum'], ['step', 'Step'], ['val', 'Starting value']]) {
+          n[k] = field(grid, t, cur[k], 'number'); bind(at, k, n[k], q[k], true);
+        }
+        ranges.push({name: () => label.value || q.id, card, page, n, q});
+      }
+    });
+  }
+
+  // Animation
+  if (orig.anim) {
+    const page = tab('Animation');
+    const on = check(page, 'Show the Play button', saved.anim !== false);
+    const grid = el('div', 'lp-grid'); page.appendChild(grid);
+    const cur = {...orig.anim, ...(saved.anim || {})}, inputs = [];
+    for (const [k, t] of [['from', 'From'], ['to', 'To'], ['dur', 'Duration (ms)']]) {
+      const input = field(grid, t, cur[k], 'number'); inputs.push(input);
+      bind(x => (x.anim ||= {}), k, input, orig.anim[k], true);
+    }
+    const sync = () => inputs.forEach(i => i.disabled = !on.checked);
+    on.addEventListener('change', sync); sync();
+    readers.push(draft => { if (!on.checked) draft.anim = false; });
+  }
+
+  // Word replacements
+  const words = tab('Words');
+  words.appendChild(el('p', 'lp-hint', 'Change words drawn inside the picture and in the result line.'));
+  const rows = el('div'), pairs = [];
+  const addPair = (a = '', b = '') => {
+    const r = el('div', 'lp-pair'), pair = [field(r, 'Find', a), field(r, 'Replace with', b)];
+    const x = btn('×', 'lp-x', () => { pairs.splice(pairs.indexOf(pair), 1); r.remove(); update(); });
+    x.setAttribute('aria-label', 'Delete replacement');
+    r.appendChild(x); pairs.push(pair); rows.appendChild(r);
+  };
+  (saved.replace || []).forEach(r => addPair(r[0], r[1]));
+  words.append(rows, btn('+ Add replacement', '', () => { addPair(); pairs.at(-1)[0].focus(); }));
+
+  // Advanced: the actions that remove or reset
+  const more = tab('Advanced');
+  const gone = check(more, 'Remove this figure from the website', !!saved.removed);
+  more.appendChild(el('p', 'lp-hint', 'You can restore a removed figure later. This takes effect when you save.'));
+  const reset = btn('Restore original', 'danger', async () => {
+    if (await confirmYes('Restore this figure to its original form? Type YES to confirm.')) commit(null);
+  });
+  reset.disabled = !Object.keys(saved).length;
+  more.appendChild(reset);
+
+  // Builds the edit from the form without touching the saved one
+  const collect = () => {
+    const e = JSON.parse(JSON.stringify(saved));
+    if (e.anim === false) delete e.anim;
+    readers.forEach(r => r(e));
+    for (const id of Object.keys(e.params || {})) if (!Object.keys(e.params[id]).length) delete e.params[id];
+    for (const k of ['params', 'anim']) if (e[k] && !Object.keys(e[k]).length) delete e[k];
     e.replace = pairs.map(([a, b]) => [a.value, b.value]).filter(r => r[0]);
     if (!e.replace.length) delete e.replace;
     if (gone.checked) e.removed = true; else delete e.removed;
-    commitFig(Object.keys(e).length ? e : null, ok);
+    return e;
+  };
+  const problem = () => {
+    for (const r of ranges) {
+      const v = k => r.n[k].value === '' ? r.q[k] : +r.n[k].value;
+      const msg = v('min') >= v('max') ? 'Minimum must be less than Maximum.' : v('step') <= 0 ? 'Step must be more than 0.' : v('val') < v('min') || v('val') > v('max') ? 'Starting value must be between Minimum and Maximum.' : '';
+      if (msg) return {...r, msg: r.name() + ': ' + msg};
+    }
+  };
+
+  const first = JSON.stringify(collect());
+  let dirty = false, busy = false, armed = false;
+  function update() {
+    dirty = JSON.stringify(collect()) !== first; armed = false;
+    const bad = problem();
+    error.textContent = bad ? bad.msg : '';
+    status.textContent = dirty ? 'Unsaved changes' : 'No changes';
+    cancel.textContent = 'Cancel';
+    save.disabled = busy || !dirty || !!bad;
+  }
+  function close() {   // a second press is needed to throw away changes
+    if (busy) return;
+    if (dirty && !armed) { armed = true; cancel.textContent = 'Discard?'; return; }
+    d.remove();
+  }
+  async function commit(edit) {
+    if (!backend) { toast('Sign in as an editor to save changes.'); return; }
+    busy = true; save.disabled = true; save.textContent = 'Saving…';
+    try { await liveSave(key, edit); d.remove(); onDone(); toast('Figure saved.', 3000); }
+    catch (err) { busy = false; save.textContent = 'Save'; update(); toast('Could not save: ' + (err.message || err), 5000); }
+  }
+  function submit() {
+    if (busy || !dirty || problem()) return;
+    const e = collect();
+    commit(Object.keys(e).length ? e : null);
+  }
+
+  box.addEventListener('input', update);
+  box.addEventListener('change', update);
+  box.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') close();
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); submit(); }
   });
-  box.appendChild(foot);
+  tabs.firstChild.click();
+  update();
+  liveDraggable(box, bar);
+  text.querySelector('input').focus();
 }
 
 /* ==========================================================================
