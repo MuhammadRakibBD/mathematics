@@ -7052,20 +7052,24 @@ const liveButton = (cls, label, fn) => {
 // The figure card holding the clicked element: the smallest box with both a canvas and the figure's title
 function liveCard(target, root) {
   const graph = target.closest('.igraph');
-  if (graph) return {el: graph, graph: [...root.querySelectorAll('.igraph')].indexOf(graph)};
+  if (graph) return {el: graph, graph: [...$('docBody').querySelectorAll('.igraph')].indexOf(graph)};
   const F = liveFigs(); if (!F) return null;
-  const keys = [...new Set([...root.querySelectorAll('img')].map(liveKey))];
+  // every known figure, by title: does not depend on where the loader puts the picture or the figure box
+  const flatten = t => String(t).replace(/\s+/g, '');
+  const known = Object.keys(F).map(k => [k, flatten(F[k]?.title || '')]).filter(x => x[1]);
   for (let el = target; el && el !== root; el = el.parentElement) {
-    if (!el.querySelector('canvas,input[type=range],select')) continue;
-    const key = keys.find(k => F[k] && F[k].title && el.textContent.includes(F[k].title));
-    if (key) return {el, key};
+    if (!el.querySelector('canvas,svg,input[type=range],select')) continue;
+    const text = flatten(el.textContent), hits = known.filter(x => text.includes(x[1]));
+    if (hits.length === 1) return {el, key: hits[0][0]};
+    if (hits.length > 1) return {el, key: hits.sort((a, b) => b[1].length - a[1].length)[0][0]};
   }
+  if (target.tagName === 'CANVAS') console.warn('Figure editor: no figure title matches this drawing.', {figuresLoaded: known.map(x => x[0]), pictures: [...$('docBody').querySelectorAll('img')].map(liveKey), box: target.parentElement?.parentElement?.outerHTML.slice(0, 600)});
   return null;
 }
 const liveClear = () => document.querySelectorAll('.livedots,.livemenu').forEach(n => n.remove());
 document.addEventListener('click', ev => {
   if (ev.target.closest('.livedots,.livemenu,.dlg')) return;
-  const root = $('docBody'), hit = canEdit && !editing && root && root.contains(ev.target) ? liveCard(ev.target, root) : null;
+  const root = app, hit = canEdit && !editing && $('docBody') && root.contains(ev.target) ? liveCard(ev.target, root) : null;
   if (hit && hit.el.querySelector(':scope > .livedots')) { hit.el.querySelector(':scope > .livemenu')?.remove(); return; }
   liveClear();
   if (!hit) return;
@@ -7118,6 +7122,7 @@ async function liveSave(key, edit) {
 function liveDraggable(box) {
   const bar = document.createElement('div');
   bar.className = 'livedrag';
+  bar.textContent = '✥ Drag to move';
   bar.style.cssText = 'position:sticky;top:0;z-index:1;margin:0 -8px;padding:10px 8px;background:#1f3a5f;color:#fff;border-radius:8px;cursor:move;touch-action:none;user-select:none;font:600 13px system-ui,sans-serif';
   box.appendChild(bar);
   const place = (x, y) => {
