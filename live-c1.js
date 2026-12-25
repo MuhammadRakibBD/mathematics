@@ -262,11 +262,20 @@ F['image34.webp'] = {
 };
 
   /* ================= FIGURE EDITOR =================
-     Open your page with ?edit=1 at the end of the address to edit.
+     Press Ctrl+Shift+E on your page (or add ?edit=1 to the address) to edit.
      Visitors never see the editor; they only see what is saved in SAVED below. */
   const SAVED = /*EDITS*/null/*END*/;
 
-  const editing = /[?&]edit=1\b/.test(location.search);
+  const FLAG = 'fig-editor-on';
+  let flag = false; try { flag = localStorage.getItem(FLAG) === '1'; } catch (err) {}
+  const editing = flag || /[?&#]edit(=1)?(?![\w=])/.test(location.href);
+  /* Ctrl+Shift+E (Cmd+Shift+E on Mac) also switches the editor on and off. */
+  addEventListener('keydown', ev => {
+    if (!(ev.ctrlKey || ev.metaKey) || !ev.shiftKey || ev.code !== 'KeyE') return;
+    ev.preventDefault();
+    try { flag ? localStorage.removeItem(FLAG) : localStorage.setItem(FLAG, '1'); location.reload(); } catch (err) { alert('Add ?edit=1 to the page address instead.'); }
+  });
+  console.log('Figure editor loaded. Edit mode: ' + (editing ? 'on' : 'off'));
   const STORE = 'fig-edits-ch1:' + location.pathname;
   const BAKED = JSON.stringify(SAVED);
   const scriptURL = document.currentScript && document.currentScript.src;
