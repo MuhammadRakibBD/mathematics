@@ -5340,7 +5340,23 @@ function setTimesFont(on) {
 fontFab = document.createElement('button');
 fontFab.type = 'button'; fontFab.className = 'fontbtn'; fontFab.textContent = 'Aa';
 fontFab.setAttribute('aria-label', 'Switch the website font between the original font and Times New Roman');
-fontFab.addEventListener('click', () => setTimesFont(!useTimes()));
+fontFab.addEventListener('click', () => {
+  setTimesFont(!useTimes());
+  if (!editing) refresh();   // canvas text is painted pixels, so the figures must be drawn again
+});
+// The style sheet cannot reach text drawn on a canvas: change its font family as it is painted
+{
+  const proto = CanvasRenderingContext2D.prototype, font = Object.getOwnPropertyDescriptor(proto, 'font');
+  for (const name of ['fillText', 'strokeText', 'measureText']) {
+    const draw = proto[name];
+    proto[name] = function (...args) {
+      if (!useTimes()) return draw.apply(this, args);
+      const was = font.get.call(this);
+      font.set.call(this, was.replace(/([\d.]+(?:px|pt|rem|em|%)(?:\/\S+)?\s+).*$/, '$1"Times New Roman", Times, "Liberation Serif", serif'));
+      try { return draw.apply(this, args); } finally { font.set.call(this, was); }
+    };
+  }
+}
 {
   const gbox = $('googleSearchBox');
   if (gbox && gbox.parentNode) {
