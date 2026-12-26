@@ -3427,6 +3427,11 @@ document.body.appendChild(wbFab);
 .igraph .ig-sl{display:grid;grid-template-columns:34px 1fr 52px;gap:8px;align-items:center;padding:6px 12px;font-size:14px;border-top:1px solid rgba(120,130,150,.2)}
 .igraph .ig-sl input[type=range]{width:100% !important;min-height:0 !important;margin:0 !important;padding:0 !important}
 .igraph .ig-err{padding:6px 12px;font-size:12px;color:#b42318}
+.igraph .ig-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 12px;font-size:13px;border-top:1px solid rgba(120,130,150,.2)}
+.igraph .ig-legend label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.igraph .ig-legend input{width:auto !important;min-height:0 !important;margin:0 !important;flex:none}
+.igraph .ig-legend i{width:12px;height:12px;border-radius:3px;flex:none}
+.igraph .ig-legend button{width:auto !important;min-height:0 !important;padding:2px 8px !important;border:1px solid rgba(120,130,150,.5);border-radius:6px;background:#fff;color:#1c2633;font-size:12px;cursor:pointer}
 .editing .igraph{outline:2px dashed rgba(31,157,85,.6);outline-offset:2px}
 @media (pointer:coarse){.igraph .ig-grip{width:34px;height:34px}}
 `;
@@ -3747,6 +3752,7 @@ function gBuild(g) {
     try {
       const it = k === '2d' ? gWith(gItem2)(e.s) : k === '3d' ? gWith(gItem3)(e.s) : gItemC(e.s);
       it.col = gColor(e.c);
+      it.label = String(e.label ?? e.s);
       it.R = (G_DEF_R[it.k] || []).slice();
       (Array.isArray(e.r) ? e.r : []).slice(0, 4).forEach((str, j) => { if (String(str ?? '').trim() && j < 4) it.R[j] = gConstVal(str, it.R[j]); });
       if (it.R.length >= 2 && !(it.R[0] < it.R[1])) throw new Error('the first range must go from a smaller to a larger number');
@@ -3773,7 +3779,7 @@ function gMeshAll(built, vals, g) {
     }
   };
   built.items.forEach(it => {
-    const rgb = gRgb(it.col), cs = it.cs;
+    const rgb = gRgb(it.col), cs = it.cs, first = out.length, firstNote = notes.length;
     const seg = (a, b) => out.push({t: 'l', p: [a, b], rgb});
     if (it.k === 'field') {
       const N = 6, L = [], gap = Math.min(w[1] - w[0], w[3] - w[2]) / (N - 1);
@@ -3831,6 +3837,7 @@ function gMeshAll(built, vals, g) {
       const a = cs[0].f(env), b = cs[1].f(env), c = cs[2].f(env);
       if (ok(a, b, c) && pass(it, a, b, c)) out.push({t: 'd', p: [a, b, c], rgb});
     }
+    if (it.off) { for (let i = first; i < out.length; i++) out[i].off = true; notes.length = firstNote; }
   });
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   out.forEach(pr => (pr.t === 'd' ? [pr.p] : pr.p).forEach(p => { for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } }));
@@ -3865,6 +3872,16 @@ function gGrid(c, W, H, view, fg, X, Y) {
   if (view.y0 < 0 && view.y1 > 0) { c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); }
   if (view.x0 < 0 && view.x1 > 0) { c.moveTo(X(0), 0); c.lineTo(X(0), H); }
   c.stroke(); c.globalAlpha = 1;
+}
+
+// names at the ends of the two axes
+function gAxisNames(c, W, H, fg, X, Y, nx, ny) {
+  const rgb = String(fg).match(/\d+/g) || [0, 0, 0], light = +rgb[0] + +rgb[1] + +rgb[2] > 380;
+  const put = (t, x, y) => { c.strokeText(t, x, y); c.fillText(t, x, y); };
+  c.save(); c.font = 'italic bold 16px serif'; c.fillStyle = fg; c.strokeStyle = light ? '#000' : '#fff'; c.lineWidth = 3; c.lineJoin = 'round';
+  const y0 = Math.max(22, Math.min(H - 8, Y(0) - 7)), x0 = Math.max(40, Math.min(W - 60, X(0)));
+  c.textAlign = 'right'; put(nx, W - (y0 < 140 ? 48 : 8), y0); put(ny, x0 - 8, 18);
+  c.restore();
 }
 
 // 2D: functions, vertical lines, points, polar and parametric curves
@@ -3969,6 +3986,7 @@ function gDraw2(cv, built, view, vals, fg) {
     notes.push('contour levels: ' + levels[0] + ' to ' + levels[levels.length - 1] + ', step ' + +d.toPrecision(3) + ' (blue low, red high)');
   };
   built.items.forEach(it => {
+    if (it.off) return;
     c.strokeStyle = c.fillStyle = it.col; c.lineWidth = 2.4; c.lineJoin = 'round';
     try {
       if (it.k === 'field') arrows(it.col, p => vcF(it, env, p));
@@ -4001,6 +4019,7 @@ function gDraw2(cv, built, view, vals, fg) {
       }
     } catch (e) {}
   });
+  gAxisNames(c, W, H, fg, X, Y, 'x', 'y');
   vcWrite(c, notes, fg);
 }
 
@@ -4029,7 +4048,7 @@ function gDraw3(cv, M, st, fg, opt) {
     });
     c.globalAlpha = 1;
   }
-  const items = M.prims.map(pr => {
+  const items = M.prims.filter(pr => !pr.off).map(pr => {
     const q = pr.t === 'd' ? [T(pr.p)] : pr.p.map(T);
     return {pr, q, z: q.reduce((a, b) => a + b[2], 0) / q.length};
   }).sort((a, b) => a.z - b.z);   // far pieces first
@@ -4098,6 +4117,7 @@ function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
     };
     for (let k = Math.ceil(dom[0] / sp); k * sp <= dom[1] + 1e-9; k++) trace(t => [k * sp, dom[2] + (dom[3] - dom[2]) * t], '#2d70b3');
     for (let k = Math.ceil(dom[2] / sp); k * sp <= dom[3] + 1e-9; k++) trace(t => [dom[0] + (dom[1] - dom[0]) * t, k * sp], '#c74440');
+    gAxisNames(c, W, H, fg, X, Y, 'Re w', 'Im w');
     return;
   }
   const step = fast ? 4 : 2, w = Math.max(1, Math.ceil(W / step)), h = Math.max(1, Math.ceil(H / step));
@@ -4115,6 +4135,7 @@ function gDrawC(cv, built, view, vals, mode, fg, fast, off, home) {
   if (view.y0 < 0 && view.y1 > 0) { c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); }
   if (view.x0 < 0 && view.x1 > 0) { c.moveTo(X(0), 0); c.lineTo(X(0), H); }
   c.stroke(); c.globalAlpha = 1;
+  gAxisNames(c, W, H, '#000', X, Y, 'Re z', 'Im z');
 }
 
 
@@ -4254,6 +4275,22 @@ function mountGraph(el, edit) {
       };
       st.paramTimer = requestAnimationFrame(tick);
     });
+  }
+  if (kind !== 'cx' && built.items.length > 1) {   // show or hide each line
+    const legend = mk('div', 'ig-legend'), boxes = [];
+    const apply = () => { boxes.forEach((b, i) => { built.items[i].off = !b.checked; }); rebuild(); draw(); };
+    built.items.forEach(it => {
+      const row = mk('label'), b = mk('input'), dot = mk('i');
+      b.type = 'checkbox'; b.checked = true; b.addEventListener('change', apply);
+      dot.style.background = it.col; boxes.push(b);
+      row.append(b, dot, mk('span', '', it.label)); legend.appendChild(row);
+    });
+    for (const [text, on] of [['Show all', true], ['Hide all', false]]) {
+      const b = mk('button', '', text); b.type = 'button';
+      b.addEventListener('click', () => { boxes.forEach(x => { x.checked = on; }); apply(); });
+      legend.appendChild(b);
+    }
+    el.appendChild(legend);
   }
   if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
   rebuild();
@@ -7924,7 +7961,7 @@ function liveDialog(key, onDone) {
       if (k !== 'f' && k !== 'rel') return e;
       const [lo, hi] = [gConstVal(r[0], -Infinity), gConstVal(r[1], Infinity)];
       if (!(lo < hi)) return e;   // the usual message about the range is shown
-      return {...e, r: [], s: e.s + (r[0] ? ' {x>=(' + r[0] + ')}' : '') + (r[1] ? ' {x<=(' + r[1] + ')}' : '')};
+      return {...e, r: [], label: e.s, s: e.s + (r[0] ? ' {x>=(' + r[0] + ')}' : '') + (r[1] ? ' {x<=(' + r[1] + ')}' : '')};
     } catch (err) { return e; }   // mistakes in the line are reported by gBuild
   };
   gBuild = g => build0(g.k === '3d' || g.k === 'cx' || g.k === 'tf' || !Array.isArray(g.e) ? g : {...g, e: g.e.map(limit)});
