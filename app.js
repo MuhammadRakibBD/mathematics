@@ -7898,6 +7898,7 @@ function liveDialog(key, onDone) {
   add('tf', 'discrete Fourier transform', 'dft: [sin(3*t)]');
   add('tf', 'Z-transform', 'z: [0.8^n]');
   add('tf', 'convolution', 'convolution: [exp(-t^2)]; exp(-t^2)');
+  add('2d', 'pathological function', 'weierstrass([x])', 'cantor([x])', 'takagi([x])', 'riemann([x])', 'thomae([x])', 'dirichlet([x])');
   const ALIAS = {derivative: 'diff', integral: 'int', summation: 'sum', product: 'prod', piecewise: 'y={', '∑': 'sum', '∫': 'int', '∏': 'prod'};
   // structure shown while the cursor is inside the brackets
   const SIG = {sum: 'sum(formula, letter, from, to)', prod: 'prod(formula, letter, from, to)', int: 'int(formula, letter, from, to)', diff: 'diff(formula, letter, order): letter and order are optional',
@@ -8007,6 +8008,75 @@ function liveDialog(key, onDone) {
     } catch (err) { return e; }   // mistakes in the line are reported by gBuild
   };
   gBuild = g => build0(g.k === '3d' || g.k === 'cx' || g.k === 'tf' || !Array.isArray(g.e) ? g : {...g, e: g.e.map(limit)});
+}
+
+/* ==========================================================================
+   16o. PATHOLOGICAL FUNCTIONS
+   cantor, takagi, weierstrass, riemann, thomae, dirichlet
+   ========================================================================== */
+{
+  // smallest denominator q <= 1000 with x = p/q (0 = treated as irrational)
+  const denom = x => { for (let q = 1; q <= 1000; q++) if (Math.abs(x * q - Math.round(x * q)) < 1e-9) return q; return 0; };
+  const series = (N, term) => { let s = 0; for (let n = 0; n < N; n++) s += term(n); return s; };
+  Object.assign(G_REAL.fn, {
+    cantor: x => {   // the devil's staircase
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let y = 0, w = 0.5;
+      for (let i = 0; i < 40; i++, w /= 2) {
+        x *= 3; const d = Math.floor(x); x -= d;
+        if (d === 1) return y + w;
+        if (d === 2) y += w;
+      }
+      return y;
+    },
+    takagi: x => series(30, n => { const t = x * 2 ** n; return Math.abs(t - Math.round(t)) / 2 ** n; }),
+    weierstrass: (x, a = 0.5, b = 3) => series(22, n => a ** n * Math.cos(b ** n * Math.PI * x)),
+    riemann: x => series(300, n => Math.sin((n + 1) ** 2 * x) / (n + 1) ** 2),
+    thomae: x => { const q = denom(x); return q ? 1 / q : 0; },
+    dirichlet: x => denom(x) ? 1 : 0
+  });
+
+  // thomae and dirichlet cannot be drawn as curves: y=thomae(x) and y=dirichlet(x) are shown as dots
+  const draw0 = gDraw2;
+  gDraw2 = (cv, built, view, vals, fg) => {
+    const special = built.items.map(it => ({it, m: String(it.label || '').match(/^\s*(?:y\s*=\s*)?(thomae|dirichlet)\s*\(\s*x\s*\)/i), off: it.off}));
+    special.forEach(s => { if (s.m) s.it.off = true; });
+    draw0(cv, built, view, vals, fg);
+    special.forEach(s => { s.it.off = s.off; });
+    const c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight;
+    const X = x => (x - view.x0) * W / (view.x1 - view.x0), Y = y => H - (y - view.y0) * H / (view.y1 - view.y0);
+    const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+    special.forEach(({it, m, off}) => {
+      if (!m || off) return;
+      const thomae = m[1].toLowerCase() === 'thomae', width = view.x1 - view.x0;
+      const top = Math.max(4, Math.min(120, Math.floor(Math.sqrt(12000 / width))));   // largest denominator shown
+      const dot = (x, y) => { env.x = x; env.y = y; if (!gPass(it, env)) return; c.beginPath(); c.arc(X(x), Y(y), 2, 0, G_2PI); c.fill(); };
+      c.fillStyle = it.col;
+      for (let q = 1; q <= top; q++) for (let p = Math.ceil(view.x0 * q), n = 0; p <= view.x1 * q && n < 3000; p++, n++) {
+        let a = Math.abs(p), b = q; while (b) [a, b] = [b, a % b];
+        if (a === 1) dot(p / q, thomae ? 1 / q : 1);
+      }
+      for (let i = 0; i <= 300; i++) dot(view.x0 + width * (i + Math.SQRT1_2) / 301, 0);   // stand-ins for the irrationals
+    });
+  };
+
+  const ex = (kind, name, w, lines, more) => G_PRESETS[kind].push(['Pathological: ' + name, {w, e: lines.map((s, i) => ({s, c: G_COLORS[i % G_COLORS.length]})), ...more}]);
+  ex('2d', 'Weierstrass (continuous, nowhere differentiable)', [-2, 2, -2.2, 2.2], ['y=weierstrass(x)']);
+  ex('2d', 'Riemann’s function', [-7, 7, -2, 2], ['y=riemann(x)']);
+  ex('2d', 'Blancmange (Takagi) curve', [-0.2, 1.2, -0.1, 0.8], ['y=takagi(x)']);
+  ex('2d', 'Cantor function (devil’s staircase)', [-0.2, 1.2, -0.1, 1.1], ['y=cantor(x)']);
+  ex('2d', 'Thomae (popcorn) function', [-0.05, 1.05, -0.1, 0.6], ['y=thomae(x)']);
+  ex('2d', 'Dirichlet function (schematic)', [-2, 2, -0.5, 1.5], ['y=dirichlet(x)']);
+  ex('2d', 'sin(1/x)', [-1, 1, -1.5, 1.5], ['y=sin(1/x)']);
+  ex('2d', 'Topologist’s sine curve', [-0.1, 1, -1.5, 1.5], ['y=sin(1/x) {x>0}', 'x=0 {-1<=y<=1}']);
+  ex('2d', 'x sin(1/x) with envelope', [-0.6, 0.6, -0.5, 0.7], ['y=x*sin(1/x)', 'y=|x|', 'y=-|x|']);
+  ex('2d', 'x² sin(1/x) and its discontinuous derivative', [-0.5, 0.5, -1.5, 1.5], ['y=x^2*sin(1/x)', 'y=2x*sin(1/x)-cos(1/x)']);
+  ex('2d', 'Smooth but not analytic', [-2, 6, -0.2, 1.1], ['y={x>0: exp(-1/x), else: 0}']);
+  ex('3d', 'no limit at (0,0): xy/(x²+y²)', [-2, 2, -2, 2], ['z=x*y/(x^2+y^2)'], {z: [-1, 1]});
+  ex('3d', 'limit on every line, none at (0,0)', [-1, 1, -1, 1], ['z=x^2*y/(x^4+y^2)'], {z: [-0.6, 0.6]});
+  ex('3d', 'mixed partials differ at (0,0)', [-2, 2, -2, 2], ['z=x*y*(x^2-y^2)/(x^2+y^2)'], {z: [-2, 2]});
+  ['2d', '3d'].forEach(k => G_GROUPS[k].unshift(['Pathological functions', /^pathological/i]));
 }
 
 /* ==========================================================================
