@@ -3427,7 +3427,7 @@ document.body.appendChild(wbFab);
 .igraph .ig-sl{display:grid;grid-template-columns:34px 1fr 52px;gap:8px;align-items:center;padding:6px 12px;font-size:14px;border-top:1px solid rgba(120,130,150,.2)}
 .igraph .ig-sl input[type=range]{width:100% !important;min-height:0 !important;margin:0 !important;padding:0 !important}
 .igraph .ig-err{padding:6px 12px;font-size:12px;color:#b42318}
-.igraph .ig-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 12px;font-size:13px;border-top:1px solid rgba(120,130,150,.2)}
+.igraph .ig-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 12px;font-size:13px;border-bottom:1px solid rgba(120,130,150,.2)}
 .igraph .ig-legend label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
 .igraph .ig-legend input{width:auto !important;min-height:0 !important;margin:0 !important;flex:none}
 .igraph .ig-legend i{width:12px;height:12px;border-radius:3px;flex:none}
@@ -4316,7 +4316,7 @@ function mountGraph(el, edit) {
       st.paramTimer = requestAnimationFrame(tick);
     });
   }
-  if (kind !== 'cx' && built.items.length > 1) {   // show or hide each line
+  if (kind !== 'cx' && built.items.length) {   // show or hide each line
     const legend = mk('div', 'ig-legend'), boxes = [];
     const apply = () => { boxes.forEach((b, i) => { built.items[i].off = !b.checked; }); rebuild(); draw(); };
     built.items.forEach(it => {
@@ -4325,12 +4325,12 @@ function mountGraph(el, edit) {
       dot.style.background = it.col; boxes.push(b);
       row.append(b, dot, mk('span', '', it.label)); legend.appendChild(row);
     });
-    for (const [text, on] of [['Show all', true], ['Hide all', false]]) {
+    for (const [text, on] of built.items.length > 1 ? [['Show all', true], ['Hide all', false]] : []) {
       const b = mk('button', '', text); b.type = 'button';
       b.addEventListener('click', () => { boxes.forEach(x => { x.checked = on; }); apply(); });
       legend.appendChild(b);
     }
-    el.appendChild(legend);
+    el.insertBefore(legend, stage);   // above the graph, where it is seen
   }
   if (built.errs.length) el.appendChild(mk('div', 'ig-err', built.errs.join(' · ')));
   rebuild();
