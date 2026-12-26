@@ -4409,7 +4409,7 @@ function graphDialog(existing) {
       const r = document.createElement('div'); r.className = 'gr'; r.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:3px 0';
       r.innerHTML = '<input class="gc" type="color" style="width:36px;height:32px;padding:0;border:0;background:none;flex:none">' +
         '<input class="gs" type="text" spellcheck="false" style="flex:1;min-width:160px;font-family:ui-monospace,Consolas,monospace;' + inp + '">' +
-        '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="t or u: from" placeholder="t/u from" style="width:64px;' + inp + '"><input title="t or u: to" placeholder="to" style="width:64px;' + inp + '"><input title="v: from" placeholder="v from" style="width:64px;' + inp + '"><input title="v: to" placeholder="to" style="width:64px;' + inp + '"></span>' +
+        '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="From: x for y=…, t or u for curves and surfaces" placeholder="from" style="width:64px;' + inp + '"><input title="To: x for y=…, t or u for curves and surfaces" placeholder="to" style="width:64px;' + inp + '"><input title="v: from" placeholder="v from" style="width:64px;' + inp + '"><input title="v: to" placeholder="to" style="width:64px;' + inp + '"></span>' +
         '<button class="btn" data-a="rx" type="button" title="Remove this line" aria-label="Remove this line">×</button>';
       r.querySelector('.gc').value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
       r.querySelector('.gs').value = s || '';
@@ -5157,7 +5157,7 @@ function buildFigLab() {
     const r = document.createElement('div'); r.className = 'gr flrow';
     r.innerHTML = '<input class="gc" type="color">' +
       '<input class="gs" type="text" spellcheck="false" style="flex:1;min-width:150px;font-family:ui-monospace,Consolas,monospace">' +
-      '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="t or u: from" placeholder="t/u from" style="width:64px"><input title="t or u: to" placeholder="to" style="width:64px"><input title="v: from" placeholder="v from" style="width:64px"><input title="v: to" placeholder="to" style="width:64px"></span>' +
+      '<span class="grg" style="display:flex;gap:4px;align-items:center"><input title="From: x for y=…, t or u for curves and surfaces" placeholder="from" style="width:64px"><input title="To: x for y=…, t or u for curves and surfaces" placeholder="to" style="width:64px"><input title="v: from" placeholder="v from" style="width:64px"><input title="v: to" placeholder="to" style="width:64px"></span>' +
       '<button class="flbtn" data-a="rx" type="button" title="Remove this line" aria-label="Remove this line">×</button>';
     r.querySelector('.gc').value = gColor(c || G_COLORS[ge.children.length % G_COLORS.length]);
     r.querySelector('.gs').value = s || '';
@@ -7907,6 +7907,27 @@ function liveDialog(key, onDone) {
     else if (e.key === 'Tab' || e.key === 'Enter') { stop(); accept(at); }
   }, true);
   document.addEventListener('focusout', e => { if (e.target === box) close(); });
+}
+
+/* ==========================================================================
+   16n. FROM / TO BOXES ALSO LIMIT x
+   For y=f(x), equations and inequalities the two boxes are the range of x.
+   (For polar and parametric curves they remain the range of t.)
+   ========================================================================== */
+{
+  const build0 = gBuild;
+  const limit = e => {
+    const r = e && Array.isArray(e.r) ? e.r.slice(0, 2).map(v => String(v ?? '').trim()) : [];
+    if (!r.some(v => v)) return e;
+    try {
+      const k = gWith(gItem2)(e.s).k;
+      if (k !== 'f' && k !== 'rel') return e;
+      const [lo, hi] = [gConstVal(r[0], -Infinity), gConstVal(r[1], Infinity)];
+      if (!(lo < hi)) return e;   // the usual message about the range is shown
+      return {...e, r: [], s: e.s + (r[0] ? ' {x>=(' + r[0] + ')}' : '') + (r[1] ? ' {x<=(' + r[1] + ')}' : '')};
+    } catch (err) { return e; }   // mistakes in the line are reported by gBuild
+  };
+  gBuild = g => build0(g.k === '3d' || g.k === 'cx' || g.k === 'tf' || !Array.isArray(g.e) ? g : {...g, e: g.e.map(limit)});
 }
 
 /* ==========================================================================
