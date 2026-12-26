@@ -3884,13 +3884,53 @@ function gAxisNames(c, W, H, fg, X, Y, nx, ny) {
   c.restore();
 }
 
+// polar grid: circles of constant r and rays of constant angle
+const G_ANGLES = ['0', 'π/6', 'π/3', 'π/2', '2π/3', '5π/6', 'π', '7π/6', '4π/3', '3π/2', '5π/3', '11π/6'];
+function gPolarGrid(c, W, H, view, fg, X, Y) {
+  const ox = X(0), oy = Y(0), s = W / (view.x1 - view.x0), step = gNice((view.y1 - view.y0) / 8);
+  const far = Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => Math.hypot(x - ox, y - oy)));
+  const near = Math.hypot(Math.max(0, -ox, ox - W), Math.max(0, -oy, oy - H));
+  c.save();
+  c.strokeStyle = c.fillStyle = fg; c.lineWidth = 1; c.font = '12px sans-serif';
+  for (let k = Math.max(1, Math.floor(near / (step * s))); k * step * s <= far; k++) {
+    const R = k * step * s;
+    c.globalAlpha = 0.18; c.beginPath(); c.arc(ox, oy, R, 0, G_2PI); c.stroke();
+    c.globalAlpha = 0.75; c.fillText(String(+(k * step).toPrecision(6)), ox + R + 3, oy + 14);
+  }
+  G_ANGLES.forEach((name, i) => {
+    const a = i * Math.PI / 6, dx = Math.cos(a), dy = -Math.sin(a);
+    c.globalAlpha = i % 3 ? 0.18 : 0.6;
+    c.beginPath(); c.moveTo(ox, oy); c.lineTo(ox + far * dx, oy + far * dy); c.stroke();
+    if (ox < 0 || ox > W || oy < 0 || oy > H) return;
+    // the angle is written where the ray meets the edge of the picture
+    const to = (p, d, size) => d > 1e-9 ? (size - p) / d : d < -1e-9 ? -p / d : Infinity;
+    const t = Math.min(to(ox, dx, W), to(oy, dy, H)) - 20;
+    if (t < 20) return;
+    let x = ox + t * dx, y = oy + t * dy;
+    if (y < 130) x = Math.min(x, W - 66);   // clear of the zoom buttons
+    c.globalAlpha = 0.95; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 13px serif';
+    c.fillText(name, x, i ? y : y - 10);
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = '12px sans-serif';
+  });
+  c.globalAlpha = 0.95; c.font = 'italic bold 16px serif';
+  c.fillText('r', Math.max(8, Math.min(W - 60, ox + (view.y1 - view.y0) * 0.18 * s)), Math.max(18, Math.min(H - 8, oy - 7)));
+  c.restore();
+}
+
 // 2D: functions, vertical lines, points, polar and parametric curves
 function gDraw2(cv, built, view, vals, fg) {
   const s = gSetup(cv); if (!s) return;
   const {c, W, H} = s;
+  // a graph made only of polar curves gets a polar grid, with the same scale both ways
+  const polar = built.items.length > 0 && built.items.every(it => it.k === 'r');
+  if (polar) {
+    const k = Math.min(W / (view.x1 - view.x0), H / (view.y1 - view.y0));
+    const mx = (view.x0 + view.x1) / 2, my = (view.y0 + view.y1) / 2;
+    Object.assign(view, {x0: mx - W / k / 2, x1: mx + W / k / 2, y0: my - H / k / 2, y1: my + H / k / 2});
+  }
   const sx = W / (view.x1 - view.x0), sy = H / (view.y1 - view.y0);
   const X = x => (x - view.x0) * sx, Y = y => H - (y - view.y0) * sy;
-  gGrid(c, W, H, view, fg, X, Y);
+  (polar ? gPolarGrid : gGrid)(c, W, H, view, fg, X, Y);
   const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
   const keep = (it, x, y) => { env.x = x; env.y = y; return Number.isFinite(x) && Number.isFinite(y) && gPass(it, env); };
   const line = (N, at) => {   // draws a curve through at(0..N), lifting the pen where it is undefined or jumps
@@ -4019,7 +4059,7 @@ function gDraw2(cv, built, view, vals, fg) {
       }
     } catch (e) {}
   });
-  gAxisNames(c, W, H, fg, X, Y, 'x', 'y');
+  if (!polar) gAxisNames(c, W, H, fg, X, Y, 'x', 'y');
   vcWrite(c, notes, fg);
 }
 
