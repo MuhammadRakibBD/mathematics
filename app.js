@@ -4395,7 +4395,7 @@ function graphDialog(existing) {
 
     const HELP = {
       tf: TF_HELP,
-      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code> or <code>probe: a, b, dx, dy</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>. probe and line use the field or function above them. Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
+      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code> or <code>probe: a, b, dx, dy</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>. probe and line use the field or function above them. Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
       '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
       'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
     };
@@ -5142,7 +5142,7 @@ function buildFigLab() {
 
   const HELP = {
       tf: TF_HELP,
-    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom. <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>.',
+    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom. <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>.',
     '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>.',
     'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Hue shows the argument, brightness the size: zeros are dark, poles are bright. Every other letter becomes a slider.'
   };
@@ -7510,6 +7510,188 @@ function liveDialog(key, onDone) {
   update();
   liveDraggable(box, bar);
   text.querySelector('input').focus();
+}
+
+/* ==========================================================================
+   16l. PIECEWISE EXTRAS
+   !=  ≠  <>   and   or   else / otherwise   open circles at excluded points
+   ========================================================================== */
+{
+  G_CMP['!='] = (a, b) => Math.abs(a - b) >= 1e-9;
+  const KW = new Set(['and', 'or', 'else', 'otherwise']);
+  const norm = s => String(s).replace(/≠|<>/g, '!=');
+
+  const peel0 = gPeel, rel0 = gRel, complex0 = gCompile;
+  gPeel = s => peel0(norm(s || ''));
+  // a top-level != outside all brackets, e.g.  y != x
+  gRel = s => {
+    for (let i = 0, d = 0; i < s.length; i++) {
+      if ('({'.includes(s[i])) d++;
+      else if (')}'.includes(s[i])) d--;
+      else if (!d && '<>=≤≥!'.includes(s[i]))
+        return s.startsWith('!=', i) ? {op: '!=', l: s.slice(0, i).trim(), r: s.slice(i + 2).trim()} : rel0(s);
+    }
+    return null;
+  };
+
+  // real-number parser (same as before, plus the new words and symbols)
+  function realCompile(src, alg) {
+    const s = norm(src).trim().replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/≤/g, '<=').replace(/≥/g, '>=');
+    if (!s) throw new Error('empty');
+    const toks = [], re = /\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z]+)|(!=|.))/y;
+    let m;
+    while (re.lastIndex < s.length && (m = re.exec(s))) {
+      if (m[1] !== undefined) toks.push({n: parseFloat(m[1])});
+      else if (m[2]) {
+        const lo = m[2].toLowerCase();
+        if (KW.has(lo)) toks.push({op: lo});
+        else if (G_OWN(alg.fn, lo) || G_OWN(alg.cst, lo)) toks.push({id: lo});
+        else for (const ch of m[2]) toks.push({id: ch});
+      } else if (m[3] === '!=' || /[-+*\/^(),{}:<>=|]/.test(m[3])) toks.push({op: m[3]});
+      else throw new Error('unknown symbol “' + m[3] + '”');
+    }
+    let i = 0; const vars = new Set(), used = new Set(), holes = [];
+    const isOp = c => toks[i] && toks[i].op === c;
+    const need = c => { if (!isOp(c)) throw new Error('missing ' + c); i++; };
+    const expr = () => {
+      let a = term();
+      while (isOp('+') || isOp('-')) { const o = toks[i++].op, r = term(), l = a; a = o === '+' ? v => alg.add(l(v), r(v)) : v => alg.sub(l(v), r(v)); }
+      return a;
+    };
+    const term = () => {
+      let a = unary();
+      for (;;) {
+        const t = toks[i]; if (!t) break;
+        if (t.op === '*' || t.op === '/') { i++; const r = unary(), l = a; a = t.op === '*' ? v => alg.mul(l(v), r(v)) : v => alg.div(l(v), r(v)); }
+        else if (t.n !== undefined || t.id || t.op === '(') { const r = unary(), l = a; a = v => alg.mul(l(v), r(v)); }
+        else break;
+      }
+      return a;
+    };
+    const unary = () => {
+      if (isOp('-')) { i++; const a = unary(); return v => alg.neg(a(v)); }
+      if (isOp('+')) { i++; return unary(); }
+      const l = primary();
+      if (isOp('^')) { i++; const e = unary(); return v => alg.pow(l(v), e(v)); }
+      return l;
+    };
+    // one comparison chain such as 0 <= x < 3, or a plain value
+    const compare = () => {
+      let a = expr(); const tests = [];
+      while (['<', '>', '=', '!='].some(isOp)) {
+        let o = toks[i++].op; if (o !== '=' && o !== '!=' && isOp('=')) { i++; o += '='; }
+        const l = a, r = expr(), cmp = G_CMP[o]; tests.push(v => cmp(l(v), r(v))); a = r;
+        if (o === '!=') holes.push([l, r]);
+      }
+      return {a, test: tests.length ? v => tests.every(t => t(v)) : null};
+    };
+    // "and" binds more tightly than "or"
+    const join = (word, next, combine) => () => {
+      let c = next();
+      while (isOp(word)) {
+        i++; const d = next(), p = c.test, q = d.test;
+        if (!p || !q) throw new Error('“' + word + '” needs a condition on both sides');
+        c = {a: d.a, test: combine(p, q)};
+      }
+      return c;
+    };
+    const both = join('and', compare, (p, q) => v => p(v) && q(v));
+    const cond = join('or', both, (p, q) => v => p(v) || q(v));
+    const piecewise = () => {
+      const parts = [];
+      do {
+        if (isOp('else') || isOp('otherwise')) { i++; if (isOp(':')) i++; parts.push([null, expr()]); continue; }
+        const c = cond();
+        if (!c.test) { parts.push([null, c.a]); continue; }
+        let val = () => 1; if (isOp(':')) { i++; val = expr(); }
+        parts.push([c.test, val]);
+      } while (isOp(',') && ++i);
+      need('}');
+      return v => {
+        for (let k = 0; k < parts.length; k++) if (!parts[k][0] || parts[k][0](v)) { const r = parts[k][1](v); v.br = k; return r; }
+        v.br = -1; return NaN;
+      };
+    };
+    const primary = () => {
+      const t = toks[i++]; if (!t) throw new Error('the formula ends too early');
+      if (t.n !== undefined) { const n = alg.num(t.n); return () => n; }
+      if (t.op === '(') { const a = expr(); need(')'); return a; }
+      if (t.op === '|') { const a = expr(); need('|'); return v => alg.fn.abs(a(v)); }
+      if (t.op === '{') return piecewise();
+      if (t.id) {
+        if (G_OWN(alg.fn, t.id)) {
+          const f = alg.fn[t.id], args = [];
+          if (isOp('(')) {
+            i++;
+            if (!isOp(')')) { do { args.push(expr()); } while (isOp(',') && ++i); }
+            need(')');
+          } else args.push(unary());
+          return v => f(...args.map(a => a(v)));
+        }
+        if (G_OWN(alg.cst, t.id)) { const k = alg.cst[t.id]; return () => k; }
+        if (alg.res.has(t.id)) { used.add(t.id); return alg.get(t.id); }
+        vars.add(t.id); return alg.par(t.id);
+      }
+      throw new Error('unexpected “' + t.op + '”');
+    };
+    const f = expr();
+    if (i < toks.length) throw new Error('unexpected “' + (toks[i].op || toks[i].id || toks[i].n) + '”');
+    return {f, vars, used, holes};
+  }
+
+  // formulas without the new syntax still go to the original parser, unchanged
+  gCompile = (src, alg = G_REAL) =>
+    alg === G_REAL && /!=|≠|<>|\b(and|or|else|otherwise)\b/i.test(String(src)) ? realCompile(src, alg) : complex0(src, alg);
+
+  // roots of g in [x0, x1], by Newton's method from many starting points
+  const roots = (g, x0, x1) => {
+    const out = [], h = 1e-6;
+    for (let n = 0; n <= 40; n++) {
+      let x = x0 + (x1 - x0) * n / 40;
+      for (let k = 0; k < 50; k++) {
+        const y = g(x), d = (g(x + h) - g(x - h)) / (2 * h);
+        if (!y || !d || !Number.isFinite(y / d)) break;
+        x -= y / d;
+      }
+      x = +x.toFixed(7);
+      if (x >= x0 && x <= x1 && Math.abs(g(x)) < 1e-9 && !out.some(r => Math.abs(r - x) < 1e-3)) out.push(x);
+    }
+    return out;
+  };
+
+  // open circles for y = f(x) at the excluded points
+  const draw0 = gDraw2;
+  gDraw2 = (cv, built, view, vals, fg) => {
+    draw0(cv, built, view, vals, fg);
+    const c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight;
+    const X = x => (x - view.x0) * W / (view.x1 - view.x0), Y = y => H - (y - view.y0) * H / (view.y1 - view.y0);
+    const env = {x: 0, y: 0, z: 0, u: 0, v: 0, t: 0, p: vals};
+    built.items.forEach(it => {
+      if (it.k !== 'f') return;
+      const at = x => {
+        env.x = x; const y = it.cs[0].f(env); env.y = y;
+        return {y, ok: Number.isFinite(y) && Math.abs(y) < 1e9 && gPass(it, env)};
+      };
+      [it.cs[0], ...it.w].forEach(cf => (cf.holes || []).forEach(([l, r]) => {
+        roots(x => { env.x = x; return l(env) - r(env); }, view.x0, view.x1).forEach(a => {
+          const here = at(a), d = 1e-4;
+          const mark = (y, fill) => { c.beginPath(); c.arc(X(a), Y(y), 4.5, 0, G_2PI); c.fillStyle = fill; c.strokeStyle = it.col; c.lineWidth = 2.4; c.fill(); c.stroke(); };
+          let gap = false;
+          [-d, d].forEach(s => {
+            const p = at(a + s), q = at(a + 2 * s); if (!p.ok || !q.ok) return;
+            const lim = 2 * p.y - q.y;   // the value the curve approaches
+            if (!(here.ok && Math.abs(here.y - lim) < 1e-3)) { mark(lim, '#fff'); gap = true; }
+          });
+          if (gap && here.ok) mark(here.y, it.col);
+        });
+      }));
+    });
+  };
+
+  const add = (name, s, w) => G_PRESETS['2d'].push([name, {w, e: [{s}]}]);
+  add('Piecewise: hole at x = 1 (≠)', 'y={x!=1: x^2}', [-4, 4, -1, 8]);
+  add('Piecewise: moved point', 'y={x!=2: x+1, else: 5}', [-2, 6, -1, 8]);
+  add('Piecewise: or / and', 'y={x<-1 or x>1: 1, x>=-1 and x<=1: x^2}', [-4, 4, -1, 3]);
 }
 
 /* ==========================================================================
