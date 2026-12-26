@@ -4395,7 +4395,7 @@ function graphDialog(existing) {
 
     const HELP = {
       tf: TF_HELP,
-      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code> or <code>probe: a, b, dx, dy</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>. probe and line use the field or function above them. Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
+      '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Calculus</b>: <code>sum(x^n/n!, n, 0, 5)</code>, <code>prod(k, k, 1, x)</code>, <code>diff(sin(x))</code>, <code>diff(x^3, 2)</code>, <code>int(exp(-t^2), t, 0, x)</code>, <code>x!</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code> or <code>probe: a, b, dx, dy</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>. probe and line use the field or function above them. Every other letter becomes a slider. Functions: sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh sqrt cbrt abs ln log exp floor ceil round sign min max mod. Constants: pi, e.',
       '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). <code>(1,2,3)</code> is a point. Drag to rotate; ⟳ spins the view. The ▶ control animates the first parameter slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>. Examples include Cartesian, cylindrical and spherical parameterisations, classical quadric surfaces, minimal surfaces, knots and schematic Riemann surfaces.',
       'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Colour shows the argument (hue) and the size (brightness): zeros are dark, poles are bright. “Image of a grid” shows where the square −3…3 goes under f. Every other letter becomes a slider.'
     };
@@ -5142,7 +5142,7 @@ function buildFigLab() {
 
   const HELP = {
       tf: TF_HELP,
-    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom. <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>.',
+    '2d': '<b>Piecewise</b>: <code>y={x&lt;0: -x, x&gt;=0: x^2}</code>. Also <code>!=</code> (or ≠), <code>and</code>, <code>or</code>, <code>else</code>: <code>y={x!=2: x+1, else: 5}</code>. <b>Calculus</b>: <code>sum(x^n/n!, n, 0, 5)</code>, <code>prod(k, k, 1, x)</code>, <code>diff(sin(x))</code>, <code>diff(x^3, 2)</code>, <code>int(exp(-t^2), t, 0, x)</code>, <code>x!</code>. <b>Constraints</b> (add as many as needed): <code>y=x^2 {x&gt;=0} {y&lt;=9}</code>. <b>Regions and equations</b>: <code>y&lt;=2x+1</code>, <code>x^2+y^2=25</code>. <code>|x|</code> works. Examples: <code>y=sin(a*x)</code>, <code>x=2</code>, <code>(1,2)</code>, polar <code>r=2*(1-cos(t))</code>, parametric <code>(cos(t), sin(t))</code> (fill “from/to” for t, e.g. 0 and 2*pi). Every other letter becomes a slider. Drag the graph to move it; ＋ and − zoom. <b>Vector calculus</b>: <code>field: P, Q</code>, <code>contour: f</code>, <code>grad: f</code>, <code>probe: a, b</code>, <code>line: x(t), y(t)</code>, <code>path: P, Q, x0, y0, time</code>.',
     '3d': '<code>z=f(x,y)</code> draws a surface. <code>(X(u,v), Y(u,v), Z(u,v))</code> draws a parametric surface: fill the u and v ranges (e.g. 0 to 2*pi). <code>(X(t), Y(t), Z(t))</code> draws a space curve (fill the t range). Drag to rotate; ⟳ spins the view; ▶ animates the first slider. <b>Vector calculus</b>: <code>field: P, Q, R</code>, <code>scalar: f</code>, <code>probe: a, b, c</code> (add dx, dy, dz for a direction), <code>surf: X, Y, Z</code> in u, v (normal = r_u × r_v), <code>path: P, Q, R, x0, y0, z0, time</code>.',
     'cx': 'Type f(z) with <code>z</code>, <code>i</code>, + − * / ^ and sin cos tan exp log sqrt sinh cosh tanh conj abs re im arg. Hue shows the argument, brightness the size: zeros are dark, poles are bright. Every other letter becomes a slider.'
   };
@@ -7519,7 +7519,15 @@ function liveDialog(key, onDone) {
 {
   G_CMP['!='] = (a, b) => Math.abs(a - b) >= 1e-9;
   const KW = new Set(['and', 'or', 'else', 'otherwise']);
-  const norm = s => String(s).replace(/≠|<>/g, '!=');
+  const norm = s => String(s).replace(/≠|<>/g, '!=').replace(/∑/g, 'sum').replace(/∏/g, 'prod').replace(/∫/g, 'int');
+  const CALC = new Set(['sum', 'prod', 'int', 'diff']);
+  const recip = f => x => f(1 / x);
+  Object.assign(G_REAL.fn, {asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh, asec: recip(Math.acos), acsc: recip(Math.asin),
+    acot: x => Math.PI / 2 - Math.atan(x), sech: x => 1 / Math.cosh(x), csch: x => 1 / Math.sinh(x), coth: x => 1 / Math.tanh(x),
+    logb: (x, b) => Math.log(x) / Math.log(b)});
+  // 5-point Gauss rule on 24 equal pieces
+  const GX = [-0.906179845938664, -0.538469310105683, 0, 0.538469310105683, 0.906179845938664];
+  const GW = [0.236926885056189, 0.478628670499366, 0.568888888888889, 0.478628670499366, 0.236926885056189];
 
   const peel0 = gPeel, rel0 = gRel, complex0 = gCompile;
   gPeel = s => peel0(norm(s || ''));
@@ -7545,9 +7553,9 @@ function liveDialog(key, onDone) {
       else if (m[2]) {
         const lo = m[2].toLowerCase();
         if (KW.has(lo)) toks.push({op: lo});
-        else if (G_OWN(alg.fn, lo) || G_OWN(alg.cst, lo)) toks.push({id: lo});
+        else if (CALC.has(lo) || G_OWN(alg.fn, lo) || G_OWN(alg.cst, lo)) toks.push({id: lo});
         else for (const ch of m[2]) toks.push({id: ch});
-      } else if (m[3] === '!=' || /[-+*\/^(),{}:<>=|]/.test(m[3])) toks.push({op: m[3]});
+      } else if (m[3] === '!=' || /[-+*\/^(),{}:<>=|!]/.test(m[3])) toks.push({op: m[3]});
       else throw new Error('unknown symbol “' + m[3] + '”');
     }
     let i = 0; const vars = new Set(), used = new Set(), holes = [];
@@ -7571,7 +7579,8 @@ function liveDialog(key, onDone) {
     const unary = () => {
       if (isOp('-')) { i++; const a = unary(); return v => alg.neg(a(v)); }
       if (isOp('+')) { i++; return unary(); }
-      const l = primary();
+      let l = primary();
+      while (isOp('!')) { i++; const a = l; l = v => alg.fn.factorial(a(v)); }
       if (isOp('^')) { i++; const e = unary(); return v => alg.pow(l(v), e(v)); }
       return l;
     };
@@ -7612,6 +7621,74 @@ function liveDialog(key, onDone) {
         v.br = -1; return NaN;
       };
     };
+    const bound = [];   // the letters belonging to a surrounding sum, product or integral
+    const slot = n => bound.includes(n) ? '$' + n : n;
+    // the tokens of each argument of the call that starts here
+    const argsAhead = () => {
+      const out = [[]];
+      for (let j = i, d = 0; j < toks.length; j++) {
+        const o = toks[j].op;
+        if (o === '(' || o === '{') d++;
+        else if (o === ')' || o === '}') { if (!d--) break; }
+        else if (o === ',' && !d) { out.push([]); continue; }
+        out[out.length - 1].push(toks[j]);
+      }
+      return out;
+    };
+    const letter = a => {
+      const n = a && a.length === 1 && a[0].id;
+      if (!n || G_OWN(alg.fn, n) || G_OWN(alg.cst, n) || CALC.has(n)) throw new Error('give a single letter, such as n or t');
+      return n;
+    };
+    const calculus = name => {
+      need('(');
+      const args = argsAhead();
+      if (name === 'diff') {   // diff(f), diff(f, 2), diff(f, t), diff(f, t, 2)
+        const f = expr(); let n = 'x', order = 1;
+        if (isOp(',')) {
+          i++;
+          if (toks[i] && toks[i].id) { n = letter(args[1]); i++; if (isOp(',')) { i++; order = toks[i] && toks[i].n; i++; } }
+          else { order = toks[i] && toks[i].n; i++; }
+        }
+        need(')');
+        if (![1, 2, 3, 4].includes(order)) throw new Error('diff: the order must be 1, 2, 3 or 4');
+        if (!bound.includes(n)) { if (!alg.res.has(n)) throw new Error('diff: use x, y, t, u or v'); used.add(n); }
+        const key = slot(n), h = [0, 1e-5, 1e-4, 1e-3, 4e-3][order];
+        const d = (v, k) => {
+          if (!k) return f(v);
+          const x = v[key];
+          v[key] = x + h; const a = d(v, k - 1);
+          v[key] = x - h; const b = d(v, k - 1);
+          v[key] = x;
+          return (a - b) / (2 * h);
+        };
+        return v => d(v, order);
+      }
+      if (args.length !== 4) throw new Error(name + ': write ' + name + '(formula, letter, from, to)');
+      const n = letter(args[1]);
+      bound.push(n); const f = expr(); bound.pop();
+      need(','); i++; need(',');
+      const lo = expr(); need(','); const hi = expr(); need(')');
+      const key = '$' + n;
+      const run = body => v => {
+        const a = lo(v), b = hi(v), old = v[key];
+        const r = Number.isFinite(a) && Number.isFinite(b) ? body(v, a, b) : NaN;
+        v[key] = old;
+        return r;
+      };
+      if (name === 'int') return run((v, a, b) => {
+        const half = (b - a) / 48; let q = 0;
+        for (let p = 0; p < 24; p++) for (let k = 0; k < 5; k++) { v[key] = a + half * (2 * p + 1 + GX[k]); q += GW[k] * f(v); }
+        return q * half;
+      });
+      return run((v, a, b) => {
+        a = Math.ceil(a - 1e-9); b = Math.floor(b + 1e-9);
+        if (b - a > 2000) return NaN;
+        let q = name === 'sum' ? 0 : 1;
+        for (let k = a; k <= b; k++) { v[key] = k; q = name === 'sum' ? q + f(v) : q * f(v); }
+        return q;
+      });
+    };
     const primary = () => {
       const t = toks[i++]; if (!t) throw new Error('the formula ends too early');
       if (t.n !== undefined) { const n = alg.num(t.n); return () => n; }
@@ -7619,6 +7696,8 @@ function liveDialog(key, onDone) {
       if (t.op === '|') { const a = expr(); need('|'); return v => alg.fn.abs(a(v)); }
       if (t.op === '{') return piecewise();
       if (t.id) {
+        if (bound.includes(t.id)) { const key = '$' + t.id; return v => v[key]; }
+        if (CALC.has(t.id)) return calculus(t.id);
         if (G_OWN(alg.fn, t.id)) {
           const f = alg.fn[t.id], args = [];
           if (isOp('(')) {
@@ -7641,7 +7720,7 @@ function liveDialog(key, onDone) {
 
   // formulas without the new syntax still go to the original parser, unchanged
   gCompile = (src, alg = G_REAL) =>
-    alg === G_REAL && /!=|≠|<>|\b(and|or|else|otherwise)\b/i.test(String(src)) ? realCompile(src, alg) : complex0(src, alg);
+    alg === G_REAL && /!|≠|<>|∑|∏|∫|\b(and|or|else|otherwise)\b|(sum|prod|int|diff)\s*\(/i.test(String(src)) ? realCompile(src, alg) : complex0(src, alg);
 
   // roots of g in [x0, x1], by Newton's method from many starting points
   const roots = (g, x0, x1) => {
@@ -7691,6 +7770,11 @@ function liveDialog(key, onDone) {
   const add = (name, s, w) => G_PRESETS['2d'].push([name, {w, e: [{s}]}]);
   add('Piecewise: hole at x = 1 (≠)', 'y={x!=1: x^2}', [-4, 4, -1, 8]);
   add('Piecewise: moved point', 'y={x!=2: x+1, else: 5}', [-2, 6, -1, 8]);
+  add('Sum: Fourier square wave (slider N)', 'y=4/pi*sum(sin((2k-1)x)/(2k-1), k, 1, 10)', [-7, 7, -2, 2]);
+  add('Sum: Taylor series of sin x', 'y=sum((-1)^n x^(2n+1)/(2n+1)!, n, 0, 4)', [-8, 8, -3, 3]);
+  add('Product: sine product', 'y=x*prod(1-x^2/(n^2 pi^2), n, 1, 40)', [-7, 7, -3, 3]);
+  add('Derivative of x^x', 'y=diff(x^x) {x>0}', [-1, 3, -2, 8]);
+  add('Integral: sine integral Si(x)', 'y=int(sin(t)/t, t, 0, x)', [-20, 20, -2.5, 2.5]);
   add('Piecewise: or / and', 'y={x<-1 or x>1: 1, x>=-1 and x<=1: x^2}', [-4, 4, -1, 3]);
 }
 
