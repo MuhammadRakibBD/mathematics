@@ -7779,6 +7779,137 @@ function liveDialog(key, onDone) {
 }
 
 /* ==========================================================================
+   16m. FORMULA SUGGESTIONS
+   While typing in a figure's formula box: ↑ ↓ choose, Tab or Enter insert,
+   Esc closes. Inside a function's brackets its structure is shown.
+   Parts in [square brackets] below are selected, ready to be typed over.
+   ========================================================================== */
+{
+  // [kinds, template, description]
+  const list = [];
+  const add = (kinds, desc, ...templates) => templates.forEach(t => list.push({kinds: kinds.split(' '), t, desc}));
+  add('2d 3d', 'summation', 'sum([x^n/n!], n, 0, 5)');
+  add('2d 3d', 'product', 'prod([1-x^2/n^2], n, 1, 10)');
+  add('2d 3d', 'integral', 'int([sin(t)/t], t, 0, x)');
+  add('2d 3d', 'derivative', 'diff([x^3])');
+  add('2d 3d', 'second derivative', 'diff([sin(x)], 2)');
+  add('2d', 'piecewise function', 'y={[x<0]: -x, else: x^2}');
+  for (const f of ['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'sinh', 'cosh', 'tanh', 'exp', 'sqrt']) add('2d 3d cx', 'function', f + '([x])');
+  for (const f of ['asin', 'acos', 'atan', 'asec', 'acsc', 'acot', 'asinh', 'acosh', 'atanh', 'sech', 'csch', 'coth', 'ln', 'log', 'cbrt', 'abs', 'floor', 'ceil', 'round', 'sign', 'lgamma', 'digamma', 'erfc', 'airy', 'lambertw', 'heaviside']) add('2d 3d', 'function', f + '([x])');
+  for (const f of ['gamma', 'zeta', 'erf', 'sinc', 'factorial']) add('2d 3d cx', 'special function', f + '([x])');
+  add('2d 3d', 'logarithm to a base', 'logb([x], 2)');
+  add('2d 3d', 'beta function', 'beta([x], 2)');
+  add('2d 3d', 'Bessel function', 'besselj([0], x)', 'besseli([0], x)');
+  add('2d 3d', 'Legendre polynomial', 'legendre([3], x)');
+  add('2d 3d', 'remainder, smaller, larger', 'mod([x], 2)', 'min([x], 1)', 'max([x], 1)');
+  add('cx', 'complex function', 'log([z])', 'conj([z])', 'abs([z])', 'arg([z])', 're([z])', 'im([z])');
+  add('2d', 'vector field', 'field: [-y], x');
+  add('2d', 'contour plot', 'contour: [x^2-y^2]');
+  add('2d', 'gradient', 'grad: [x^2+y^2]');
+  add('2d', 'values at a point', 'probe: [1], 1');
+  add('2d', 'line integral along a curve', 'line: [cos(t)], sin(t)');
+  add('2d', 'particle path', 'path: [-y], x, 1, 0, 6');
+  add('3d', 'vector field', 'field: [-y], x, 1');
+  add('3d', 'scalar function', 'scalar: [x^2+y^2+z^2]');
+  add('3d', 'surface integral', 'surf: [sin(u)*cos(v)], sin(u)*sin(v), cos(u)');
+  add('tf', 'matrix', 'linear: [1], 1, 0, 1');
+  add('tf', 'Fourier series', 'series: [sign(sin(t))]');
+  add('tf', 'Fourier transform', 'fourier: [exp(-t^2)]');
+  add('tf', 'Laplace transform', 'laplace: [exp(-t)]');
+  add('tf', 'discrete Fourier transform', 'dft: [sin(3*t)]');
+  add('tf', 'Z-transform', 'z: [0.8^n]');
+  add('tf', 'convolution', 'convolution: [exp(-t^2)]; exp(-t^2)');
+  const ALIAS = {derivative: 'diff', integral: 'int', summation: 'sum', product: 'prod', piecewise: 'y={', '∑': 'sum', '∫': 'int', '∏': 'prod'};
+  // structure shown while the cursor is inside the brackets
+  const SIG = {sum: 'sum(formula, letter, from, to)', prod: 'prod(formula, letter, from, to)', int: 'int(formula, letter, from, to)', diff: 'diff(formula, letter, order): letter and order are optional',
+    logb: 'logb(number, base)', beta: 'beta(a, b)', besselj: 'besselj(order, x)', besseli: 'besseli(order, x)', legendre: 'legendre(degree, x)', mod: 'mod(number, divisor)', atan2: 'atan2(y, x)', min: 'min(a, b, …)', max: 'max(a, b, …)'};
+
+  const st = document.createElement('style');
+  st.textContent = `
+.fsug{position:fixed;z-index:10050;box-sizing:border-box;min-width:240px;max-width:94vw;max-height:220px;overflow:auto;padding:4px;background:#fff;color:#111;border:1px solid #cdd6e2;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px}
+.fsug div{display:flex;justify-content:space-between;gap:14px;padding:5px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.fsug div.on{background:#dceafe}
+.fsug code{font-family:ui-monospace,Consolas,monospace}
+.fsug small{color:#667}
+.fsug div.sig{cursor:default}`;
+  document.head.appendChild(st);
+
+  let pop = null, box = null, items = [], at = 0, from = 0;
+  const close = () => { pop?.remove(); pop = box = null; items = []; };
+  const place = () => {
+    const r = box.getBoundingClientRect(), h = pop.offsetHeight;
+    pop.style.left = Math.max(4, Math.min(r.left, innerWidth - pop.offsetWidth - 4)) + 'px';
+    pop.style.top = (r.bottom + h + 4 > innerHeight ? Math.max(4, r.top - h - 2) : r.bottom + 2) + 'px';
+  };
+  const paint = () => [...pop.children].forEach((c, i) => c.classList.toggle('on', i === at));
+
+  // the name of the function whose brackets the cursor is in
+  const inside = text => {
+    for (let i = text.length - 1, d = 0; i >= 0; i--) {
+      if (text[i] === ')') d++;
+      else if (text[i] === '(') {
+        if (!d) return (text.slice(0, i).match(/[A-Za-z0-9∑∫∏]+$/) || [''])[0].toLowerCase();
+        d--;
+      }
+    }
+    return '';
+  };
+
+  function suggest(input) {
+    const kind = input.closest('.gdlg,.flwin')?.querySelector('.gk')?.value || '2d';
+    const before = input.value.slice(0, input.selectionStart);
+    const word = (before.match(/[A-Za-z∑∫∏]+$/) || [''])[0];
+    const key = (ALIAS[word.toLowerCase()] || word).toLowerCase();
+    const start = before.length - word.length, whole = !before.slice(0, start).trim();
+    close(); box = input; from = start;
+    if (word.length >= 2 || /[∑∫∏]/.test(word)) items = list.filter(x => {
+      if (!x.kinds.includes(kind) || !(x.t.startsWith(key) || (key.length > 2 && x.desc.toLowerCase().split(' ').some(d => d !== 'function' && d.startsWith(key))))) return false;
+      return whole || !/^(y=|\w+:)/.test(x.t);   // line types only at the start
+    }).slice(0, 8);
+    const fn = inside(before), sig = !items.length && SIG[ALIAS[fn] || fn];
+    if (!items.length && !sig) return;
+    pop = document.createElement('div'); pop.className = 'fsug'; at = 0;
+    pop.innerHTML = sig ? '<div class="sig"><code>' + esc(sig) + '</code></div>'
+      : items.map((x, i) => '<div data-i="' + i + '"><code>' + esc(x.t.replace(/[\[\]]/g, '')) + '</code><small>' + esc(x.desc) + '</small></div>').join('');
+    pop.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const row = e.target.closest('[data-i]'); if (row) accept(+row.dataset.i);
+    });
+    pop.addEventListener('click', e => e.stopPropagation());
+    document.body.appendChild(pop);
+    if (!sig) paint();
+    place();
+  }
+
+  function accept(i) {
+    const input = box, end = input.selectionStart;
+    let t = items[i].t;
+    const head = input.value.slice(0, from);
+    if (t.startsWith('y={') && head.trim()) t = t.slice(2);   // "y=" is already there
+    const a = t.indexOf('['), b = t.indexOf(']') - 1;
+    const text = t.replace('[', '').replace(']', '');
+    input.value = head + text + input.value.slice(end);
+    close();
+    input.dispatchEvent(new Event('input', {bubbles: true}));   // redraw the figure
+    close();
+    input.focus();
+    input.setSelectionRange(head.length + a, head.length + b);
+  }
+
+  const isBox = x => x && x.matches && x.matches('.gdlg .gs, .flwin .gs');
+  document.addEventListener('input', e => { if (isBox(e.target)) suggest(e.target); });
+  document.addEventListener('keydown', e => {
+    if (!pop || e.target !== box) return;
+    const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Escape') { stop(); close(); }
+    else if (!items.length) return;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); at = (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; paint(); pop.children[at].scrollIntoView({block: 'nearest'}); }
+    else if (e.key === 'Tab' || e.key === 'Enter') { stop(); accept(at); }
+  }, true);
+  document.addEventListener('focusout', e => { if (e.target === box) close(); });
+}
+
+/* ==========================================================================
    17. START-UP
    ========================================================================== */
 (async () => {
