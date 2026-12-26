@@ -4277,6 +4277,7 @@ function mountGraph(el, edit) {
     r.addEventListener('input', () => { vals[n] = +r.value; val.textContent = String(Math.round(vals[n] * 1000) / 1000); updateSoon(); });
     r.addEventListener('change', () => { updateSoon.cancel(); rebuild(); draw(false); });
     sliderRefs[n] = {range: r, value: val};
+    row.addEventListener('input', e => e.stopPropagation());
     row.append(mk('b', '', n + ' ='), r, val); el.appendChild(row);
   });
 
@@ -4318,6 +4319,7 @@ function mountGraph(el, edit) {
   }
   if (kind !== 'cx' && built.items.length) {   // show or hide each line
     const legend = mk('div', 'ig-legend'), boxes = [];
+    legend.addEventListener('input', e => e.stopPropagation());   // or the editor around it redraws and re-ticks the box
     const apply = () => { boxes.forEach((b, i) => { built.items[i].off = !b.checked; }); rebuild(); draw(); };
     built.items.forEach(it => {
       const row = mk('label'), b = mk('input'), dot = mk('i');
