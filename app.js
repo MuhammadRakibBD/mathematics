@@ -892,10 +892,28 @@ function editTest(id) {
    ========================================================================== */
 
 // ---------- home ----------
+// Home-card pictures from Wikimedia Commons (course id: file name). Delete a line to show the course's own figure.
+const CARD_PICS = {
+  c1: 'WeierstrassFunction.svg',
+  c2: 'Riemann sum convergence.png',
+  c3: 'Saddle point.svg',
+  c4: 'Linear subspaces with shading.svg',
+  c5: "Rubik's cube.svg",
+  c6: 'Klein bottle.svg',
+  c7: 'Standing waves on a string.gif',
+  c8: 'Color complex plot.jpg',
+  c9: 'Lorenz attractor yb.svg',
+  c10: 'Fourier transform time and frequency domains (small).gif',
+  c11: 'Vortex-street-animation.gif'
+};
+const commons = f => 'https://commons.wikimedia.org/wiki/' + f;
 function dashCourse(c) {
   const cover = firstImg(c, flat(c));
-  const coverHtml = cover
-    ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
+  const pic = CARD_PICS[c.id];
+  const src = pic ? commons('Special:FilePath/' + encodeURIComponent(pic) + '?width=800') : cover;
+  // if the online picture cannot load, the course's own figure is shown instead
+  const coverHtml = src
+    ? `<div class="dash-cover"><img src="${esc(src)}" data-own="${esc(cover || '')}" onerror="this.onerror=null;if(this.dataset.own)this.src=this.dataset.own" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
     : '<div class="dash-cover dash-cover-empty" aria-hidden="true"></div>';
   return `<a class="dash-card" href="#${c.id}" aria-label="Open course: ${esc(clean(chShort(c)))}">${coverHtml}<div class="dash-title">${esc(clean(chShort(c)))}</div></a>`;
 }
@@ -8174,16 +8192,18 @@ function liveDialog(key, onDone) {
     privacy: ['Privacy', [
       'Test progress and display settings (colour, font, zoom, sidebar, window positions, last page) are saved in your browser. Clearing your browser data removes them.',
       'Questions you type to the AI tutor, with recent chat messages and details of the current page, are sent to this site’s server on Cloudflare to get an answer. Do not type passwords or personal details there.',
-      'Text typed in the Google Search box is sent to Google, including for suggestions. The font is loaded from Google Fonts.']],
+      'Text typed in the Google Search box is sent to Google, including for suggestions. The font is loaded from Google Fonts and course card pictures from Wikimedia Commons.']],
     security: ['Security', ['The site is served over HTTPS. Only the site editor needs to log in; visitors never need an account or a password.', 'To report a security problem, email rakibahmed1415@gmail.com.']],
     terms: ['Terms of use', ['The material is provided for study. It may contain mistakes, so check important results against a textbook. AI tutor answers can be wrong.', 'Please ask before copying or republishing the notes or figures.']]
   };
+  INFO.credits = ['Picture credits', ['Course card pictures come from Wikimedia Commons. Open a file page for its author and licence.',
+    ...Object.values(CARD_PICS).map(f => `<a href="${commons('File:' + encodeURIComponent(f))}" target="_blank" rel="noopener">${esc(f)}</a>`)]];
   const link = k => `<button type="button" class="ilink" data-info="${k}">${INFO[k][0]}</button>`;
   const gh = '<a class="ilink" href="mailto:rakibahmed1415@gmail.com">Contact: rakibahmed1415@gmail.com</a>';
   document.querySelector('.top .brand')?.insertAdjacentHTML('afterend', `<nav class="tnav" aria-label="Site information"><a class="ilink" href="#home">Home</a>${link('about')}</nav>`);
   document.querySelector('.foot .in')?.insertAdjacentHTML('afterbegin', `<div class="fcols">
     <div><h2>Explore</h2><a class="ilink" href="#home">All courses</a>${link('about')}</div>
-    <div><h2>Policies</h2>${link('privacy')}${link('security')}${link('terms')}</div>
+    <div><h2>Policies</h2>${link('privacy')}${link('security')}${link('terms')}${link('credits')}</div>
     <div><h2>Help</h2>${gh}</div></div>
     <p class="fcopy">© ${new Date().getFullYear()} Muhammad Rakib. All rights reserved.</p>`);
   document.addEventListener('click', e => {
