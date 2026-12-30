@@ -5391,7 +5391,7 @@ document.body.appendChild(flFab);
    equation-entry boxes keep their monospace font. (If the search box is not
    in index.html, the button floats at the bottom right instead.)
    ========================================================================== */
-const FONT_KEY = 'mathSiteFont';
+const FONT_KEY = 'mathSiteFont2';
 let fontFab = null;
 
 {
@@ -5465,7 +5465,7 @@ fontFab.addEventListener('click', () => {
    theme too. The choice is remembered on this device. (If the Aa button
    floats, this one floats above it.)
    ========================================================================== */
-const THEME_KEY = 'mathSiteTheme2';   // new key, so every visitor starts on the journal look
+const THEME_KEY = 'mathSiteTheme3';   // new key, so every visitor starts on the journal look
 const THEMES = ['journal', 'blue', 'maroon'];
 const THEME_NAMES = {journal: 'Journal', blue: 'Original blue', maroon: 'Maroon'};
 // Colours of the home-page artwork for each theme (top, middle, bottom of the background, line tint, glow)
@@ -5538,6 +5538,15 @@ html :is(body,h1,h2,h3,.ttl,.brand b,.dash-title){font-family:"Merriweather Sans
 [data-theme] .top{background:light-dark(#fff,#0b1a24)!important;color:light-dark(var(--navy),#e8eef2)!important}
 [data-theme] .top .fontbtn{color:inherit!important;border-color:currentColor!important}
 [data-theme] .side a.on{color:light-dark(var(--navy),#fff)!important}
+/* same light look on every device, whatever its dark-mode setting */
+:root[data-theme]{color-scheme:light}
+/* phones: name on its own row, then links and buttons, then the search boxes */
+@media(max-width:650px){
+[data-theme] .brand{flex:1 1 100%;padding-block:12px 0}
+[data-theme] .brand b{font-size:22px}
+[data-theme] .tnav{margin-right:auto;padding-top:0}
+[data-theme] .dash-grid{padding-block:24px}
+}
 /* course pages: one thin row */
 @media(min-width:760px){
 [data-theme] body:has(.wrap) .top .in{flex-wrap:nowrap;align-items:center;padding-block:10px}
