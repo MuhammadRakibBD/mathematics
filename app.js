@@ -5397,6 +5397,7 @@ let fontFab = null;
 {
   const st = document.createElement('style');
   st.textContent = `
+html.ff-classic *:not(code):not(pre):not(kbd):not(samp):not(.gs):not(math):not(math *){font-family:Papyrus,"Papyrus Std",Cambria,"Segoe UI Symbol","Times New Roman",serif !important}
 html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Times New Roman",Times,"Liberation Serif",serif !important}
 .fontbtn{flex:none;box-sizing:border-box;min-width:36px;height:36px;min-height:0 !important;width:auto !important;margin:0 0 0 8px;padding:0 10px !important;border:1px solid #fff;border-radius:8px;background:transparent !important;color:#fff !important;font-size:15px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
 .fontbtn:hover{background:transparent !important;opacity:.75}
@@ -5408,19 +5409,24 @@ html.ff-times *:not(code):not(pre):not(kbd):not(samp):not(.gs){font-family:"Time
 }
 
 const useTimes = () => document.documentElement.classList.contains('ff-times');
-function setTimesFont(on) {
-  document.documentElement.classList.toggle('ff-times', on);
-  try { localStorage.setItem(FONT_KEY, on ? 'times' : 'default'); } catch (e) {}
+const FONTS = ['journal', 'classic', 'times'];
+const FONT_NAMES = {journal: 'Journal sans', classic: 'Original (Papyrus)', times: 'Times New Roman'};
+let curFont = 'journal';
+function setFont(f) {
+  curFont = FONTS.includes(f) ? f : 'journal';
+  const root = document.documentElement.classList;
+  root.toggle('ff-classic', curFont === 'classic');
+  root.toggle('ff-times', curFont === 'times');
+  try { localStorage.setItem(FONT_KEY, curFont); } catch (e) {}
   if (!fontFab) return;
-  fontFab.classList.toggle('on', on);
-  fontFab.title = on ? 'Font: Times New Roman (click for the original font)' : 'Font: original (click for Times New Roman)';
-  fontFab.setAttribute('aria-pressed', on ? 'true' : 'false');
+  fontFab.classList.toggle('on', curFont !== 'journal');
+  fontFab.title = 'Font: ' + FONT_NAMES[curFont] + ' (click to change)';
+  fontFab.setAttribute('aria-label', fontFab.title);
 }
 fontFab = document.createElement('button');
 fontFab.type = 'button'; fontFab.className = 'fontbtn'; fontFab.textContent = 'Aa';
-fontFab.setAttribute('aria-label', 'Switch the website font between the original font and Times New Roman');
 fontFab.addEventListener('click', () => {
-  setTimesFont(!useTimes());
+  setFont(FONTS[(FONTS.indexOf(curFont) + 1) % FONTS.length]);
   if (!editing) refresh();   // canvas text is painted pixels, so the figures must be drawn again
 });
 // The style sheet cannot reach text drawn on a canvas: change its font family as it is painted
@@ -5444,7 +5450,7 @@ fontFab.addEventListener('click', () => {
     if (h >= 28 && h <= 60) fontFab.style.height = Math.round(h) + 'px';   // same height as the search field
   } else { fontFab.classList.add('float'); document.body.appendChild(fontFab); }
 }
-{ let saved = null; try { saved = localStorage.getItem(FONT_KEY); } catch (e) {} setTimesFont(saved === 'times'); }
+{ let saved = null; try { saved = localStorage.getItem(FONT_KEY); } catch (e) {} setFont(saved); }
 
 /* ==========================================================================
    16g. COLOUR THEMES
@@ -5479,56 +5485,72 @@ let themeBtn = null, curTheme = 'journal';
 
 /* ---------- journal theme: academic-publisher look ---------- */
 :root[data-theme=journal]{--navy:#01324b;--blue:#025e8d;--desk:light-dark(#fff,#0b1a24);--card:light-dark(#fff,#102431);--line:light-dark(#d5d5d5,#2b4251);--deskink:light-dark(#222,#e8eef2);--muted:light-dark(#555,#a9bac6)}
-[data-theme=journal] body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.6}
-[data-theme=journal] :is(h1,h2,h3,.ttl,.brand b,.dash-title){font-family:Merriweather,Georgia,"Times New Roman",serif;letter-spacing:0}
-[data-theme=journal] .top{box-shadow:none;border-bottom:4px solid #0b6e99}
-[data-theme=journal] .brand b{font-size:22px}
-[data-theme=journal] :is(.srch,.gsrch) input{border-radius:3px;border:1px solid #8a9aa5}
-[data-theme=journal] .btn{border-radius:3px}
-[data-theme=journal] .btn.pri{font-weight:700}
-[data-theme=journal] .hero{background:var(--navy);padding-top:44px;padding-bottom:44px}
-[data-theme=journal] .hero-art{display:none}
-[data-theme=journal] .hero h1{font-size:clamp(28px,4.5vw,40px);line-height:1.25}
-[data-theme=journal] .dash-card{border:1px solid var(--line);border-radius:3px;box-shadow:none;background:var(--card);transform:none}
-[data-theme=journal] .dash-card:hover{border-color:var(--blue);box-shadow:0 2px 8px rgba(0,0,0,.12);transform:none}
-[data-theme=journal] .dash-title{color:light-dark(#025e8d,#8fd0ee);text-align:left;font-size:18px;text-decoration:underline;text-underline-offset:3px;background:transparent}
-[data-theme=journal] :is(.side,.paper,.qzcard,.pn a,.list a,.live){border-radius:3px}
-[data-theme=journal] .paper{box-shadow:none;border:1px solid #d5d5d5}
-[data-theme=journal] .side a.on{background:light-dark(#eef6fa,#173447);color:inherit;border-left:4px solid var(--blue);font-weight:700}
-[data-theme=journal] .doc a,[data-theme=journal] .crumb a{color:var(--blue);text-decoration:underline}
-[data-theme=journal] .doc{text-align:left;line-height:1.65}
-[data-theme=journal] .ttl.h1{color:#222;border-bottom:1px solid #d5d5d5;font-size:28px}
-[data-theme=journal] .foot{background:var(--navy);border-top:4px solid #0b6e99}
+[data-theme] body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.6}
+[data-theme] :is(h1,h2,h3,.ttl,.brand b,.dash-title){font-family:Merriweather,Georgia,"Times New Roman",serif;letter-spacing:0}
+[data-theme] .top{box-shadow:none;border-bottom:4px solid #0b6e99}
+[data-theme] .brand b{font-size:22px}
+[data-theme] :is(.srch,.gsrch) input{border-radius:3px;border:1px solid #8a9aa5}
+[data-theme] .btn{border-radius:3px}
+[data-theme] .btn.pri{font-weight:700}
+[data-theme] .hero{background:var(--navy);padding-top:44px;padding-bottom:44px}
+[data-theme] .hero-art{display:none}
+[data-theme] .hero h1{font-size:clamp(28px,4.5vw,40px);line-height:1.25}
+[data-theme] .dash-card{border:1px solid var(--line);border-radius:3px;box-shadow:none;background:var(--card);transform:none}
+[data-theme] .dash-card:hover{border-color:var(--blue);box-shadow:0 2px 8px rgba(0,0,0,.12);transform:none}
+[data-theme] .dash-title{color:light-dark(#025e8d,#8fd0ee);text-align:left;font-size:18px;text-decoration:underline;text-underline-offset:3px;background:transparent}
+[data-theme] :is(.side,.paper,.qzcard,.pn a,.list a,.live){border-radius:3px}
+[data-theme] .paper{box-shadow:none;border:1px solid #d5d5d5}
+[data-theme] .side a.on{background:light-dark(#eef6fa,#173447);color:inherit;border-left:4px solid var(--blue);font-weight:700}
+[data-theme] .doc a,[data-theme] .crumb a{color:var(--blue);text-decoration:underline}
+[data-theme] .doc{text-align:left;line-height:1.65}
+[data-theme] .ttl.h1{color:#222;border-bottom:1px solid #d5d5d5;font-size:28px}
+[data-theme] .foot{background:var(--navy);border-top:4px solid #0b6e99}
 
 /* one shared left and right edge for header, banner, cards, pages and footer */
-[data-theme=journal] :is(.top .in,.hero .hero-layout,.dash-grid,.wrap:not(.nosb),.foot .in){max-width:none;margin-inline:0;padding-inline:max(20px,calc((100% - 1320px)/2))}
-[data-theme=journal] :is(.hero,.foot){padding-inline:0}
-[data-theme=journal] :is(body,h1,h2,h3,.ttl,.brand b,.dash-title){font-family:"Merriweather Sans",-apple-system,"Segoe UI",Arial,sans-serif}
+[data-theme] :is(.top .in,.hero .hero-layout,.dash-grid,.wrap:not(.nosb),.foot .in){max-width:none;margin-inline:0;padding-inline:max(20px,calc((100% - 1320px)/2))}
+[data-theme] :is(.hero,.foot){padding-inline:0}
+html :is(body,h1,h2,h3,.ttl,.brand b,.dash-title){font-family:"Merriweather Sans",-apple-system,"Segoe UI",Arial,sans-serif}
 /* white two-row header */
-[data-theme=journal] .top{background:light-dark(#fff,#0b1a24);color:light-dark(#01324b,#e8eef2);border-bottom:1px solid var(--line)}
-[data-theme=journal] .top .in{gap:12px;padding-block:0 12px}
-[data-theme=journal] .brand{order:0;flex:1 1 0;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 14px;padding-block:18px 6px}
-[data-theme=journal] .brand b{font-size:28px;font-weight:800}
-[data-theme=journal] .top :is(.fontbtn,.lgi,.edstate){order:1}
-[data-theme=journal] .top .fontbtn{color:inherit!important;border-color:currentColor}
-[data-theme=journal] .top .lgi{color:inherit}
-[data-theme=journal] .top .in::after{content:"";order:2;flex-basis:100%;border-top:2px solid #c5e0f4}
-[data-theme=journal] .top :is(.srch,.gsrch){order:3;flex:0 1 420px}
+[data-theme] .top{background:light-dark(#fff,#0b1a24);color:light-dark(#01324b,#e8eef2);border-bottom:1px solid var(--line)}
+[data-theme] .top .in{gap:12px;padding-block:0 12px}
+[data-theme] .brand{order:0;flex:1 1 0;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 14px;padding-block:18px 6px}
+[data-theme] .brand b{font-size:28px;font-weight:800}
+[data-theme] .top :is(.fontbtn,.lgi,.edstate){order:1}
+[data-theme] .top .fontbtn{color:inherit!important;border-color:currentColor}
+[data-theme] .top .lgi{color:inherit}
+[data-theme] .top .in::after{content:"";order:2;flex-basis:100%;border-top:2px solid #c5e0f4}
+[data-theme] .top :is(.srch,.gsrch){order:3;flex:0 1 420px}
 /* banner: title left, original maths artwork fading in on the right */
-[data-theme=journal] .hero-art{display:block;left:40%;width:60%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 45%);mask-image:linear-gradient(90deg,transparent,#000 45%)}
-[data-theme=journal] .overall-progress{margin:0;order:2}
-[data-theme=journal] .hero .hero-copy{text-align:left}
+[data-theme] .hero-art{display:block;left:40%;width:60%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 45%);mask-image:linear-gradient(90deg,transparent,#000 45%)}
+[data-theme] .overall-progress{margin:0;order:2}
+[data-theme] .hero .hero-copy{text-align:left}
 /* cards: three equal columns, picture edge to edge */
-[data-theme=journal] .dash-grid{padding-block:44px;gap:20px}
-@media(min-width:900px){[data-theme=journal] .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-[data-theme=journal] .dash-card{padding:0;gap:0;overflow:hidden;border-radius:8px}
-[data-theme=journal] .dash-cover{height:200px;border-radius:0;background:#fff;border-bottom:1px solid var(--line)}
-[data-theme=journal] .dash-cover img{object-fit:contain}
-[data-theme=journal] .dash-title{padding:16px}
-[data-theme=journal] .side{top:150px;max-height:calc(100vh - 165px)}
-[data-theme=journal] .tools{top:142px}
-[data-theme=journal] .sbtog.fl{top:142px}
-@media(max-width:650px){[data-theme=journal] .top{position:static}[data-theme=journal] .top :is(.srch,.gsrch){flex:1 1 100%}[data-theme=journal] :is(.side,.tools){top:8px}[data-theme=journal] .hero-art{opacity:.35}}
+[data-theme] .dash-grid{padding-block:44px;gap:20px}
+@media(min-width:900px){[data-theme] .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+[data-theme] .dash-card{padding:0;gap:0;overflow:hidden;border-radius:8px}
+[data-theme] .dash-cover{height:200px;border-radius:0;background:#fff;border-bottom:1px solid var(--line)}
+[data-theme] .dash-cover img{object-fit:contain}
+[data-theme] .dash-title{padding:16px}
+[data-theme] .side{top:150px;max-height:calc(100vh - 165px)}
+[data-theme] .tools{top:142px}
+[data-theme] .sbtog.fl{top:142px}
+/* blue and maroon keep their own coloured header */
+[data-theme]:not([data-theme=journal]) .top{background:var(--navy);color:#fff}
+[data-theme]:not([data-theme=journal]) .top .in::after{border-color:rgba(255,255,255,.3)}
+/* course pages: one thin row */
+@media(min-width:760px){
+[data-theme] body:has(.wrap) .top .in{flex-wrap:nowrap;align-items:center;padding-block:10px}
+[data-theme] body:has(.wrap) .top .in::after{display:none}
+[data-theme] body:has(.wrap) .brand{flex:0 0 auto;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin-right:auto}
+[data-theme] body:has(.wrap) .brand b{font-size:21px}
+[data-theme] body:has(.wrap) .brand span{font-size:12px}
+[data-theme] body:has(.wrap) .top :is(.srch,.gsrch){order:1;flex:0 1 320px}
+[data-theme] body:has(.wrap) .top :is(.fontbtn,.edstate){order:2}
+[data-theme] body:has(.wrap) .tnav{order:3;flex-wrap:nowrap;padding:0}
+[data-theme] body:has(.wrap) .side{top:84px;max-height:calc(100vh - 100px)}
+[data-theme] body:has(.wrap) :is(.tools,.sbtog.fl){top:76px}
+}
+@media(max-width:650px){[data-theme] .top{position:static}[data-theme] .top :is(.srch,.gsrch){flex:1 1 100%}[data-theme] :is(.side,.tools){top:8px}[data-theme] .hero-art{opacity:.35}}
 `;
   document.head.appendChild(st);
 }
