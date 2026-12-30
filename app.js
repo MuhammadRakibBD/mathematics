@@ -8143,12 +8143,12 @@ function liveDialog(key, onDone) {
       'Test progress and display settings (colour, font, zoom, sidebar, window positions, last page) are saved in your browser. Clearing your browser data removes them.',
       'Questions you type to the AI tutor, with recent chat messages and details of the current page, are sent to this site’s server on Cloudflare to get an answer. Do not type passwords or personal details there.',
       'Text typed in the Google Search box is sent to Google, including for suggestions. The font is loaded from Google Fonts.']],
-    security: ['Security', ['The site is served over HTTPS. Only the site editor needs to log in; visitors never need an account or a password.', 'To report a security problem, use the Contact link.']],
+    security: ['Security', ['The site is served over HTTPS. Only the site editor needs to log in; visitors never need an account or a password.', 'To report a security problem, email rakibahmed1415@gmail.com.']],
     terms: ['Terms of use', ['The material is provided for study. It may contain mistakes, so check important results against a textbook. AI tutor answers can be wrong.', 'Please ask before copying or republishing the notes or figures.']]
   };
   const link = k => `<button type="button" class="ilink" data-info="${k}">${INFO[k][0]}</button>`;
-  const gh = '<a class="ilink" href="https://github.com/muhammadrakibbd/mathematics/issues" target="_blank" rel="noopener">Contact</a>';
-  document.querySelector('.top .brand')?.insertAdjacentHTML('afterend', `<nav class="tnav" aria-label="Site information"><a class="ilink" href="#home">Home</a>${link('about')}${link('privacy')}${link('security')}</nav>`);
+  const gh = '<a class="ilink" href="mailto:rakibahmed1415@gmail.com">Contact: rakibahmed1415@gmail.com</a>';
+  document.querySelector('.top .brand')?.insertAdjacentHTML('afterend', `<nav class="tnav" aria-label="Site information"><a class="ilink" href="#home">Home</a>${link('about')}</nav>`);
   document.querySelector('.foot .in')?.insertAdjacentHTML('afterbegin', `<div class="fcols">
     <div><h2>Explore</h2><a class="ilink" href="#home">All courses</a>${link('about')}</div>
     <div><h2>Policies</h2>${link('privacy')}${link('security')}${link('terms')}</div>
