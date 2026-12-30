@@ -892,10 +892,15 @@ function editTest(id) {
    ========================================================================== */
 
 // ---------- home ----------
+// Home-card pictures stored in the repository (course id = file name)
+const CARD_PICS = Object.fromEntries(Array.from({length: 11}, (_, i) => ['c' + (i + 1), 'media/images/c' + (i + 1) + '.png']));
 function dashCourse(c) {
   const cover = firstImg(c, flat(c));
-  const coverHtml = cover
-    ? `<div class="dash-cover"><img src="${esc(cover)}" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
+  const pic = CARD_PICS[c.id];
+  const src = pic || cover;
+  // if the stored picture cannot load, the course's own figure is shown instead
+  const coverHtml = src
+    ? `<div class="dash-cover"><img src="${esc(src)}" data-own="${esc(cover || '')}" onerror="this.onerror=null;if(this.dataset.own)this.src=this.dataset.own" alt="${esc(textOf(chTitle(c)))}" loading="lazy"></div>`
     : '<div class="dash-cover dash-cover-empty" aria-hidden="true"></div>';
   return `<a class="dash-card" href="#${c.id}" aria-label="Open course: ${esc(clean(chShort(c)))}">${coverHtml}<div class="dash-title">${esc(clean(chShort(c)))}</div></a>`;
 }
