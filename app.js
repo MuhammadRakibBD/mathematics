@@ -5459,15 +5459,16 @@ fontFab.addEventListener('click', () => {
    theme too. The choice is remembered on this device. (If the Aa button
    floats, this one floats above it.)
    ========================================================================== */
-const THEME_KEY = 'mathSiteTheme';
-const THEMES = ['blue', 'maroon'];
-const THEME_NAMES = {blue: 'Original blue', maroon: 'Maroon'};
+const THEME_KEY = 'mathSiteTheme2';   // new key, so every visitor starts on the journal look
+const THEMES = ['journal', 'blue', 'maroon'];
+const THEME_NAMES = {journal: 'Journal', blue: 'Original blue', maroon: 'Maroon'};
 // Colours of the home-page artwork for each theme (top, middle, bottom of the background, line tint, glow)
 const ART_COLORS = {
+  journal: {top: '#01324b', mid: '#01324b', bot: '#01324b', ink: '#d6eaff', glow: '#6db3ff'},
   blue:   {top: '#0b2a5e', mid: '#18468f', bot: '#2f80c8', ink: '#d6eaff', glow: '#6db3ff'},
   maroon: {top: '#86082f', mid: '#4a1a58', bot: '#17469a', ink: '#f2dcff', glow: '#c77dff'}
 };
-let themeBtn = null, curTheme = 'blue';
+let themeBtn = null, curTheme = 'journal';
 
 {
   const st = document.createElement('style');
@@ -5475,6 +5476,29 @@ let themeBtn = null, curTheme = 'blue';
 .themebtn{min-width:36px !important;padding:0 8px !important}
 .themebtn svg{display:block}
 .themebtn.float{bottom:258px}
+
+/* ---------- journal theme: academic-publisher look ---------- */
+:root[data-theme=journal]{--navy:#01324b;--blue:#025e8d;--desk:light-dark(#fff,#0b1a24);--card:light-dark(#fff,#102431);--line:light-dark(#d5d5d5,#2b4251);--deskink:light-dark(#222,#e8eef2);--muted:light-dark(#555,#a9bac6)}
+[data-theme=journal] body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.6}
+[data-theme=journal] :is(h1,h2,h3,.ttl,.brand b,.dash-title){font-family:Merriweather,Georgia,"Times New Roman",serif;letter-spacing:0}
+[data-theme=journal] .top{box-shadow:none;border-bottom:4px solid #0b6e99}
+[data-theme=journal] .brand b{font-size:22px}
+[data-theme=journal] :is(.srch,.gsrch) input{border-radius:3px;border:1px solid #8a9aa5}
+[data-theme=journal] .btn{border-radius:3px}
+[data-theme=journal] .btn.pri{font-weight:700}
+[data-theme=journal] .hero{background:var(--navy);padding-top:44px;padding-bottom:44px}
+[data-theme=journal] .hero-art{display:none}
+[data-theme=journal] .hero h1{font-size:clamp(28px,4.5vw,40px);line-height:1.25}
+[data-theme=journal] .dash-card{border:1px solid var(--line);border-radius:3px;box-shadow:none;background:var(--card);transform:none}
+[data-theme=journal] .dash-card:hover{border-color:var(--blue);box-shadow:0 2px 8px rgba(0,0,0,.12);transform:none}
+[data-theme=journal] .dash-title{color:light-dark(#025e8d,#8fd0ee);text-align:left;font-size:18px;text-decoration:underline;text-underline-offset:3px;background:transparent}
+[data-theme=journal] :is(.side,.paper,.qzcard,.pn a,.list a,.live){border-radius:3px}
+[data-theme=journal] .paper{box-shadow:none;border:1px solid #d5d5d5}
+[data-theme=journal] .side a.on{background:light-dark(#eef6fa,#173447);color:inherit;border-left:4px solid var(--blue);font-weight:700}
+[data-theme=journal] .doc a,[data-theme=journal] .crumb a{color:var(--blue);text-decoration:underline}
+[data-theme=journal] .doc{text-align:left;line-height:1.65}
+[data-theme=journal] .ttl.h1{color:#222;border-bottom:1px solid #d5d5d5;font-size:28px}
+[data-theme=journal] .foot{background:var(--navy);border-top:4px solid #0b6e99}
 `;
   document.head.appendChild(st);
 }
@@ -5553,19 +5577,20 @@ function thCss(rules) {
 }
 
 const TH_ICON = {
+  journal: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#01324b" stroke="#fff" stroke-width="1.5"/></svg>',
   blue: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#4f9be8" stroke="#fff" stroke-width="1.5"/></svg>',
   maroon: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#a31f3d" stroke="#fff" stroke-width="1.5"/></svg>'
 };
 
 function applyTheme(t, save) {
-  if (!THEMES.includes(t)) t = 'blue';
+  if (!THEMES.includes(t)) t = 'journal';
   curTheme = t;
   document.documentElement.setAttribute('data-theme', t);
   // artwork colours: set on the page itself (not in a stylesheet) so the maroon recolouring below never touches them
   const art = ART_COLORS[t];
   for (const k in art) document.documentElement.style.setProperty('--art-' + k, art[k]);
   document.getElementById('themeCss')?.remove();   // so the site's own colours are read, not ours
-  if (t !== 'blue') {
+  if (t === 'maroon') {
     let css = '';
     for (const sh of document.styleSheets) {
       let rules = null; try { rules = sh.cssRules; } catch (e) { continue; }   // other websites' stylesheets cannot be read
@@ -5591,7 +5616,7 @@ if (fontFab && fontFab.parentNode && !fontFab.classList.contains('float')) fontF
 else { themeBtn.classList.add('float'); document.body.appendChild(themeBtn); }
 {
   let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
-  applyTheme(THEMES.includes(saved) ? saved : 'blue', false);   // an old saved "dark" choice simply falls back to blue
+  applyTheme(THEMES.includes(saved) ? saved : 'journal', false);   // an old saved "dark" choice simply falls back to blue
   window.addEventListener('load', () => { if (curTheme !== 'blue') applyTheme(curTheme, false); });   // again once every stylesheet has arrived
 }
 
