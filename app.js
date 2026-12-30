@@ -910,7 +910,7 @@ function home() {
   const hbar = canEdit
     ? `<footer class="home-editor-footer" style="max-width:1240px;margin:8px auto 0;padding:18px max(5vw,16px) 28px;border-top:1px solid rgba(120,130,150,.22)"><div style="display:flex;justify-content:flex-end">${menuBox([[['addcourse', '＋ Add course'], ['sortcourses', 'Sort courses A–Z']], hasDeletedCourse ? [['restore', 'Restore deleted courses…']] : []])}</div></footer>`
     : '';
-  app.innerHTML = `<section class="hero">${heroArt()}<div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.tagline)} · ${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shownCourses().map(dashCourse).join('')}</div>${hbar}`;
+  app.innerHTML = `<section class="hero">${heroArt()}<div class="in hero-layout"><div class="hero-copy"><h1>${esc(s.title)}</h1><p>${esc(s.author)}</p></div>${overallRing()}</div></section><div class="dash-grid">${shownCourses().map(dashCourse).join('')}</div>${hbar}`;
 }
 
 // ---------- sidebar ----------
@@ -5499,6 +5499,36 @@ let themeBtn = null, curTheme = 'journal';
 [data-theme=journal] .doc{text-align:left;line-height:1.65}
 [data-theme=journal] .ttl.h1{color:#222;border-bottom:1px solid #d5d5d5;font-size:28px}
 [data-theme=journal] .foot{background:var(--navy);border-top:4px solid #0b6e99}
+
+/* one shared left and right edge for header, banner, cards, pages and footer */
+[data-theme=journal] :is(.top .in,.hero .hero-layout,.dash-grid,.wrap:not(.nosb),.foot .in){max-width:none;margin-inline:0;padding-inline:max(20px,calc((100% - 1320px)/2))}
+[data-theme=journal] :is(.hero,.foot){padding-inline:0}
+[data-theme=journal] :is(body,h1,h2,h3,.ttl,.brand b,.dash-title){font-family:"Merriweather Sans",-apple-system,"Segoe UI",Arial,sans-serif}
+/* white two-row header */
+[data-theme=journal] .top{background:light-dark(#fff,#0b1a24);color:light-dark(#01324b,#e8eef2);border-bottom:1px solid var(--line)}
+[data-theme=journal] .top .in{gap:12px;padding-block:0 12px}
+[data-theme=journal] .brand{order:0;flex:1 1 0;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 14px;padding-block:18px 6px}
+[data-theme=journal] .brand b{font-size:28px;font-weight:800}
+[data-theme=journal] .top :is(.fontbtn,.lgi,.edstate){order:1}
+[data-theme=journal] .top .fontbtn{color:inherit!important;border-color:currentColor}
+[data-theme=journal] .top .lgi{color:inherit}
+[data-theme=journal] .top .in::after{content:"";order:2;flex-basis:100%;border-top:2px solid #c5e0f4}
+[data-theme=journal] .top :is(.srch,.gsrch){order:3;flex:0 1 420px}
+/* banner: title left, original maths artwork fading in on the right */
+[data-theme=journal] .hero-art{display:block;left:40%;width:60%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 45%);mask-image:linear-gradient(90deg,transparent,#000 45%)}
+[data-theme=journal] .overall-progress{margin:0;order:2}
+[data-theme=journal] .hero .hero-copy{text-align:left}
+/* cards: three equal columns, picture edge to edge */
+[data-theme=journal] .dash-grid{padding-block:44px;gap:20px}
+@media(min-width:900px){[data-theme=journal] .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+[data-theme=journal] .dash-card{padding:0;gap:0;overflow:hidden;border-radius:8px}
+[data-theme=journal] .dash-cover{height:200px;border-radius:0;background:#fff;border-bottom:1px solid var(--line)}
+[data-theme=journal] .dash-cover img{object-fit:contain}
+[data-theme=journal] .dash-title{padding:16px}
+[data-theme=journal] .side{top:150px;max-height:calc(100vh - 165px)}
+[data-theme=journal] .tools{top:142px}
+[data-theme=journal] .sbtog.fl{top:142px}
+@media(max-width:650px){[data-theme=journal] .top{position:static}[data-theme=journal] .top :is(.srch,.gsrch){flex:1 1 100%}[data-theme=journal] :is(.side,.tools){top:8px}[data-theme=journal] .hero-art{opacity:.35}}
 `;
   document.head.appendChild(st);
 }
@@ -5609,6 +5639,7 @@ function applyTheme(t, save) {
   document.querySelectorAll('#docBody .igraph').forEach(el => { try { mountGraph(el, !!el.closest('.editing')); } catch (e) {} });
 }
 
+document.head.appendChild(Object.assign(document.createElement('link'), {rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Merriweather+Sans:wght@400;700;800&display=swap'}));
 themeBtn = document.createElement('button');
 themeBtn.type = 'button'; themeBtn.className = 'fontbtn themebtn';
 themeBtn.addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(curTheme) + 1) % THEMES.length], true));
@@ -8102,6 +8133,50 @@ function liveDialog(key, onDone) {
   ex('3d', 'limit on every line, none at (0,0)', [-1, 1, -1, 1], ['z=x^2*y/(x^4+y^2)'], {z: [-0.6, 0.6]});
   ex('3d', 'mixed partials differ at (0,0)', [-2, 2, -2, 2], ['z=x*y*(x^2-y^2)/(x^2+y^2)'], {z: [-2, 2]});
   ['2d', '3d'].forEach(k => G_GROUPS[k].unshift(['Pathological functions', /^pathological/i]));
+}
+
+/* ---------- header links, footer and site information ---------- */
+{
+  const INFO = {
+    about: ['About', ['Mathematics study notes, interactive figures and tests by Muhammad Rakib.']],
+    privacy: ['Privacy', [
+      'Test progress and display settings (colour, font, zoom, sidebar, window positions, last page) are saved in your browser. Clearing your browser data removes them.',
+      'Questions you type to the AI tutor, with recent chat messages and details of the current page, are sent to this site’s server on Cloudflare to get an answer. Do not type passwords or personal details there.',
+      'Text typed in the Google Search box is sent to Google, including for suggestions. The font is loaded from Google Fonts.']],
+    security: ['Security', ['The site is served over HTTPS. Only the site editor needs to log in; visitors never need an account or a password.', 'To report a security problem, use the Contact link.']],
+    terms: ['Terms of use', ['The material is provided for study. It may contain mistakes, so check important results against a textbook. AI tutor answers can be wrong.', 'Please ask before copying or republishing the notes or figures.']]
+  };
+  const link = k => `<button type="button" class="ilink" data-info="${k}">${INFO[k][0]}</button>`;
+  const gh = '<a class="ilink" href="https://github.com/muhammadrakibbd/mathematics/issues" target="_blank" rel="noopener">Contact</a>';
+  document.querySelector('.top .brand')?.insertAdjacentHTML('afterend', `<nav class="tnav" aria-label="Site information"><a class="ilink" href="#home">Home</a>${link('about')}${link('privacy')}${link('security')}</nav>`);
+  document.querySelector('.foot .in')?.insertAdjacentHTML('afterbegin', `<div class="fcols">
+    <div><h2>Explore</h2><a class="ilink" href="#home">All courses</a>${link('about')}</div>
+    <div><h2>Policies</h2>${link('privacy')}${link('security')}${link('terms')}</div>
+    <div><h2>Help</h2>${gh}</div></div>
+    <p class="fcopy">© ${new Date().getFullYear()} Muhammad Rakib. All rights reserved.</p>`);
+  document.addEventListener('click', e => {
+    const k = e.target.closest?.('[data-info]')?.dataset.info;
+    if (!INFO[k]) return;
+    const d = modal(`<div role="dialog" aria-modal="true" aria-label="${INFO[k][0]}" style="max-height:80vh;overflow:auto"><h4>${INFO[k][0]}</h4>${INFO[k][1].map(t => `<p>${t}</p>`).join('')}<button type="button" class="btn pri">Close</button></div>`);
+    const close = () => { d.remove(); document.removeEventListener('keydown', key); };
+    const key = ev => { if (ev.key === 'Escape') close(); };
+    document.addEventListener('keydown', key);
+    d.addEventListener('click', ev => { if (ev.target === d || ev.target.closest('.btn')) close(); });
+    d.querySelector('.btn').focus();
+  });
+  const st = document.createElement('style');
+  st.textContent = `
+#ftTag,#ftAuthor{display:none}
+.ilink{background:none;border:0;padding:4px 0;font:inherit;color:inherit;cursor:pointer;text-decoration:none;text-align:left}
+.ilink:hover{text-decoration:underline}
+.tnav{order:1;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;font-weight:700;font-size:15px;padding-top:12px}
+.foot .fcols{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:24px;padding:14px 0 22px}
+.foot .fcols div{display:flex;flex-direction:column;align-items:flex-start}
+.foot h2{font-size:16px;margin:0 0 8px;color:#fff}
+.foot .fcopy{flex:1 1 auto;margin:0;padding-top:16px;border-top:1px solid rgba(255,255,255,.25)}
+.foot .fr{align-self:flex-end}
+`;
+  document.head.appendChild(st);
 }
 
 /* ==========================================================================
