@@ -5472,7 +5472,7 @@ const THEME_NAMES = {journal: 'Journal', blue: 'Original blue', maroon: 'Maroon'
 const ART_COLORS = {
   journal: {top: '#01324b', mid: '#01324b', bot: '#01324b', ink: '#d6eaff', glow: '#6db3ff'},
   blue:   {top: '#0b2a5e', mid: '#18468f', bot: '#2f80c8', ink: '#d6eaff', glow: '#6db3ff'},
-  maroon: {top: '#86082f', mid: '#4a1a58', bot: '#17469a', ink: '#f2dcff', glow: '#c77dff'}
+  maroon: {top: '#4d0519', mid: '#6b0a27', bot: '#8f1736', ink: '#ffe3ea', glow: '#ff8fa8'}
 };
 let themeBtn = null, curTheme = 'journal';
 
@@ -5534,9 +5534,10 @@ html :is(body,h1,h2,h3,.ttl,.brand b,.dash-title){font-family:"Merriweather Sans
 [data-theme] .side{top:150px;max-height:calc(100vh - 165px)}
 [data-theme] .tools{top:142px}
 [data-theme] .sbtog.fl{top:142px}
-/* blue and maroon keep their own coloured header */
-[data-theme]:not([data-theme=journal]) .top{background:var(--navy);color:#fff}
-[data-theme]:not([data-theme=journal]) .top .in::after{border-color:rgba(255,255,255,.3)}
+/* every theme: white header, text in the theme colour (!important beats the colour-theme overrides) */
+[data-theme] .top{background:light-dark(#fff,#0b1a24)!important;color:light-dark(var(--navy),#e8eef2)!important}
+[data-theme] .top .fontbtn{color:inherit!important;border-color:currentColor!important}
+[data-theme] .side a.on{color:light-dark(var(--navy),#fff)!important}
 /* course pages: one thin row */
 @media(min-width:760px){
 [data-theme] body:has(.wrap) .top .in{flex-wrap:nowrap;align-items:center;padding-block:10px}
